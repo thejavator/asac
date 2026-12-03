@@ -95,7 +95,7 @@ development:
 
 | Name | Kind | Risk covered |
 |---|---|---|
-| `deps_verified` | evidence | Non-existent or hallucinated dependencies (slopsquatting): deterministic check against allowed registries |
+| `deps_verified` | evidence | Non-existent or hallucinated dependencies (slopsquatting). A name only: no check ships, write it as a hook |
 | `no_regression` | policy | Security degradation between iterations of one step: score must not decrease, otherwise block |
 | `hills_defined`, `prfaq_approved` | evidence | `discovery` pipeline: the need is framed before delivery |
 | `tda_signed` | evidence | Architecture review before production |
@@ -111,13 +111,16 @@ ref: registry.asac.dev/core/quality-assurance@2.5.0#sha256:<digest>
 
 A silently modified skill could impose dependencies or behaviours; pinning makes modification detectable.
 
+!!! note "Not enforced yet"
+    There is no registry, so a registry reference is not resolved (`asac validate` warns with `ASAC017`) and a registry hook does not run. Local skills and hooks are read from the repository.
+
 ## Data residency
 
 Declared in layer 2 (`asac.vars.yaml`), for example `data_residency: eu`, because it is a value that differs per environment.
 
-## Implementation status
+## How the implementation enforces each primitive
 
-How the reference implementation enforces each primitive (the specification leaves the mechanism open):
+The specification leaves the mechanism open. This is what the reference implementation does; what is proven is in [Status](../project/status.md).
 
 | Primitive | Behaviour |
 |---|---|
@@ -125,7 +128,7 @@ How the reference implementation enforces each primitive (the specification leav
 | `autonomy: readonly` | The harness receives permission `readonly` instead of the step mode. |
 | `autonomy: review` | The step's own gate (if any) applies; `review` does not add a gate by itself. |
 | `autonomy: autonomous` | Blocked unless at least one `instructions` entry is declared (the doctrine). |
-| `escalation` | A harness-reported reason mapped to `human` opens a wait (exit 2); an unmapped reason blocks (exit 3). |
+| `escalation` | A harness-reported reason mapped to `human` opens a wait (exit 2); an unmapped reason blocks (exit 3). No current harness reports a reason, so this never triggers today. A Rego `escalate` rule does open a gate. |
 | Policies | A gate `policy` (.rego) is evaluated through the `PolicyEngine` port (OPA, offline) before the gate opens: `block` → exit 3, `escalate` → exit 2. `no_regression` is built in (score must not fall). |
 | `asac kill <run-id>` | Sets the run to `killed`; checked before every step, never resumable. |
 | `asac learn <run-id>` | Writes `.asac/proposals/<run-id>.md` from failures and blocks. Never applied. |

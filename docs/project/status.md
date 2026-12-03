@@ -1,0 +1,61 @@
+# Status
+
+What works today, and how we know. This page is the only place that states it: other pages link here.
+
+| Level | Meaning |
+|---|---|
+| **Proven** | Run against the real system, by a test that can be re-run |
+| **Works** | Implemented and tested with test doubles; never run against the real system |
+| **Absent** | Not in the code |
+
+Version: CLI and engine 0.1.0, language specification v0.4 (frozen).
+
+## Command line and engine
+
+| Component | Level | Evidence |
+|---|---|---|
+| `init`, `validate`, `plan`, `apply`, `run`, `submit`, `approve`, `gates`, `status`, `logs`, `audit`, `evidence`, `learn`, `kill`, `clean`, `doctor`, `vars`, `version` | Works | Test suite with the fake harness; `tests/functional/` replays four scenarios the same way |
+| Manual steps (`submit`), hooks, Rego policies, gate bound to a commit | Works | `tests/test_submit.py`, `tests/test_run_e2e.py` |
+| Claude Code, assisted and automatic (`autorun`) | Proven | `tests/test_real_claude.py` (real `claude`) |
+| Delegated step: loop until checks pass, relaunch after a rejection | Proven | `tests/test_delegate_real.py` (real `claude`, real container) |
+| Loop and relaunch on the automatic path (`autorun`) | Works | `tests/test_loop.py`, stand-in tool |
+| OS sandbox `srt` (macOS) | Proven | `tests/test_adversarial.py` (tools that really attack) |
+| Integrity check of the rules | Works | `tests/test_integrity.py`, stand-in tool that tampers |
+| Delegated step in a Docker container | Proven | `tests/test_delegate_real.py`, `tests/test_runner_docker_real.py` (real container) |
+| `worker` and the job queue | Works | `tests/test_worker.py`: real queue and engine, fake agent |
+| Job queue on SQLite and on Postgres | Proven | `tests/conformance/test_jobs.py` (real Postgres in a container) |
+| Notifications: signed webhook, Slack, Teams, SMTP | Proven | `tests/test_notify_live.py` (real sockets, receiver in another process) |
+| State in Postgres | Proven | `tests/conformance/test_state_store.py` (real Postgres in a container) |
+| Parallel steps (`parallel`) | Works | No real run |
+| MCP servers per step (Claude Code) | Works | `tests/test_claude_code.py`, fake MCP server |
+| Kubernetes runner | Works | `tests/test_runner_k8s.py`, no cluster |
+| Codex and Cursor, delegated | Works | The command is built; the real tool was never launched |
+| Bob, Copilot, Antigravity | Works, assist only | They mount files; no headless command |
+
+## Portal and daemon
+
+| Component | Level | Evidence |
+|---|---|---|
+| Web portal and API in development mode (`ASAC_ENV=dev`) | Works | `tests/test_api.py`, `tests/test_overview.py`; started once by hand in Docker with Postgres, a CLI run approved from the portal (not a repeatable test) |
+| Portal with a real sign-in (OIDC) | Works | `tests/test_oidc_flow.py`, fake identity provider |
+| Daemon and Jira, GitHub, GitLab webhooks | Works | `tests/test_daemon.py` |
+| Forges (git, GitHub, GitLab, Gitea, Bitbucket, Azure DevOps), tracker, wiki | Works | `tests/conformance/`, simulated servers |
+| Docker image, Compose and Kubernetes manifests | Works | `tests/test_deploy.py` checks the files; the manifests were never applied to a cluster |
+
+## Absent
+
+- Registry of skills, hooks and providers (`provider install`, `registry search`, `skill publish`), Golden Path templates.
+- Authenticated identity on the command line: `--by` and `--role` are declared, not verified.
+- Opening a merge request at the end of a run, deploying, starting a run from a ticket.
+- Gate type `automated`: accepted by the manifest, handled like a human gate.
+- Central verification of runs, signed governance bundles: designed, not built.
+
+## Known limits
+
+- **Identity.** An approval proves the role that was declared, not the person.
+- **Cost.** It is the tool's own estimate; behind a gateway it is not an invoice.
+- **Sandbox.** `srt` is a preview, tested on macOS only. It covers the automatic path, not manual work.
+- **Container network.** Off by default. A network you name is open as a whole: there is no filtering by domain, and refusals are not audited.
+- **Rego input.** Policies read fields that the Claude Code harness does not produce today (`findings_count`, `coverage`, `sast_high_count`).
+- **Rate limiting** by client address is unreliable behind a reverse proxy.
+- **Runs started from the portal in Docker.** The image has no `git`, and a run needs it for its worktree: the run is refused. Start runs from a machine with git, on the same database.

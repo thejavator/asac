@@ -1,15 +1,6 @@
 # CLI reference
 
-!!! info "Implementation status"
-    Version 0.1 supports the commands in `asac --help`: `init`, `doctor`, `validate`, `vars`,
-    `plan`, `apply`, `run`, `worker`, `submit`, `gates`, `approve`, `status`, `logs`, `audit`, `evidence`,
-    `learn`, `kill`, `clean` and `version`. `portal`, `daemon` and `project` exist and answer to
-    their name, but they are not part of the supported path (see [Portal and daemon](portal.md)).
-    Not implemented: `provider install`, `registry search`, `skill publish`.
-
-    Harnesses: `claude-code` (the one tested for real) and `fake` (offline tests). `codex`,
-    `cursor`, `bob`, `antigravity` and `copilot` mount the skill where the tool reads it and hand
-    off; see `examples/real-tools`.
+Every command is listed in `asac --help` except `portal`, `daemon` and `project`, which are described [below](#portal-daemon-and-projects). What is proven and what is not: [Status](../project/status.md).
 
 Every command that reads the project takes `--file/-f <asac.yaml>` (default `./asac.yaml`).
 
@@ -58,10 +49,21 @@ Every command that reads the project takes `--file/-f <asac.yaml>` (default `./a
 | `asac learn <run>` | Write `.asac/proposals/<run>.md`: the list of the run's failures, blocks and escalations (`proposal.written`). Observations only: ASAC applies nothing, you edit the manifest yourself |
 | `asac version` | The implementation version and the spec version it targets |
 
-## Not supported in 0.1
+## Portal, daemon and projects
 
-`asac portal`, `asac daemon` and `asac project` (see [Portal and daemon](portal.md)). `asac provider
-install`, `asac registry search` and `asac skill publish` are not implemented.
+Services, not steps of a run. They answer to their name and are left out of `asac --help`.
+
+| Command | What it does |
+|---|---|
+| `asac portal` | Serve the web portal and its API. `--local` is for one developer: it serves the project of `./asac.yaml` on this machine, with no sign-in, and refuses any address but `127.0.0.1`. Without it, set `ASAC_OIDC_*` (or `ASAC_ENV=dev` for a trial) and register projects with `--project ID=PATH`, repeatable. `--data`, `--host`, `--port` |
+| `asac daemon` | Serve the webhook receiver for Jira, GitHub and GitLab issue events. `ASAC_WEBHOOK_SECRET` checks the signature. `--host`, `--port`, `--file` |
+| `asac project add`, `list`, `archive` | Manage the projects of a portal database without the web interface |
+
+See [Portal and daemon](portal.md) and [Deployment](../guides/deployment.md).
+
+## Not available
+
+`asac provider install`, `asac registry search` and `asac skill publish` do not exist: there is no registry. See [Status](../project/status.md).
 
 ## Exit codes
 

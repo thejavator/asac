@@ -11,15 +11,14 @@
 
 ## Reference implementation (no dates promised)
 
-1. Parser and `asac validate` (three layers, harness/mode compatibility): **done**.
-2. `plan` / `apply` engine, local state backend: **done**.
-3. Headless runner (Docker) and Claude Code delegation: **done**. MCP servers per step (`.mcp.json`, allow list, audit): **done** for Claude Code. MCP gateway: not started.
-4. Portal (SPA, API, OIDC, Decision Room, administration, pipeline editor, forges, tracker and wiki, deliverables and costs): **done**. DORA and token metrics: not started.
-5. Public registry, provider SDKs: not started. Other headless harnesses: not started. Parallel steps: the code exists (`parallel`, 1 to 8) but no real test covers it; not in 0.1.
-5b. Worker that consumes the job queue, and `mode: delegate` through the Docker runner: planned for 0.1.x (SCOPE_V1, lot 5). Multi-agent orchestration (frameworks, `critic`, `routing`): deferred, see the backlog below.
-6. Multi-team (multi-project portal): **done**. Agent identity and audit export aids: partly done (CSV export).
+What exists, and how far it is proven: [Status](status.md). What is left, in the order we expect to do it:
 
-The detailed task list is `TACHES.md` at the repository root.
+1. **Start a run from a ticket**, open the merge request at the end of a run, and trigger the existing deployment: see the next section.
+2. **Central verification of runs**: replay the checks on the pushed commit with the protected rules, so that a proof is no longer only declared.
+3. **Authenticated identity** for approvals made on the command line.
+4. **Registry** of skills, hooks and providers, with signatures.
+5. A second headless harness proven with the real tool; parallel steps proven in a real run.
+6. DORA and cost indicators across projects.
 
 ## Next: where the request comes from
 

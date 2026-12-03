@@ -10,7 +10,7 @@ Nine core primitives, plus four added in v0.4.
 | `provider` | Integration to an external system or LLM; config via `var.*` | 1 + 2 |
 | `agent` | skill + provider + harness + tools | 1 (+ 2 for harness) |
 | `pipeline` | Ordered flow: trigger, steps (`dependsOn`, `requiresEvidence`, `producesEvidence`), gates | 1 |
-| `gate` | Control point: `human` / `quality` / `automated`, role or policy | 1 (core) + 3 (rules) |
+| `gate` | Control point: `human` / `quality`, role or policy | 1 (core) + 3 (rules) |
 | `variable` | Interface between layers 1 and 2 | 1 + 2 |
 | `harness` | Extension point: the agentic runtime | interface in standard, values in extensions |
 | `knowledge` *(v0.4)* | Sources with provenance and freshness | 1 + 2 |

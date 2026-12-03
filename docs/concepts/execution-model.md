@@ -18,7 +18,7 @@ steps:
     agent: dev
     mode: delegate
     execution:
-      runner: var.runner_pool   # k8s, gitlab-runner…
+      runner: docker            # or kubernetes
       sandbox: container
       fallback: assist          # if no runner is available
 ```

@@ -1,6 +1,6 @@
 # Suivi des fonctionnalités v1
 
-Un fichier par fonctionnalité de `asac-specs-v1.md` (§ 6), écrit quand elle est traitée. La
+Un fichier par fonctionnalité de `docs/internal/asac-specs-v1.md` (§ 6), écrit quand elle est traitée. La
 spec fait foi pour les critères ; ces fichiers disent **ce qui a été fait, avec quelle preuve, et
 ce qui reste**.
 

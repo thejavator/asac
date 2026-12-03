@@ -2,7 +2,7 @@
 
 Everything here is read from each project's audit, through the same reading the engine uses
 (``RunState`` for spend). Nothing is verified: these runs ran on workstations or workers that
-report their own events, so every figure is *declared* (see docs/design/portail-entreprise.md,
+report their own events, so every figure is *declared* (see docs/internal/portail-entreprise.md,
 section 4). The portal shows that label next to each number; a verified figure needs the
 central verifier, which does not exist yet.
 

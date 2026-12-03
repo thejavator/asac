@@ -38,11 +38,11 @@ providers:
 gitlab_token: ${vault.gitlab/deploy-token}   # resolved at run time
 ```
 
-Secrets are references to a secret manager, resolved at execution time. Agents never see them: the MCP gateway injects credentials.
+Secrets are references (`${vault.path}`), resolved at execution time from the environment variable `ASAC_VAULT_<PATH>`. They are never written to the repository, the audit or the generated MCP file, which holds only the name of the variable.
 
 ## Reserved keys in layer 2
 
-Two keys configure the platform and are not `var.*` values: `state_backend` and `data_residency`. They never need a declaration in `variables:`, and `asac vars diff` does not report them as unused.
+These keys configure the platform and are not `var.*` values: `state_backend`, `data_residency`, `autorun`, `autorun_timeout` and `notify_targets`. They never need a declaration in `variables:`, and `asac vars diff` does not report them as unused.
 
 ## How references are resolved
 
@@ -51,7 +51,3 @@ Two keys configure the platform and are not `var.*` values: `state_backend` and 
 | Local path (`instructions[].ref`, `knowledge[].path`, hook `run`) | The repository on disk; a missing file is an error |
 | Name defined by the spec (policy `no_regression`, built-in evidence types) | A built-in catalogue, not `.asac/policies/` |
 | Registry reference (`registry...@x.y.z`) | The configured registry; skipped with a warning when none is configured |
-
-## Analogy
-
-Terraform uses `main.tf` (declaration), `terraform.tfvars` (values) and Sentinel/OPA (policies). ASAC applies the same pattern to the SDLC.

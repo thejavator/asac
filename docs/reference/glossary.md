@@ -8,7 +8,7 @@
 | **Capability** | WHAT a step must achieve, vendor-agnostic |
 | **Daemon** | Server component receiving events and dispatching steps |
 | **Evidence** | Named, immutable proof that a step was done |
-| **Gate** | Control point: human, quality or automated |
+| **Gate** | Control point: human or quality |
 | **Golden Path** | Recommended project template (planned) |
 | **Harness** | Agentic runtime executing the loop |
 | **Harness engineering** | Discipline of designing everything around a model |

@@ -1,6 +1,6 @@
 # Scenarios
 
-Four end-to-end walkthroughs. Names, tickets and timings are **illustrative**; the CLI and portal described here exist; the registry steps are not implemented yet.
+Four end-to-end walkthroughs. Names, tickets and timings are **illustrative**. The commands exist; steps that use a registry, or open a merge request, are not implemented: see [Status](../project/status.md).
 
 | Scenario | Pipeline | Highlights |
 |---|---|---|

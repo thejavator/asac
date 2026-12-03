@@ -22,20 +22,20 @@ asac init
 Enable a single step in `mode: assist`: the agent proposes, humans validate everything. Start with the least risky capability (specification or code review).
 
 ### 3. Bootstrap (month 2)
-Produce baseline evidence for the modules you want to cover. Bootstrapped evidence is **marked differently** from evidence produced by agents, and dashboards distinguish them.
+Record the baseline for something that was done before ASAC, such as an earlier review or a passing suite. Bootstrapped evidence is **marked differently** from evidence a step produced, and `asac evidence show` says so.
 
 ```bash
-asac evidence bootstrap --scope payments/core
+asac evidence bootstrap <run> --evidence tests_green --by "Alice"
 ```
 
 ### 4. Delegate (months 3–6)
-New features move to `mode: delegate` with automatic gates. Legacy code stays in `assist`. Both pipelines coexist:
+New features move to `mode: delegate` (it needs a runner: see [Delegated steps](../guides/delegate.md)). Legacy code stays in `assist`. Both pipelines coexist:
 
 ```yaml
 pipelines:
   feature:          # new stories: L3, full gates
     steps:
-      development: { mode: delegate }
+      development: { mode: delegate, execution: { runner: docker } }
   legacy-refactor:  # existing code: L1, everything in assist
     steps:
       development: { mode: assist }

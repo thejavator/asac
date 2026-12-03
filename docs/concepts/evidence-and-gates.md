@@ -21,7 +21,6 @@ A gate is a control point attached to a step. The core is deliberately minimal.
 | `quality` | A policy decides (usually a Rego file). It also needs a `role`, the person accountable for the verdict |
 
 A `human` or `quality` gate without a `role` is refused by `asac validate` (ASAC020). A rejection needs a reason: `asac approve <gate> --reject --comment "..."` is refused otherwise. The portal enforces the same rule. A rejected run can be reopened with `asac apply --resume <run-id> --reopen`.
-| `automated` | A deterministic check, no human |
 
 ```yaml
 gate: { type: human, role: product_owner, timeout: 24h }

@@ -12,8 +12,6 @@ ASAC has a small vocabulary. Read in this order:
 
 ## The lifecycle: Declare → Plan → Apply → Evidence
 
-ASAC follows the declarative cycle popularised by Terraform.
-
 1. **Declare** — write `asac.yaml`: what the SDLC must do, not how.
 2. **Plan** — preview who does what, estimated cost, and the human gates.
 3. **Apply** — agents execute. Each step blocks on its gates and produces evidence.

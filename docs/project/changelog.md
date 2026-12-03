@@ -1,9 +1,6 @@
 # Changelog
 
-## Reference implementation (unreleased)
-
-- **Added** an optional `mcp` block on providers (layer 2, spec v0.4 unchanged), validator codes `ASAC024` and `ASAC025`, and MCP wiring for Claude Code (`.mcp.json` per step, `--allowedTools`, `tools.exposed` audit).
-- **Added** a sign-in screen that is also the portal home page, and `GET /api/v1/login-options`.
+This page lists changes to the **language specification**. Changes to the CLI, engine, portal and daemon are in [`CHANGELOG.md`](https://github.com/thejavator/asac/blob/main/CHANGELOG.md).
 
 ## Spec v0.4 (frozen)
 

@@ -1,7 +1,10 @@
 site_name: ASAC — Agentic SDLC as Code
 site_description: Declare your software delivery. Let agents execute it.
-repo_url: https://github.com/asac-dev/asac
+repo_url: https://github.com/thejavator/asac
 edit_uri: edit/main/docs/
+exclude_docs: |
+  internal/
+  project/features/
 copyright: Apache License 2.0
 theme:
   name: material
@@ -45,8 +48,6 @@ nav:
       - Delegated steps and the worker: guides/delegate.md
       - Deploying the portal and daemon: guides/deployment.md
       - Serving several projects: guides/multi-project.md
-  - Design:
-      - Enterprise portal, control plane and verification: design/portail-entreprise.md
   - Scenarios:
       - Overview: scenarios/index.md
       - New feature: scenarios/feature.md
@@ -63,6 +64,7 @@ nav:
       - Glossary: reference/glossary.md
   - Visuals: visuals/index.md
   - Project:
+      - Status: project/status.md
       - Versioning: project/versioning.md
       - Roadmap and v0.5 backlog: project/roadmap.md
       - Changelog: project/changelog.md

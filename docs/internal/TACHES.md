@@ -1,5 +1,7 @@
 # Liste globale des tâches ASAC
 
+> **Archive.** Document conservé pour l'historique. Il ne décrit plus l'état du projet : voir [`docs/project/status.md`](../project/status.md).
+
 Mise à jour : 2026-11-22. Ordre des priorités : celui accepté dans la décision de positionnement (parcours de bout en bout, sécurité des agents, harnais headless, portail, FinOps et Postgres). Chaque tâche livrée doit passer `ruff`, `mypy`, `pytest -n auto` et `zensical build --strict`.
 
 Légende : [ ] à faire, [~] en cours, [x] fait.

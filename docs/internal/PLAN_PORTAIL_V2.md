@@ -1,5 +1,7 @@
 # Plan : portail ASAC v2 (SPA, BFF, API, administration, forges)
 
+> **Archive.** Document conservé pour l'historique. Il ne décrit plus l'état du projet : voir [`docs/project/status.md`](../project/status.md).
+
 Statut : **proposition à valider**. Aucun code n'est modifié tant que ce plan n'est pas approuvé.
 
 ## 1. Objectif

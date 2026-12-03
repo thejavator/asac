@@ -1,8 +1,8 @@
 # ASAC — Agentic SDLC as Code
 
-> **Declare your software delivery. Let agents execute it.**
+**Declare your software delivery. Let agents execute it.**
 
-ASAC is an open, declarative framework for describing a software delivery lifecycle (SDLC) as code and running it with AI agents, under explicit governance.
+ASAC describes a delivery cycle as code (steps, required evidence, who approves, rules for the agent, budget) and runs it with AI agents. Each run works in its own git worktree and ends on a branch whose every step a person approved on a precise commit.
 
 | Domain | Declarative tool | What you declare |
 |---|---|---|
@@ -10,18 +10,18 @@ ASAC is an open, declarative framework for describing a software delivery lifecy
 | Containers | Kubernetes | Desired state |
 | Software delivery | **ASAC** | Capabilities, agents, pipelines, gates, evidence |
 
-!!! warning "Status"
-    ASAC is a **language specification (v0.4, frozen)**. **Version 0.1 supports one path, end to end:** `validate`, `apply`, the Claude Code harness, hooks and Rego checks, a human gate bound to a commit, `approve`, `evidence verify`, `audit`, `clean`, plus `doctor` and the step `loop`. Each run works in its own git worktree, and with the sandbox on (`srt`) the agent cannot rewrite the rules, delete the audit, read your keys or reach other hosts. **Everything else in this repository exists but is not supported in 0.1:** the web portal and daemon, the forge adapters, the Docker and Kubernetes runners, the other harnesses (they only mount files), MCP and Postgres. Their tests use fakes, never the real system. The registry is not implemented. See [Roadmap](project/roadmap.md). See [Versioning](project/versioning.md) and the [Roadmap](project/roadmap.md).
+What works today, and how we know: [Status](project/status.md).
 
 ## The problem
 
-Teams adopt AI coding tools one by one, with no shared conventions, no governance, and no way to verify what agents actually did.
+Teams adopt AI coding tools one by one, with no shared conventions and no way to check what agents did.
 
 | Without ASAC | With ASAC |
 |---|---|
-| Each developer has their own AI workflow | `asac.yaml` is the single source of truth for the team's SDLC |
-| Nobody knows an agent touched the code | Every agent action produces **evidence** |
-| "The agent wrote it" is not an audit answer | The evidence chain records who approved what, and when |
+| Each developer has their own AI workflow | `asac.yaml` is the team's single description of the cycle |
+| Nobody knows an agent touched the code | Every step produces **evidence** |
+| "The agent wrote it" is not an audit answer | The audit records who approved which commit, and when |
+| The agent can edit the checks that judge it | The rules are read from the main checkout; a change is blocked and audited |
 | Switching tools breaks everything | Change `var.dev_harness`; the pipeline is unchanged |
 | "QA agent ≠ dev agent" is a convention | It is a policy, enforced by OPA |
 
@@ -30,7 +30,6 @@ Teams adopt AI coding tools one by one, with no shared conventions, no governanc
 ```yaml
 capabilities:
   implementation:
-    inputs: [structured_spec]
     evidence: [tests_green]
 agents:
   dev:
@@ -44,6 +43,7 @@ pipelines:
         capability: implementation
         agent: dev
         mode: delegate
+        execution: { runner: docker }
         gate: { type: human, role: product_owner }
 ```
 
@@ -53,11 +53,10 @@ pipelines:
 2. **Three layers, three audiences.** Manifest, runtime values, policies.
 3. **Nothing without evidence.** A step starts only when the evidence it requires exists.
 4. **Plan before apply.** Preview what agents will do before they do it.
-5. **Assist before delegate.** Never delegate what you have not first proven you can assist.
-6. **Open standard.** The spec is open; anyone may implement a compatible runtime.
+5. **Assist before delegate.** Prove you can assist before you delegate.
 
 ## Where to go next
 
-- New here? Read [Concepts](concepts/index.md), then the [Quick start](getting-started/quickstart.md).
-- Want the full picture of a project? See the [complete example](reference/example.md).
-- Evaluating for your organisation? See [Agent governance](concepts/governance.md) and [Maturity levels](guides/maturity.md).
+- New here: [Concepts](concepts/index.md), then the [Quick start](getting-started/quickstart.md).
+- Evaluating: [Agent governance](concepts/governance.md), [Maturity levels](guides/maturity.md), [Status](project/status.md).
+- Running it for a team: [Deployment](guides/deployment.md).

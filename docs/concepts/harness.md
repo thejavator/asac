@@ -10,7 +10,7 @@ A **harness** is the agentic runtime that turns an LLM into an executable agent:
 |---|---|
 | `mount(skill)` | Project an ASAC skill into the harness's native format (adapter) |
 | `run(task, context)` | Execute a task: spec, memory, step inputs, required evidence |
-| `tools(mcp_servers)` | Connect declared tools through the MCP gateway |
+| `tools(mcp_servers)` | Connect the step's declared MCP servers (Claude Code writes `.mcp.json` with only those) |
 | `permissions(mode)` | Map `assist` / `delegate` onto the native approval model |
 | `emit(event)` | Report logs, costs, artefacts and produced evidence to ASAC |
 | `describe()` | Declare runtime capabilities: `headless`, `interactive`, `mcp`, `streaming` |

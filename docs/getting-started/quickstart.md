@@ -3,7 +3,7 @@
 !!! note "Status"
     This page runs the path version 0.1 supports, with Claude Code working by hand. For the
     automatic path (the agent launched by ASAC, inside a sandbox) follow the
-    [runbook](https://github.com/asac-dev/asac/blob/main/examples/real-tools/RUNBOOK.md).
+    [runbook](https://github.com/thejavator/asac/blob/main/examples/real-tools/RUNBOOK.md).
     `asac doctor` checks your machine first.
 
 ## 1. Create the project

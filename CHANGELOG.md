@@ -1,8 +1,12 @@
 # Changelog
 
-See [docs/project/changelog.md](docs/project/changelog.md) for the specification changelog.
+Changes to the language specification are in [docs/project/changelog.md](docs/project/changelog.md).
 
 ## Unreleased
+
+- Documentation: one status page ([docs/project/status.md](docs/project/status.md)) says what is proven, what only works with test doubles and what is absent; the README, the home page, the CLI reference, `SECURITY.md` and `CONTRIBUTING.md` link to it instead of repeating a status. Internal planning documents moved to `docs/internal/` and are no longer published. The portal gained an organisation overview (`GET /api/v1/overview`).
+- Providers take an optional `mcp` block (layer 2, spec v0.4 unchanged): validator codes `ASAC024` and `ASAC025`, and for Claude Code a `.mcp.json` per step with only that step's servers, an allow list and a `tools.exposed` audit entry.
+- The portal's sign-in screen is its home page, fed by `GET /api/v1/login-options`.
 
 - Delegated steps run for real (`mode: delegate` + `execution: { runner: docker }`): the real
   `claude` ran in the real container, 0.35 USD. The engine now books the cost from the tool's
@@ -78,10 +82,7 @@ Version 0.1 supports one path end to end: `doctor`, `validate`, `apply`, `approv
 - Real cost from `claude -p --output-format json`; an unknown cost blocks a cost budget.
 - `asac doctor` and `asac clean`.
 
-Not supported in 0.1, present in the repository: the web portal and daemon, the forge adapters,
-the Docker and Kubernetes runners, the other harnesses, MCP, Postgres. The registry is not
-implemented. Known limits: the sandbox reaches the model API only; approval identity is declared
-on the command line; macOS only.
+Known limits at the time: the sandbox reaches the model API only; approval identity is declared on the command line; macOS only. Where each component stands today: [docs/project/status.md](docs/project/status.md).
 
 ## Repository
 

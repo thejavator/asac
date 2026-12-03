@@ -4,17 +4,10 @@ ASAC ships one container image. The same image runs the CLI, the portal (`asac p
 
 ## Two ways to run the portal
 
-| | On a developer's machine | Central, for the organisation |
-|---|---|---|
-| Command | `asac portal --local` | `asac portal --data <dir> --project ID=PATH`, behind TLS |
-| Sign-in | None: you pick a role. Listens on `127.0.0.1` only | Any OIDC provider |
-| Projects | The project of `./asac.yaml`, registered for you | Registered by `--project` or by an admin |
-| State | The CLI's own (`asac status` and the portal agree) | One per project, in Postgres or `/state/<id>` |
-| Portal data | `~/.asac/portal/` | `--data` (a volume) |
+- **On one developer's machine**: `asac portal --local`. No sign-in, `127.0.0.1` only, reads the state the CLI writes.
+- **For the organisation**: `asac portal --data <dir> --project ID=PATH`, behind TLS, with an OIDC provider. Projects stay apart; a developer's local runs do not show up in it.
 
-`--local` refuses a public address and refuses to run with OIDC set: it has no identity, so it must
-never leave the machine. The central portal keeps projects apart, so a developer's local runs are
-not visible in it.
+Options and variables: [Portal and daemon](../reference/portal.md).
 
 ## What you need
 
@@ -38,6 +31,41 @@ docker compose up -d --build
 
 `compose.yaml` starts Postgres, the portal and the daemon. Ports are bound to `127.0.0.1`: put your TLS proxy in front. Set `ASAC_PROJECT` to the directory that holds your `asac.yaml`, and `ASAC_PORTAL_PORT` / `ASAC_DAEMON_PORT` if the defaults (8080, 8090) are taken.
 
+## Trying it without sign-in
+
+To look at the portal in Docker before you have an identity provider, set `ASAC_ENV=dev` instead of the OIDC variables. The portal then offers four test personas (`po`, `auditor`, `dev`, `admin`) and no password. **Never expose it:** anyone who reaches the port can sign in as an admin.
+
+```yaml
+# compose.dev.yaml: portal and Postgres, for a trial only
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: asac, POSTGRES_PASSWORD: trial, POSTGRES_DB: asac }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U asac"], interval: 3s, retries: 20 }
+  portal:
+    build: .
+    command: ["portal", "--host=0.0.0.0", "--port=8080", "--data=/state/portal", "--project=demo=/project/asac.yaml"]
+    environment:
+      ASAC_ENV: dev
+      ASAC_STATE_URL: postgresql://asac:trial@postgres:5432/asac
+      ASAC_STATE_DIR: /state
+    volumes: [ "./examples/payments-service:/project:ro", "state:/state" ]
+    ports: ["127.0.0.1:18090:8080"]
+    depends_on: { postgres: { condition: service_healthy } }
+volumes: { state: {} }
+```
+
+```bash
+docker compose -f compose.dev.yaml up -d --build
+open "http://127.0.0.1:18090/app/"       # pick a persona
+```
+
+Before you start, check that the port you publish is free (`lsof -nP -iTCP:18090 -sTCP:LISTEN`). A forgotten portal on the same port answers in its place, and the symptom looks like a failure of the new one.
+
+A run started by the CLI with the same `ASAC_STATE_URL` and `ASAC_PROJECT=demo` appears in this portal, and a gate decided there is seen by the CLI.
+
+The image has no `git`. The portal and the daemon do not need it, but a run that works in its own worktree does: `asac apply` in this image refuses it ("git is not installed") unless the harness is `fake`. Run real work from a machine that has git, with `ASAC_STATE_URL` pointing at the same database.
+
 ## Kubernetes or OpenShift
 
 `deploy/kubernetes/asac.yaml` has a Secret, two Deployments, two Services and an Ingress. It sets no fixed user id, drops all capabilities and uses a read-only root filesystem for the portal, so it runs under OpenShift's restricted policy. On OpenShift, replace the Ingress with a Route.
@@ -49,7 +77,7 @@ Before applying:
 3. Create a PersistentVolumeClaim named `asac-project` holding the project files, or swap that volume for a git-sync sidecar.
 4. Replace the host name `asac.example.com`.
 
-The manifests are checked for well-formed YAML in the test suite but have not been applied to a live cluster in this repository's CI.
+The manifests are checked for well-formed YAML by the test suite. They have not been applied to a cluster: see [Status](../project/status.md).
 
 ## Behind a reverse proxy
 

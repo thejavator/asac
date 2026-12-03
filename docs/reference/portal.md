@@ -2,6 +2,8 @@
 
 Two small services share the engine and the state store with the CLI. They hold no second copy of the rules: an approval in the portal calls the same function as `asac approve`, and a webhook calls the same function as `asac apply --resume`.
 
+What is proven and what is not: [Status](../project/status.md). To run them in Docker: [Deployment](../guides/deployment.md).
+
 ## Portal (`asac portal`)
 
 A React single-page app served by the portal under `/app/`, backed by the JSON API under `/api/v1` (OpenAPI at `/api/v1/openapi.json`). There are no server-rendered pages. Run `asac portal --host 0.0.0.0 --port 8080` behind a TLS proxy.
@@ -10,13 +12,15 @@ A React single-page app served by the portal under `/app/`, backed by the JSON A
 |---|---|---|
 | `/` | Redirects to `/app/` | Signed-in user |
 | `/app/` | The web interface: projects, runs, Decision Room, audit, pipelines, administration (projects included) | Any signed-in user |
+| `/app/overview` | Organisation overview: every project the person can see, with runs, waiting decisions, cost, check pass rate and security events. Every figure is read from the projects' own audit and is labelled *declared* | Any signed-in user |
+| `GET /api/v1/overview` | The same figures as JSON. `assurance` is `declared` until a central verifier exists | Any signed-in user |
 | `/api/v1/projects/{pid}/audit.csv` | Full audit export | `auditor` or `manager` |
 | `/api/v1/logout` | Ends the session (POST, CSRF header) | Signed-in user |
 | `/healthz` | Liveness probe, no session needed | Anyone |
 
 ### Starting and stopping runs
 
-Owner, developer, product owner and admin can start a run from the Runs page. The page first shows the plan (steps, agents, gates, estimated tokens, run budget) and refuses to start when the estimate is over the run budget.
+Owner, developer, product owner and admin can start a run from the Runs page. The machine that runs the portal needs `git` (the run works in its own worktree), which the Docker image does not include. The page first shows the plan (steps, agents, gates, estimated tokens, run budget) and refuses to start when the estimate is over the run budget.
 
 | Call | Purpose |
 |---|---|
@@ -72,7 +76,7 @@ trigger:
 
 ## Runner
 
-`mode: delegate` steps go through the `Runner` port. The Docker adapter starts a container with no network, a read-only root, a non-root user and the project mounted read-only. A runner is built from the project variables (or `ASAC_RUNNER=docker`) by `asac apply`, the portal and the daemon alike: `runner_kind: docker`, `runner_image`, `runner_network` (default `none`) and `runner_env` (names of environment variables passed into the container, such as a model API key; values are never stored and are redacted from the output).
+`mode: delegate` steps go through the `Runner` port. The Docker adapter starts a container with no network by default, a read-only root, a non-root user and no capabilities. It receives one folder, the run's worktree, writable at `/work`: neither the main checkout nor the state folder is mounted, and a run without a worktree is refused. A runner is built from the project variables (or `ASAC_RUNNER=docker`) by `asac apply`, the portal and the daemon alike: `runner_kind: docker`, `runner_image`, `runner_network` (default `none`) and `runner_env` (names of environment variables passed into the container, such as a model API key; values are never stored and are redacted from the output).
 
 For a `delegate` step the harness returns the headless command (Claude Code: `claude -p`, with the permission mode of the step). The engine runs it in the container with the pipeline timeout (15 minutes at most), then records a `runner.output` audit entry with the exit code, the SHA-256 of the full output and the first 8,000 characters. A non-zero exit or a timeout fails the step, the container is always stopped, and the run stays resumable. With no runner and `fallback: assist`, the step is handed to a person. Claude Code, Codex and Cursor delegate; Bob and Copilot are assist only.
 

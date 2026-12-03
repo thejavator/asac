@@ -1,5 +1,7 @@
 # Analyse du projet ASAC & Architecture cible du Portail Entreprise
 
+> **Archive.** Document conservé pour l'historique. Il ne décrit plus l'état du projet : voir [`docs/project/status.md`](../project/status.md).
+
 > **Document historique, périmé le 2026-11-21.** Les points listés en 1.4 et 1.5 ont été vérifiés
 > un à un dans le code à cette date : exception OPA gérée (le moteur bloque, il ne plante plus),
 > gate d'escalade créée, `readonly` accepté par le harness Claude Code, `step.policies` évaluées,
