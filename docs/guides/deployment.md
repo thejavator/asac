@@ -2,10 +2,18 @@
 
 ASAC ships one container image. The same image runs the CLI, the portal (`asac portal`) and the webhook daemon (`asac daemon`). Nothing in it is tied to a vendor: identity is any standard OIDC provider, state is SQLite or Postgres, notifications are configured by URL.
 
-## Two ways to run the portal
+## Two ways to run
 
-- **On one developer's machine**: `asac portal --local`. No sign-in, `127.0.0.1` only, reads the state the CLI writes.
-- **For the organisation**: `asac portal --data <dir> --project ID=PATH`, behind TLS, with an OIDC provider. Projects stay apart; a developer's local runs do not show up in it.
+| | Developer's machine | Organisation platform |
+|---|---|---|
+| Portal | `asac portal --local`: no sign-in, `127.0.0.1` only, reads the state the CLI writes. A viewer of local state, not an enterprise portal | `asac portal --data <dir> --project ID=PATH`, behind TLS, with an OIDC provider. Projects stay apart |
+| State | SQLite | PostgreSQL |
+| Where the agent works | A local worktree, local Docker, local Kubernetes or `srt` | A runner the organisation manages: Docker or Kubernetes. Micro-VMs and sandbox clouds (Daytona, Modal) are planned, not built |
+| Started by | The developer | A webhook from Jira, GitHub or GitLab, or the portal |
+
+The portal never connects to a developer's machine. A developer's local runs do not show up in the
+organisation portal unless they are pushed and reported outbound. Hosted work starts from the forge
+and the tracker. What is proven for each runner: [Status](../project/status.md).
 
 Options and variables: [Portal and daemon](../reference/portal.md).
 

@@ -6,6 +6,20 @@ ASAC describes a delivery cycle as code (steps, required evidence, who approves,
 
 What works, and how we know: [docs/project/status.md](docs/project/status.md).
 
+## Two ways to work
+
+| | On a developer's machine | On the enterprise platform |
+|---|---|---|
+| Start | `asac init` in an existing or a new project | A ticket in Jira or another tracker after a push, or the portal |
+| Work | By hand with the agent's help, or fully delegated; local worktree, Docker, Kubernetes or `srt` | A runner the organisation manages: Docker, then Kubernetes |
+| State | SQLite | PostgreSQL |
+
+The platform is open source to self-host. A cloud service hosted by us is planned and under study; it is not built. A project
+can start from the portal (template, empty, or an existing repository). The portal never reaches a
+developer's machine. The flow ends at the merge request merged into git;
+deployment after the merge is on the [roadmap](docs/project/roadmap.md), not built. The platform side
+is in progress: [status](docs/project/status.md) says what is proven.
+
 ## Three layers
 
 | Layer | File | Declares |
@@ -30,7 +44,7 @@ The run stops at the first step and tells you where to work. Hand it back with `
 
 ## Deploy
 
-One image runs the CLI, the portal and the daemon: [docs/guides/deployment.md](docs/guides/deployment.md).
+One image runs the CLI, the portal and the daemon (this is the platform side, not deployment of your product): [docs/guides/deployment.md](docs/guides/deployment.md).
 
 ## Documentation
 

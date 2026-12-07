@@ -2,13 +2,27 @@
 
 **Statut : proposition de conception, 2026-11-26.** Rien de ce document n'est implémenté. Il ne modifie ni `asac-specs-v1.md`, ni `SCOPE_V1.md`, dont le périmètre gelé reste en vigueur. Les décisions du § 16 demandent l'avis du porteur.
 
+> **Cadrage 2026-12-07.** Ce plan s'inscrit dans [CIBLE_ENTREPRISE.md](CIBLE_ENTREPRISE.md) : deux modes
+> (machine du développeur, plateforme d'entreprise), quatre parcours (A assisté, B délégué local, C
+> depuis un ticket, D depuis le web), du ticket à la **fusion dans git**. Le **déploiement après la
+> fusion est hors périmètre** et reporté à la roadmap. La règle R1 (le portail ne joint jamais un
+> poste de développeur) **est conservée** : le parcours C part de la forge et du tracker, jamais du
+> poste. Ce plan décrit surtout ce que la plateforme fait des **postes** (parcours A et B, déclaré) ;
+> pour les **runners hébergés** (parcours C et D), le runner est une machine de l'entreprise et ses
+> faits sont de source vérifiée.
+>
+> **Mise à jour 2026-12-07.** Le moteur de workflow décrit dans [MOTEUR_WORKFLOW.md](MOTEUR_WORKFLOW.md)
+> (graphe, routage, mémoire, automations, gates à condensé d'action) change ce que le portail doit
+> afficher, contrôler et prouver. Les ajouts sont répartis dans les sections concernées (marqués
+> **[moteur]**) et regroupés au § 17 pour l'interface. Rien n'est implémenté.
+
 ## 1. Problème
 
 Une entreprise veut répondre à trois questions sur l'ensemble de ses projets : **quelles règles s'appliquent ? quelles preuves existent ? que coûte l'usage des agents ?**
 
 Trois contraintes structurent la réponse.
 
-1. **Le portail ne joint jamais un poste.** Les postes sont derrière NAT, pare-feu ou VPN, et ils s'éteignent. Toute communication part du CLI, en HTTPS sortant. Un laptop et un runner CI parlent la même API.
+1. **Le portail ne joint jamais un poste de développeur (règle R1).** Les postes sont derrière NAT, pare-feu ou VPN, et ils s'éteignent. Toute communication part du CLI, en HTTPS sortant. Un laptop et un runner CI parlent la même API. Le travail hébergé (parcours C et D) n'y déroge pas : il part de la forge et du tracker, que la plateforme sait joindre, et s'exécute sur un runner de l'entreprise.
 2. **Le poste du développeur contrôle sa machine.** Il peut modifier un hook, une base SQLite, un cache, ou le CLI lui-même. Tout ce qu'il affirme reste **déclaratif**.
 3. **Une preuve opposable vient d'une machine que l'entreprise contrôle**, qui rejoue les contrôles sur un code précis avec des règles qu'il ne peut pas modifier.
 
@@ -42,11 +56,11 @@ Le **vérificateur CI** est le seul composant qui signe. Les postes ne signent r
 
 ## 3. Principes
 
-- **P1. Connexion sortante uniquement.** Le CLI initie toutes les communications. Le portail ne joint jamais un poste.
-- **P2. Le local d'abord.** Le CLI écrit toujours dans son SQLite local, même hors ligne. La synchronisation vide une file (outbox) à la reconnexion.
+- **P1. Connexion sortante uniquement (R1).** Le CLI initie toutes les communications. Le portail ne joint jamais un poste de développeur : pas de commande, pas d'accès disque, pas de steering, pas de session de sandbox vers un poste. Les runners hébergés, eux, sont des machines de l'entreprise et peuvent recevoir du travail par la file de jobs.
+- **P2. Le local d'abord, pour les modes qui tournent sur un poste.** Le CLI d'un poste écrit toujours dans son SQLite local, même hors ligne ; la synchronisation vide une file (outbox) à la reconnexion. Un run hébergé n'a pas d'état local : il écrit directement dans Postgres, depuis un runner de confiance.
 - **P3. Le code ne sort pas de la forge.** Le portail lit les diffs et les fichiers **dans la forge**, à partir d'un sha. Le poste n'envoie que des métadonnées.
 - **P4. Ce qui juge ne vient pas de ce qui est jugé.** Les règles viennent d'un bundle signé ou de la branche protégée, jamais de la branche du développeur.
-- **P5. Une approbation vaut pour un sha.** Un nouveau sha n'a ni verdict ni approbation.
+- **P5. Une approbation vaut pour un objet précis.** Pour du code, c'est un sha : un nouveau sha n'a ni verdict ni approbation. **[moteur]** Pour une spécification ou une fusion, c'est un **condensé d'action** (`actionDigest`, MOTEUR § 7.5) : tout changement de l'objet annule l'approbation. Le cas du déploiement (image, manifeste) est conçu mais **reporté** avec tout ce qui suit la fusion.
 - **P6. Le verdict vient d'un processus observé de l'extérieur**, jamais d'un fichier écrit par le code jugé.
 - **P7. Échec fermé.** Serveur absent, reçu absent ou invalide, bundle expiré : la fusion reste bloquée.
 - **P8. Déclaré et vérifié ne se mélangent jamais.** Le portail affiche séparément les faits établis par le vérificateur et les affirmations du poste.
@@ -65,6 +79,12 @@ Le **vérificateur CI** est le seul composant qui signe. Les postes ne signent r
 | Coût, tours, journal de l'agent | Le poste | Déclaré |
 | Bac à sable actif, version du CLI, bundle appliqué sur le poste | Le poste | Déclaré |
 | Événements locaux non vérifiés | Le poste | Déclaré |
+| **[moteur]** Condensé d'action (spec, MR ; image et manifeste : après la fusion, hors périmètre) | Recalculé par le portail ou le vérificateur depuis la forge et le registre d'images | Vérifié |
+| **[moteur]** Plancher d'organisation, mode effectif d'une gate | Le portail (bundle signé) | Vérifié |
+| **[moteur]** Chemin pris dans le graphe, passages `étape@n`, modèle utilisé, routage | Le poste, sauf rejeu par le vérificateur | Déclaré |
+| **[moteur]** Mémoire : note de situation injectée, propositions d'agents | Le poste (injection) ; le portail (promotion humaine) | Déclaré ; une promotion est Vérifiée (OIDC) |
+| **[moteur]** Décision d'une gate `automated` | Le vérificateur (preuves rejouées), acteur `policy:<nom>` | Vérifié seulement si les preuves sont rejouées ; sinon Déclaré |
+| **[moteur]** Accès humain au sandbox, steering | Le runner et le portail (OIDC) | Vérifié pour qui et quand ; Déclaré pour ce qui s'y est fait |
 
 ## 5. Ce qui existe déjà
 
@@ -126,6 +146,8 @@ Chaque événement envoyé au portail porte :
 - Le PO, le QA ou le responsable sécurité décide dans le navigateur, avec OIDC.
 - Le CLI reçoit la décision de deux façons : **SSE ou poll sortant** pendant `asac apply --watch`, ou **au prochain `asac apply --resume`**, qui télécharge la décision signée.
 - Un rejet porte son motif. La relance de l'agent utilise ce motif, comme aujourd'hui en autorun (F23).
+- **[moteur]** La demande de décision porte le **condensé d'action**, son **expiration**, le **mode effectif** de la gate et sa **cause** (plancher d'organisation, profil de projet ou escalade par le contexte : chemin sensible, taille du diff). À la décision, le portail **recalcule** le condensé depuis la source : s'il diffère de celui affiché, la décision est refusée (`gate.stale`) et la gate repasse `pending`.
+- **[moteur]** Une gate `automated` n'ouvre pas de demande humaine. Le vérificateur écrit `gate.approved` avec l'acteur `policy:<nom>` et la liste des preuves rejouées. Si une preuve manque ou échoue, la demande humaine s'ouvre. Une gate listée dans `mandatoryGates` du plancher ne peut pas être `automated`.
 
 ### 6.4 Le diff reste dans la forge
 
@@ -314,6 +336,21 @@ Le reçu est signé par le vérificateur. Il prouve l'approbation **et** les con
 }
 ```
 
+**[moteur] Reçu généralisé.** Le reçu lie un **condensé d'action** en plus du sha, et dit qui a décidé :
+
+```json
+{
+  "step": "pr_merge",
+  "action": { "kind": "merge", "digest": "sha256:…", "of": { "repo": "…", "mr": 42, "head_sha": "…" } },
+  "decision": { "gate": "gate_merge", "mode": "approval_required", "mode_cause": "org_floor",
+                "role": "approver", "approver": "…", "expires_at": "…" },
+  "floor": { "bundle_sha256": "…", "mandatory_gates": ["pr_merge"] },
+  "satisfied_by": null
+}
+```
+
+Pour une gate `automated`, `approver` est absent et `satisfied_by` liste `{ "policy": "…", "evidence": [{ "type": "tests_green", "replayed": true }] }`. Un reçu `automated` dont les preuves ne sont pas toutes **rejouées** par le vérificateur est refusé à la fusion (P8).
+
 **Format.** Le reçu devrait suivre l'énoncé **in-toto v1** (`_type`, `subject`, `predicateType`, `predicate`), dont j'ai vérifié les champs sur la page de spécification. Deux points restent à confirmer : la clé du digest d'un commit git (la page cite `sha1` dans son exemple, sans lister les noms reconnus) et l'enveloppe de signature (DSSE, d'après ma connaissance, non vérifiée).
 
 ### 10.2 Vérification à la fusion
@@ -324,6 +361,7 @@ La protection de branche exige le statut `asac/verified` sur le sha, et ce statu
 
 - Une décision est enregistrée **dans l'audit central**, avec l'identité OIDC, le rôle et le sha. La ligne de la table `gates` ne fait pas foi : en Postgres, seules `audit` et `evidence` sont protégées, et `decide_gate` modifie la ligne. La source de vérité est l'événement d'audit, repris dans le reçu.
 - **Séparation des tâches.** Les commits d'étape sont signés `ASAC <asac@localhost>`, ils n'identifient donc pas le développeur. On compare l'approbateur à la **personne qui a poussé le sha**, identifiée par la forge. Un approbateur identique au pousseur est refusé.
+- **[moteur] Séparation des tâches étendue (G12).** Trois comparaisons, pas une : l'approbateur n'est ni le **pousseur** du sha (forge), ni le **lanceur du run** quand l'option « quatre yeux » est active pour `pr_merge`, ni un **compte de service**. Un jeton de service ne peut créer aucune décision : le refus est côté serveur, dans le même contrôle que `gate.denied`, et audité. Un relecteur-agent (`critic`) ne peut pas approuver ce qu'il a produit.
 - **Correspondance d'identité.** Une table administrée relie l'identité OIDC à l'identité de la forge, ou une règle sur l'adresse e-mail (§ 16, question 5).
 
 ## 11. Situations
@@ -349,6 +387,15 @@ La protection de branche exige le statut `asac/verified` sur le sha, et ce statu
 | S15 | Force-push après vérification | Nouveau sha, nouvelle vérification ; l'ancien statut est sans effet |
 | S16 | La branche modifie les règles | Les contrôles sont rejoués avec les règles de la branche protégée. La fusion exige l'approbation des propriétaires de code |
 | S17 | Deux projets revendiquent le même `project_id` | Le portail refuse le second enregistrement |
+| S18 **[moteur]** | La MR reçoit un nouveau commit après l'approbation de la fusion | Le condensé ne correspond plus : `gate.stale`, la gate repasse `pending` |
+| S19 **[moteur]** | Un projet tente d'assouplir une gate que le plancher rend obligatoire | Refusé à la validation et à l'enregistrement du profil (G11) |
+| S20 **[moteur]** | Gate `automated` dont une preuve ne peut pas être rejouée par le vérificateur | La gate redevient humaine ; l'absence est affichée (P8) |
+| S21 **[moteur]** | Approbation expirée avant l'exécution | La gate repasse `pending` (`gate.expired`) ; jamais d'exécution sur une approbation périmée |
+| S22 **[moteur]** | Fork ou retour arrière d'un run | Les gates dont le sha n'est plus ancêtre de la tête repassent `pending` (`gate.invalidated`) |
+| S23 **[moteur]** | Run en `needs_attention` | Entre dans une file dédiée avec notification ; relance (dépense conservée) ou abandon, par un rôle opérateur |
+| S24 **[moteur]** | Fournisseur de modèle indisponible sous classification `confidential` | Le run attend (`needs_attention`) ; aucune bascule hors liste (fail-closed) |
+| S25 **[moteur]** | Deux runs actifs touchent le même module | Alerte au portail et à l'agent ; gate `conflict` si le profil l'exige |
+| S26 **[moteur]** | Un agent propose une « connaissance » | Visible comme `proposed` ; n'est lue comme fait qu'après promotion par un humain habilité (G10) |
 
 ### 11.2 Tentatives de falsification
 
@@ -373,6 +420,14 @@ La protection de branche exige le statut `asac/verified` sur le sha, et ce statu
 | T17 | Se faire passer pour la CI en envoyant des événements avec `source: ci` | Le jeton de charge de travail est vérifié par le portail ; un jeton de poste ne peut pas porter `source: ci` | Compromission de la plateforme de CI |
 | T18 | Modifier le cache du bundle sur le poste | Le poste ne sert qu'au retour rapide ; le vérificateur applique son propre bundle et écrit son sha dans le reçu | Aucun pour la conformité ; le poste reste contournable |
 | T19 | Faire passer un projet pour un autre (même `project_id`) | Unicité par organisation, refus du second enregistrement (S17) | Enregistrement initial fait par un administrateur |
+| T20 **[moteur]** | Faire approuver un objet puis le remplacer (spec, commit de la MR) | Condensé recalculé à la décision et à l'exécution (S18) | Source de recalcul compromise (la forge) |
+| T21 **[moteur]** | Utiliser un jeton de service pour approuver | Refus serveur de toute décision par un jeton de service (G12) | Jeton humain volé |
+| T22 **[moteur]** | Assouplir le plancher depuis un projet | Plancher dans le bundle signé, fusion « le plus strict gagne » (G11, S19) | Administrateur d'organisation |
+| T23 **[moteur]** | Se faire passer pour une gate `automated` en écrivant `policy:<nom>` | L'acteur `policy:*` n'est accepté que d'un émetteur `source: ci` vérifié, avec preuves rejouées (T17) | Compromission de la CI |
+| T24 **[moteur]** | Empoisonner la mémoire pour orienter les agents suivants | Écriture limitée à `proposed`, promotion humaine (G10) | Approbateur négligent |
+| T25 **[moteur]** | Lire un autre projet par la requête SQL ou la mémoire | Filtrage par rôle, projet et sensibilité à chaque réponse ; rôle SQL en lecture seule | Erreur de configuration des vues |
+| T26 **[moteur]** | Détourner l'accès au sandbox pour modifier les règles | Règles montées en lecture seule ; toute édition humaine est un commit attribué (`step.manual_edit`) | Aucun pour les règles |
+| T27 **[moteur]** | Forcer une bascule vers un modèle non autorisé pour un contenu confidentiel | `routing.rego` fail-closed ; décision journalisée (`routing.selected`) | Politique mal écrite |
 
 ### 11.3 Limites résiduelles
 
@@ -382,11 +437,11 @@ La protection de branche exige le statut `asac/verified` sur le sha, et ce statu
 4. **Le coût et le journal de l'agent** restent déclarés tant qu'ils ne sont pas recoupés avec la passerelle du modèle.
 5. **Le poste reste contournable.** Ce qui est vrai pour la conformité, c'est le vérificateur.
 
-## 12. Ce que cela change pour la v1
+## 12. Ce que cela change pour la fondation 0.1.x
 
-Rien dans le périmètre gelé. La v1 reste un outil local, avec des preuves déclaratives, ce que `asac-specs-v1.md` § 15 énonce déjà. Le plan de contrôle et la vérification sont des paliers ultérieurs.
+La fondation 0.1.x (outil local, preuves déclaratives, `asac-specs-v1.md` § 15) reste valable pour les parcours A et B. Elle n'est plus le cadrage cible : voir [CIBLE_ENTREPRISE.md](CIBLE_ENTREPRISE.md). Le plan de contrôle et la vérification s'ajoutent par paliers, en priorité pour le parcours C (ticket, runner hébergé, fusion).
 
-Deux changements de la v1 sont toutefois nécessaires avant tout palier, et ils n'ajoutent aucune fonctionnalité visible :
+Deux changements de la fondation sont nécessaires avant tout palier, et ils n'ajoutent aucune fonctionnalité visible :
 - les identifiants de run passent à UUIDv7, avec un `display_id` pour l'affichage ;
 - le cache du bundle, s'il existe, entre dans le contrôle d'intégrité.
 
@@ -404,6 +459,17 @@ Chaque palier apporte une valeur à lui seul. L'ordre est celui retenu après la
 | **V4** | Chaînage de l'audit, export de trace, ref `asac/trace/<run>`, détection `verify.mismatch` | Une trace réécrite est détectée à partir du hash de tête ancré | Détection de falsification |
 | **P3** | Decision Room OIDC, décisions par SSE ou poll, reçus signés vérifiés à la fusion | Un approbateur identique au pousseur est refusé. Un reçu falsifié ne débloque pas la fusion | Gouvernance et conformité |
 | **V5** | Attestations signées, rôle d'insertion seule en Postgres | Une attestation vérifie avec la clé publique de l'organisation | Opposabilité |
+
+**[moteur] Paliers ajoutés.** Ils suivent les lots du moteur et s'insèrent sans changer l'ordre ci-dessus.
+
+| Palier | Contenu | Critère d'acceptation | Dépend de |
+|---|---|---|---|
+| **G0** | Condensé d'action, expiration, plancher d'organisation dans le bundle, mode effectif calculé, gate `automated` définie, refus serveur des jetons de service. Pages : Decision Room enrichie, plancher et profil de projet | Une fusion approuvée dont la MR reçoit un nouveau commit est refusée (`gate.stale`). Un projet ne peut pas assouplir une gate du plancher. Un jeton de service qui tente une décision est refusé et audité | P1, P3 |
+| **G1** | Événements du moteur (`checkpoint.*`, `routing.*`, `needs_attention`) dans l'ingestion ; passages `étape@n`, fork et rewind visibles ; invalidation de gate | Un fork ne réutilise aucune approbation du run d'origine | P2, moteur L1 |
+| **G2** | Page observabilité (vues SQL en lecture seule, comparaison de runs) ; l'overview lit les vues au lieu d'agréger les audits | Une requête ne renvoie jamais un projet que le rôle ne voit pas | P2, moteur L3 |
+| **G3** | Automations, jetons de service (création, portée, révocation), identité de service dans l'audit | Une automation démarre un run sans pouvoir décider une gate | G0, moteur L6 |
+| **G4** | Accès au sandbox et steering depuis le portail, file des questions, file « à regarder » | Une session sandbox est visible dans l'audit, en lecture seule par défaut | G1, moteur L7 |
+| **G5** | Mémoire : voisinage d'un run, alertes de conflit, promotion des propositions | Une proposition non promue est affichée comme non vérifiée | G2, moteur L9 |
 
 Ce document remplace la version précédente de la vérification centrale ; les paliers V y sont détaillés aux §§ 7 à 10.
 
@@ -427,6 +493,12 @@ Les réponses ci-dessous sont proposées. Elles ne sont pas tranchées.
 8. **Niveau de confidentialité par défaut** (§ 6.5) et durée de conservation des traces.
 9. **Identifiant de projet.** Champ `workspace` de `asac.yaml`, unique par organisation : confirmer qu'on le garde comme identifiant, et qui l'administre.
 10. **Mode hors ligne du bundle.** `fail-closed` ou `warn` par défaut, et durée de validité du cache.
+11. **[moteur] Source de recalcul du condensé.** Pour une fusion, le portail relit le commit de tête de la MR dans la forge, avec un compte en lecture seule. (Pour le déploiement, reporté : un registre d'images, même principe.)
+12. **[moteur] Rôles.** Ajouter `merge_approver`, `operator` (sandbox, relance) et `org_admin` (plancher) aux rôles actuels (`owner`, `product_owner`, `qa`, `developer`, `reader`), ou les exprimer en revendications OIDC : recommandation, revendications, comme `ASAC_OIDC_ROLES_CLAIM` le permet déjà.
+13. **[moteur] Postgres obligatoire en multi-projets.** Le flux d'événements unifié et les vues demandent plusieurs écrivains ; SQLite reste pour le poste seul. À confirmer.
+14. **[moteur] Où tourne le proxy de sortie du sandbox et l'accès aux sessions.** Recommandation : hors du processus portail, pour ne pas lui donner de droit d'exécution.
+15. **[cadrage] Où passe le code du client (étude C8).** Voir [ETUDE_CLOUD_C8.md](ETUDE_CLOUD_C8.md). **Décidé le 2026-12-07 : dans le cloud hébergé, la plateforme porte tout, code compris ; le client n'apporte pas son runner** (il choisit l'auto-hébergé s'il veut tout garder). Ce plan suppose que le portail lit les diffs dans la forge (P3) : cela reste utile pour ne pas dupliquer le code dans notre base, mais ce n'est plus une garantie que le code ne passe pas par nous. Il faut ajouter un **coffre de secrets par locataire** (le mécanisme actuel est un seul jeu de variables d'environnement). Le composant qui récupère le code avec un jeton court n'est décrit nulle part ailleurs : à ajouter au palier qui ouvre le parcours C.
+16. **[cadrage] Locataire.** Le cloud hébergé (prévu, à l'étude, hors lots) ajouterait un niveau au-dessus du projet (voir [CIBLE_ENTREPRISE.md](CIBLE_ENTREPRISE.md) § 4 bis). Tout ce plan suppose aujourd'hui une organisation unique : à l'écriture de P1 (bundle) et de P3 (reçus), prévoir un identifiant de locataire dans chaque événement, reçu et clé de signature, même s'il vaut une constante en auto-hébergé.
 
 ## 16. Extensions de code, par palier
 
@@ -446,4 +518,62 @@ Les réponses ci-dessous sont proposées. Elles ne sont pas tranchées.
 | Portail : décisions, séparation des tâches | `src/asac/portal/api.py`, `decision.py` | P3 |
 | Nouveaux événements | `asac-specs-v1.md` § 14, à la prochaine version | V1 et suivants |
 
-Les événements proposés : `verify.started`, `verify.step`, `verify.mismatch`, `verify.trace_invalid`, `bundle.applied`, `attestation.written`.
+**[moteur]** Extensions de code pour les paliers G :
+
+| Besoin | Fichier | Palier |
+|---|---|---|
+| Condensé d'action, expiration, `gate.stale` | `src/asac/portal/decision.py`, `src/asac/ports/state.py` (`GateRecord`) | G0 |
+| Plancher d'organisation et mode effectif | nouveau `src/asac/governance/floor.py`, bundle (P1) | G0 |
+| Règles Rego de séparation des tâches par défaut | `src/asac/templates/`, `.asac/policies/` | G0 |
+| Refus des jetons de service | `src/asac/portal/api.py` | G0 |
+| Jetons de service, automations | nouveau `src/asac/portal/service_accounts.py`, `src/asac/daemon/` | G3 |
+| Vues SQL et `query` | `src/asac/adapters/state_postgres.py`, `src/asac/portal/overview.py` | G2 |
+| Pages : graphe, passages, plancher, profil, automations, observabilité, mémoire, modèles, sandbox | `web/src/pages/`, `web/src/components/` (voir § 17) | G0 à G5 |
+
+Les événements proposés : `verify.started`, `verify.step`, `verify.mismatch`, `verify.trace_invalid`, `bundle.applied`, `attestation.written`. **[moteur]** `gate.stale`, `gate.expired`, `gate.invalidated`, `gate.approved` avec acteur `policy:<nom>`, `routing.selected`, `routing.fallback`, `checkpoint.written`, `needs_attention.entered`, `steer.sent`, `sandbox.access`, `memory.injected`, `memory.promoted`, `tool.invoked`, `automation.triggered`.
+
+## 17. [moteur] Interface : ce qui change dans le portail
+
+Ce paragraphe regroupe les impacts sur l'application React (`web/`). L'état actuel : 13 pages (~2 400
+lignes), une chaîne linéaire d'étapes (`PipelineFlow`, `StepNode`), une Decision Room liée à un
+commit, un `overview` étiqueté « déclaré ». Ce qui suit n'a pas été chiffré : le coût du graphe libre
+dépend de ce que `DefinitionFlow` supporte déjà, et je n'ai pas lu ce composant.
+
+### 17.1 Pages et composants à refaire
+
+| Zone | Aujourd'hui | Changement |
+|---|---|---|
+| Vue d'un pipeline (`PipelineFlow`, `PipelineGraph`, `StepNode`) | Chaîne gauche-droite, un nœud par étape | Graphe : arêtes conditionnelles, boucles avec compteur `n/maxVisits`, sous-pipelines repliables, child runs liés, branches parallèles. **Le plus gros chantier front** |
+| Détail d'un run (`RunDetail`) | Une étape, un statut | Passages `étape@n`, chemin réellement pris, état `needs_attention`, modèle par étape, décisions de routage, checkpoints, fork et rewind |
+| Decision Room | Commit et fichier changé ; `can_decide` selon le rôle | Condensé d'action et son objet, expiration, mode effectif et sa cause, preuves qui ont satisfait la gate, refus si le condensé a changé (`gate.stale`) |
+| Éditeur de pipeline | YAML, validation, brouillons, proposition de MR | Schéma 0.5 (`next`, `when`, `maxVisits`, `routing`, `critic`, `automations`) : complétion, validation des cycles, aperçu du graphe |
+| API (`openapi.json`) | Une trentaine de routes | Routes du MOTEUR § 7.2 (SSE d'événements, fork, rewind, steer, questions, automations, versions de workflow, `query`) ; le client TS est généré, le coût est surtout de conception |
+
+### 17.2 Pages nouvelles
+
+| Page | Contenu | Palier |
+|---|---|---|
+| Gouvernance de l'organisation | Plancher : gates obligatoires, chemins sensibles, seuils. Les champs qu'un projet ne peut que durcir sont **grisés** et expliqués | G0 |
+| Profil de projet | Mode par transition (`auto`, `approval_required`, `disabled`), **mode effectif** calculé avec sa cause | G0 |
+| Automations | Liste, déclencheurs, prochain passage, pause, identité de service | G3 |
+| Observabilité | Requêtes en lecture seule, vues coût, DORA, latence des gates, comparaison de deux runs | G2 |
+| Modèles et fournisseurs | Catalogue, régions, classification autorisée, résultat de `models test` | G1 |
+| Mémoire | Voisinage d'un run, conflits, propositions à promouvoir ou rejeter | G5 |
+| File « à regarder » | Runs en `needs_attention`, distincts des échecs et des gates ; notifications ciblées | G1 |
+| Sandbox et steering | Session ouverte (qui, depuis quand, lecture seule par défaut), zone de saisie, file des questions « en attente de vous » | G4 |
+| Jetons de service | Création, portée, révocation, journal | G3 |
+
+### 17.3 Règles de l'interface
+
+- **P8 s'applique à chaque nouvel écran.** Tout ce qui vient du poste (chemin du graphe, routage, mémoire injectée, coût) porte l'étiquette *déclaré* tant que le vérificateur ne l'a pas rejoué. Une promotion de mémoire et une décision de gate sont *vérifiées* (OIDC).
+- **Cacher un bouton n'est pas un contrôle.** Le serveur refuse ce que l'interface masque (`gate.denied`, jeton de service, plancher).
+- **Filtrer par rôle à chaque réponse.** Requête SQL, mémoire, note de situation et catalogue de modèles sont des surfaces de fuite : projet, rôle et sensibilité sont revérifiés côté serveur. Un prompt n'apparaît qu'en condensé, sauf rôle habilité.
+- **Politique de sécurité du navigateur.** L'aperçu du sandbox et l'accès graphique sont de nouveaux flux sortants : la CSP actuelle (`default-src 'none'`) demande des exceptions précises, jetons temporaires et expiration à la fin de l'étape.
+- **Limite de débit.** La limite par adresse est déjà peu fiable derrière un proxy ; un flux SSE et une API ouverte aux machines la rendent plus gênante. Passer à une limite par identité (utilisateur ou jeton).
+
+### 17.4 Impacts de déploiement
+
+- Le flux d'événements unifié devient la source du portail : il lit des **vues** au lieu d'agréger des audits par projet. Plus simple pour l'overview, mais plusieurs écrivains imposent Postgres en multi-projets (décision 13).
+- Les automations ajoutent un **planificateur** qui tourne sans utilisateur connecté, à côté du daemon de webhooks.
+- La file de rebut et `needs_attention` demandent des notifications ciblées, pas seulement la gate en attente.
+- Le proxy de sortie du sandbox et l'accès aux sessions restent **hors** du processus portail (décision 14) : éviter le travers vu chez Fabro, où le serveur monte le socket Docker.
