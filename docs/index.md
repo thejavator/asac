@@ -12,6 +12,8 @@ ASAC describes a delivery cycle as code (steps, required evidence, who approves,
 
 What works today, and how we know: [Status](project/status.md).
 
+ASAC works in two modes that share one engine: on **a developer's machine** (SQLite, by hand or fully delegated, in a local worktree, Docker, Kubernetes or `srt`), and on an **enterprise platform** (PostgreSQL, started from a ticket or the portal, on a runner the organisation manages). The platform is open source to self-host. A cloud service hosted by us is planned and under study; it is not built. The portal never reaches a developer's machine. The flow ends at the merge request merged into git; what follows is on the [roadmap](project/roadmap.md).
+
 ## The problem
 
 Teams adopt AI coding tools one by one, with no shared conventions and no way to check what agents did.
@@ -59,4 +61,4 @@ pipelines:
 
 - New here: [Concepts](concepts/index.md), then the [Quick start](getting-started/quickstart.md).
 - Evaluating: [Agent governance](concepts/governance.md), [Maturity levels](guides/maturity.md), [Status](project/status.md).
-- Running it for a team: [Deployment](guides/deployment.md).
+- Running it for a team: [Deployment](guides/deployment.md). Where it is going: [Roadmap](project/roadmap.md).
