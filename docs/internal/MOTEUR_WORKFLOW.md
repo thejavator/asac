@@ -867,6 +867,168 @@ memory:
   staleAfter: { observation: 7d, decision: 730d }
 ```
 
+### 9.9 Stockage du graphe : choix concrets (instruit le 2026-12-08)
+
+Le principe de §9.3 (projection reconstructible, deux tables) reste. Voici ce qu'il faut en plus pour
+le construire sans mauvaise surprise.
+
+**Schéma minimal** (même forme en SQLite et Postgres)
+
+```sql
+mem_node (id, kind, ref, project_id, tenant_id, trust, valid_from, valid_to, data_json, source_event)
+mem_edge (src, dst, kind, project_id, tenant_id, trust, valid_from, valid_to, source_event)
+```
+
+- `source_event` : l'événement qui a produit l'élément. **Tout nœud et toute arête se justifient par
+  un événement** ; sans lui, l'élément est refusé (G2).
+- `trust` : `verified` (vient de l'audit, du diff, d'une gate), `human` (saisi par une personne
+  habilitée), `proposed` (proposé par un agent, non promu). Les niveaux de confiance de §9.5.
+- `valid_from` / `valid_to` : une décision remplacée n'est pas supprimée, elle est **fermée**
+  (`supersedes`). Le graphe répond « que savait-on à telle date ? », utile à l'audit et au replay.
+- Index sur `(kind, ref)`, `(src, kind)`, `(dst, kind)` ; **parcours borné à 3 sauts** et à un nombre de
+  nœuds, pour qu'une requête d'agent ne parte pas en explosion.
+
+**Projection** : un consommateur lit le flux d'événements **de façon incrémentale** (curseur
+enregistré), écrit nœuds et arêtes, et peut tout recalculer depuis zéro (`asac memory rebuild`). Une
+reconstruction qui donne un résultat différent d'une projection incrémentale est un **bug détecté par
+test**, pas une divergence tolérée.
+
+**Le problème des projets isolés.** Postgres isole **un schéma par projet**. Une mémoire d'organisation
+(§9.1) traverse les projets : elle ne peut vivre dans aucun d'eux.
+
+| Option | Pour | Contre |
+|---|---|---|
+| **A. Mémoire d'organisation dans un schéma à part** (par organisation, ou par locataire en cloud), alimentée par des **événements promus** depuis les projets | Isolement conservé ; le projet décide ce qu'il publie ; simple à effacer | Une copie à tenir (c'est une projection de plus) |
+| B. Requête fédérée sur tous les schémas | Pas de copie | Contourne l'isolement par projet, donne des droits transverses à tout lecteur, difficile à borner |
+
+**Recommandation : A.** Un projet **publie** vers l'organisation (D10 : opt-in), jamais l'inverse en
+lecture directe. Un agent d'un projet ne lit **que** la mémoire de son projet plus ce que
+l'organisation a **promu** pour lui. En cloud, la mémoire d'organisation est celle **du locataire**,
+jamais plus large (étude C8 § 4.4).
+
+**Recherche de texte (documents, ADR, incidents).** Les relations sont dans le graphe ; le texte non.
+- Départ : **recherche plein texte native** (FTS5 en SQLite, `tsvector` en Postgres). Pas de service en
+  plus, déterministe, auditable.
+- **Pas de vecteurs au départ.** Ils ajoutent un modèle d'embedding (donc un fournisseur qui voit le
+  texte, MOTEUR § 8 et C8), un coût, et un résultat difficile à expliquer à un auditeur. À reconsidérer
+  si le plein texte rate des cas mesurés, derrière le même port, **dans le périmètre de données autorisé
+  par la classification**.
+- Une réponse de recherche **cite toujours ses nœuds sources** ; l'agent ne reçoit pas un résumé sans
+  référence.
+
+**Effacement contre audit append-only.** L'audit ne s'efface pas (G2), mais la mémoire peut contenir des
+données personnelles ou du contenu client (étude C8 § 4.1 : suppression à la demande).
+- L'audit stocke des **condensés et des références**, pas le contenu de la mémoire ; effacer un nœud ne
+  casse donc pas la chaîne.
+- Le nœud porte son contenu dans `data_json` ; l'effacement le **remplace par une pierre tombale**
+  (`erased_at`, motif, acteur) et émet un événement `memory.erased`, lui-même audité.
+- La reconstruction **respecte** les pierres tombales : elle ne ressuscite pas un contenu effacé.
+- À vérifier avec un juriste avant tout engagement RGPD : ce document ne tranche pas le droit.
+
+**Volume et limites.** À quelques milliers de runs par organisation, deux tables indexées suffisent.
+Le seuil qui fait **réévaluer** une base de graphe : parcours de plus de 3 sauts réellement utiles, ou
+des millions d'arêtes. Aucune mesure n'existe aujourd'hui ; ce seuil est une hypothèse à tester.
+
+**Décisions**
+
+| # | Question | Recommandation |
+|---|---|---|
+| D17 | Où vit la mémoire d'organisation ? | Option A : schéma à part, alimenté par promotion depuis les projets |
+| D18 | Recherche sémantique (vecteurs) ? | Non au départ ; plein texte natif, à rouvrir sur un besoin mesuré |
+| D19 | Effacement | Pierre tombale + événement `memory.erased` ; l'audit ne contient que des condensés |
+
+### 9.10 Mémoire sans biais : garde-fous et critères de réussite (instruit le 2026-12-08)
+
+**Décision du porteur.** La mémoire **entre dans le projet** : c'est ce qui permet aux workflows de
+partager le contexte. **Condition : elle ne doit pas augmenter le risque de biais.** Une mémoire qui
+rend les agents plus sûrs d'eux sans les rendre plus justes est pire que pas de mémoire. Elle doit donc
+**prouver son utilité par la mesure** avant de s'étendre.
+
+**Les biais que la mémoire peut introduire**
+
+| Biais | Mécanisme | Exemple |
+|---|---|---|
+| **Ancrage** | L'agent reprend une décision passée sans la réexaminer | « Ce module se teste ainsi » reste vrai après un refactoring |
+| **Auto-renforcement** | L'agent relit ce qu'il a lui-même proposé et le prend pour une confirmation | Une proposition non promue citée comme précédent |
+| **Chambre d'écho** | Producteur et critique lisent la même mémoire et partagent donc le même angle mort | Le critique valide ce que le producteur croit déjà |
+| **Biais de survie** | On ne retient que les succès ; les échecs, abandons et rejets de gate disparaissent | La mémoire dit « ça marche » parce qu'elle a oublié les échecs |
+| **Propagation d'erreur** | Une erreur écrite une fois est lue par tous les runs suivants | Un faux « piège connu » ralentit chaque run |
+| **Péremption** | Un fait vrai hier, faux aujourd'hui | Une décision remplacée mais toujours active |
+| **Biais d'autorité** | « Promu par un humain » est lu comme « vrai pour toujours » | Une règle locale appliquée hors de son contexte |
+| **Biais de récupération** | La recherche ramène ce qui ressemble, pas ce qui est utile | Un incident voisin mais sans rapport |
+| **Contamination** | Contenu injecté (ticket, page, commentaire) devenu « connaissance » | Instruction cachée promue par inadvertance |
+
+**Garde-fous (ajoutés aux invariants de §9)**
+
+1. **Indépendance du contrôle.** Le **critique, l'ensemble (§2.3) et le vérificateur ne reçoivent pas la
+   mémoire que le producteur a reçue** : ils lisent la demande, le diff et les règles, rien d'autre.
+   Sinon une seconde opinion n'est qu'un écho. G10 va plus loin : **aucune gate, aucune politique ni
+   aucun verdict ne dépend de la mémoire.**
+2. **La mémoire est une hypothèse, présentée comme telle.** Chaque élément arrive avec sa source, sa
+   date et son niveau de confiance (`trust`, §9.9). La note de situation dit « d'après la décision X
+   du 2026-03-02, à vérifier » et non « le module Y se teste ainsi ».
+3. **Les échecs sont de la mémoire.** Un run échoué, abandonné ou rejeté en gate écrit **autant** qu'un
+   succès (`observation`, avec le motif). On ne projette pas seulement les chemins heureux.
+4. **Une proposition d'agent n'est jamais citée comme précédent** tant qu'elle n'est pas promue
+   (auto-renforcement). Une proposition promue garde sa marque d'origine.
+5. **Expiration et révision.** Tout élément durable porte une date de revue ; passée, il est affiché
+   « à revalider » et **n'est plus injecté** par défaut. Un fait contredit par un nouvel événement est
+   fermé (`supersedes`).
+6. **Part de contexte plafonnée.** La mémoire occupe au plus une fraction fixe du contexte (ex. 20 %), le
+   reste appartient à la tâche. Au-delà, on résume par **sélection**, pas par réécriture.
+7. **Récupération expliquée.** Chaque élément injecté dit **pourquoi** il a été choisi (arête suivie,
+   mots trouvés) et son nœud source ; un humain peut rejouer la sélection.
+8. **Mémoire figée par run.** Le run note l'**empreinte de l'instantané** de mémoire qu'il a reçu
+   (`memory.snapshot`, condensé). Un run se **rejoue à l'identique** ; un écart de résultat s'explique
+   par la mémoire ou par le modèle, pas par un état qui a bougé.
+9. **Contenu entrant marqué non fiable** (G10) jusqu'à promotion ; aucune instruction trouvée dans la
+   mémoire n'élargit les droits d'un agent.
+10. **Diversité conservée.** Les ensembles (§2.3) peuvent recevoir **des contextes différents** (avec,
+    sans, ou partielle) pour garder des angles distincts.
+
+**Mesurer : la mémoire doit gagner sa place**
+
+La seule façon de savoir si la mémoire aide est de **comparer des runs avec et sans**.
+
+| Mesure | Ce qu'elle dit | Source |
+|---|---|---|
+| Taux de rejet en gate, **avec** et **sans** mémoire | La mémoire améliore-t-elle la qualité jugée par un humain ? | audit des gates |
+| Reprises (boucles `maxVisits`, §1.1) par run | Moins d'allers-retours inutiles ? | flux d'événements |
+| Coût et durée par run | Gagne-t-on, ou paie-t-on un contexte plus long ? | G5, observabilité §6 |
+| **Taux d'alertes de conflit confirmées** | Les alertes sont-elles justes (S25) ? | décision humaine sur la gate `conflict` |
+| **Taux d'éléments injectés écartés ou jugés faux** | La mémoire contient-elle des erreurs ? | retour humain (« inutile », « faux ») |
+| Part des éléments cités dont la source est périmée | La péremption est-elle sous contrôle ? | dates de revue |
+| Divergence producteur / critique | Le critique reste-t-il indépendant ? | événements `routing.*` |
+
+**Déploiement par paliers, avec critère d'arrêt**
+
+| Palier | Contenu | Passage au suivant |
+|---|---|---|
+| **M0 : observer** | La mémoire est construite (projection) mais **jamais injectée** ; on mesure ce qu'elle aurait changé | Elle est exacte (alertes de conflit confirmées au-delà d'un seuil fixé avant) |
+| **M1 : note de situation et alerte de conflit** | Lecture seule, pour l'humain d'abord, puis pour l'agent | Pas de dégradation du rejet en gate ni du coût, mesurée contre un groupe sans mémoire |
+| **M2 : requête par l'agent** (`memory.query`) | L'agent cherche lui-même | Les éléments cités sont majoritairement utiles ; peu d'éléments faux |
+| **M3 : proposition par l'agent** (`memory.propose`) | Promotion humaine obligatoire | Le taux de propositions rejetées reste bas et stable |
+| **M4 : mémoire d'organisation** | Promotion entre projets (D17) | Aucune fuite entre projets sur un test dédié |
+
+Un palier **se retire** si sa mesure se dégrade : la mémoire se désactive par projet (D10) sans casser
+les runs, puisqu'elle n'est jamais une dépendance de la gouvernance.
+
+**Ce que je ne sais pas**
+- Les **seuils** (part de contexte, taux d'alertes confirmées) n'ont aucune base mesurée : à fixer sur
+  les premiers runs réels, **avant** de regarder les résultats, pour ne pas les ajuster après coup.
+- La comparaison avec/sans demande **assez de runs comparables** ; sur un petit projet elle sera
+  bruyante, et on ne pourra conclure que sur des écarts nets.
+- Le biais d'un modèle (ses propres tendances) n'est **pas** traité ici : la mémoire n'y change rien et ne
+  doit pas être présentée comme un remède.
+
+**Décisions**
+
+| # | Question | Recommandation |
+|---|---|---|
+| D20 | La mémoire entre-t-elle dans le périmètre ? | **Décidé 2026-12-08 : oui**, sous condition de mesure (§9.10) |
+| D21 | Le critique et le vérificateur reçoivent-ils la mémoire du producteur ? | Non : contexte indépendant, jamais de mémoire dans une gate |
+| D22 | Déploiement | Paliers M0 à M4, retrait possible par projet si la mesure se dégrade |
+
 ### À ne pas casser
 G2 (la mémoire est une vue d'événements append-only), G3 (la mémoire n'est jamais une règle), G6
 (un agent ne promeut pas sa propre proposition), G10.
@@ -890,7 +1052,7 @@ avec un double ne fait pas passer en « prouvé »).
 | **L6** | §7 automations, API complète, versions immuables, SDK | L3 | Surface d'extension |
 | **L7** | §5 accès sandbox et steering | L1 | Interaction humaine pendant l'exécution |
 | **L8** | §3 boucle native et sous-agents, §2.3 ensembles | L4, L5 | Le plus lourd ; à décider après avoir mesuré le besoin réel (voie B d'abord) |
-| **L9** | §9 mémoire : nœuds et arêtes projetés, note de situation, alerte de conflit ; puis `memory.query` / `memory.propose` | L3 (événements), L1 (contexte de run) | La note et l'alerte de conflit ne demandent que la projection ; l'écriture par les agents vient après, quand la promotion humaine existe |
+| **L9** | §9 mémoire : nœuds et arêtes projetés, note de situation, alerte de conflit ; puis `memory.query` / `memory.propose` | L3 (événements), L1 (contexte de run) | La note et l'alerte de conflit ne demandent que la projection ; l'écriture par les agents vient après, quand la promotion humaine existe; **livré par les paliers M0 à M4 de §9.10, chacun conditionné à une mesure** |
 
 ## 11. Décisions à prendre (porteur du projet)
 
@@ -912,6 +1074,8 @@ avec un double ne fait pas passer en « prouvé »).
 | D14 | Quel plafond de concurrence par défaut ? | **Décidé 2026-12-07.** 2 en local, 4 par projet sur la plateforme, `perKey: 1` ; modifiable, jamais en dessous du plancher d'organisation (§1.4) |
 | D15 | Que fait-on quand la cible avance pendant un run ? | **Décidé 2026-12-07.** Rebase puis re-test, gate invalidée ; jamais de fusion sur base périmée (§1.4) |
 | D16 | L'empreinte d'un run est-elle déclarée ou observée ? | **Décidé 2026-12-07.** Les deux : déclarée au départ, observée depuis le diff Git ; l'observée fait foi |
+| D17 à D19 | Stockage de la mémoire : organisation, recherche, effacement | Voir §9.9 (recommandés, à valider) |
+| D20 à D22 | Mémoire sans biais : périmètre, indépendance du contrôle, paliers M0 à M4 | **D20 décidé 2026-12-08** ; D21 et D22 recommandés (§9.10) |
 
 ## 12. Enseignements de Fabro et de Factory
 
