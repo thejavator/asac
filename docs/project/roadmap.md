@@ -103,6 +103,9 @@ approves work against a request that cannot change behind it.
 | `canary_healthy`, `post_deploy_verified` | After the merge: out of scope for now (see Later). Needs a progressive-delivery model | Release step |
 | `monitor.signal` event | After the merge: out of scope for now. Remediation from production; Monitor → Plan loop | Spec |
 | `knowledge` index provider | Semantic/hybrid RAG, graph; only OKF and MCP in v0.4 | Provider |
-| `scope.paths` | Feasible in Rego and sandbox today; declarative comfort | Step |
+| `scope.paths` | Feasible in Rego and sandbox today; now also the base of the `bugfix-tdd` template: a fix step that cannot write to `tests/**` | Step |
+| Verified evidence types (`review_tally`, `eval_pass_rate`, `plan_doc`) | Counters the platform computes or re-checks, never a file the agent wrote; fills the `findings_count` gap in the Rego input | Spec |
+| `asac eval run` | Runs a set of evals on every merge request that changes the configuration (manifest, skills, hooks, routing), and reports the pass rate before merge | CLI |
+| Merge-request comment trigger | `@asac` in a comment, or a failing check, brings the agent back on its own merge request; a human still approves the merge | Daemon |
 | `arch_conform` | Module-provided evidence (ArchUnit, dependency-cruiser) | Golden Path module |
 | Golden Paths | Assembly of existing primitives | Template catalogue |

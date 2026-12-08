@@ -1047,6 +1047,7 @@ avec un double ne fait pas passer en « prouvé »).
 | **L2** | §1.1 transitions, boucles, `maxVisits`, `goalGate` | L1 | Cœur de l'expressivité ; sans reprise fiable, une boucle est dangereuse |
 | **L3** | §6.1–6.2 flux d'événements unifié, `asac query` | rien (en parallèle) | Observer avant d'ajouter de la complexité |
 | **L4** | §2.1–2.2 routage et critique, §8.1–8.2 port de provider et catalogue | L3 | Besoin d'événements `routing.*` pour auditer |
+| **L0 bis** | §12.5 **P1** preuves typées vérifiées (`review_tally`, `eval_pass_rate`, `plan_doc`…) | L0 | Comble `findings_count` ; les politiques lisent enfin de vrais compteurs. P3 à P5 suivent avec L4 et L6, P8 avec L3 |
 | **L5 bis** | §1.4 file unique, plafonds, base mouvante, identifiant sans collision | L1, L3 | À livrer **avant** d'ouvrir la plateforme à plusieurs tickets en parallèle ; l'empreinte et l'alerte de conflit suivent avec L9 |
 | **L5** | §1.2–1.3 sous-workflows et child runs | L1, L2 | Composition, une fois le graphe stable |
 | **L6** | §7 automations, API complète, versions immuables, SDK | L3 | Surface d'extension |
@@ -1076,6 +1077,7 @@ avec un double ne fait pas passer en « prouvé »).
 | D16 | L'empreinte d'un run est-elle déclarée ou observée ? | **Décidé 2026-12-07.** Les deux : déclarée au départ, observée depuis le diff Git ; l'observée fait foi |
 | D17 à D19 | Stockage de la mémoire : organisation, recherche, effacement | Voir §9.9 (recommandés, à valider) |
 | D20 à D22 | Mémoire sans biais : périmètre, indépendance du contrôle, paliers M0 à M4 | **D20 décidé 2026-12-08** ; D21 et D22 recommandés (§9.10) |
+| D23 à D26 | Enseignements du playbook : preuves vérifiées, politique de revue, ordre P1 à P12, gate des évals | **D23 à D25 décidés 2026-12-08** ; D26 recommandé (§12.5) |
 
 ## 12. Enseignements de Fabro et de Factory
 
@@ -1164,6 +1166,72 @@ principe ; il vaut sur la **preuve** (gate sur un commit, preuves, Rego) et sur 
   pour §9 au-delà du dossier partagé.
 
 ---
+
+### 12.5 Enseignements du playbook « SDLC natif IA » (validé le 2026-12-08)
+
+Source : le guide d'Anthropic « The AI-Native SDLC Playbook », orienté Claude Code. **Il confirme
+plusieurs choix d'ASAC, il ne prouve rien sur ASAC**, et aucun de ses gains n'est mesuré ici. Une
+proposition d'amélioration en a été tirée, vérifiée contre le code, puis **validée par le porteur** avec
+les corrections ci-dessous.
+
+**Ce que le code confirme (2026-12-08)**
+- `findings_count`, `coverage` et `sast_high_count` sont lus par les politiques mais **non produits** par
+  le harness Claude Code (`status.md`).
+- Aucun déclencheur sur **commentaire de MR** : `daemon/triggers.py` ne traite que les événements `issues`.
+- `scope.paths` est au backlog ; le sandbox `srt` a déjà une clé `filesystem.denyWrite`, aujourd'hui vide.
+- `evidenceTypes` est un nom et une description ; **il n'a pas de charge utile structurée**.
+
+**Corrections retenues, qui s'imposent aux éléments ci-dessous**
+1. **Une preuve auto-déclarée ne nourrit pas une politique** (G9, « déclaré contre vérifié »). Les
+   compteurs `review_tally` et `eval_pass_rate` sont **calculés ou revérifiés par la plateforme**, jamais
+   lus dans un fichier écrit par l'agent. `review_tally` vient d'une passe de revue **au contexte
+   indépendant** de celui du producteur (D21).
+2. **Les preuves typées sont un chantier de schéma**, pas une liste de noms : chaque type porte une charge
+   utile validée.
+3. **Neutralité vis-à-vis du harnais.** `REVIEW.md`, `CLAUDE.md` et `.claude/agents` sont des conventions
+   de Claude Code. Le moteur ne les code pas en dur : le manifeste déclare un **chemin de politique de
+   revue** (défaut `REVIEW.md`). Les réglages durcis de Claude Code s'appliquent à **ce seul harnais** et
+   n'entrent pas dans le langage.
+4. **Après la fusion : hors périmètre.** Les paliers de `band:` qui parlent de rollback sont reportés ; le
+   palier « ouvre une MR de quarantaine ou de revert » reste dans le périmètre.
+
+**Éléments retenus**
+
+| # | Élément | Contenu | Dépend de |
+|---|---|---|---|
+| P1 | **Preuves typées vérifiées** | `intent_doc`, `spec_doc` (+ `flagged_concerns`), `plan_doc`, `plan_diff_match`, `review_tally` (`important_count`, `nit_count`, par passe `bugs`, `security`, `compliance`), `eval_pass_rate`. Charge utile validée par type ; les politiques Rego lisent de vrais compteurs. Comble le trou `findings_count` | L0 |
+| P2 | `plan_diff_match` | Calculable de façon déterministe **seulement si** `plan.md` a une section structurée « fichiers modifiés » ; sinon c'est un jugement de modèle, donc une preuve **déclarée** | P1 |
+| P3 | **`scope.denyWritePaths`** | Par étape. Gabarit `bugfix-tdd` : `reproduce` (écrit et commite le test rouge) → `fix` (`denyWritePaths: ["tests/**"]`) → `verify` (contexte vierge, lecture seule, pattern `critic` §2.2). Pour `srt` : alimente `filesystem.denyWrite` ; pour un autre runner, contrôle au diff | L4 |
+| P4 | **Déclencheur sur commentaire de MR** | `@asac` dans un commentaire, et échec de CI : accompagne la MR jusqu'au vert. Une MR ouverte par le moteur ne se fusionne jamais seule : gate humaine inchangée (G12) | L6 |
+| P5 | **`asac eval run`** | Exécute `evals/*.json` dans des worktrees jetables sur toute MR qui change `asac.yaml`, `.asac/skills/**`, `.asac/hooks/**` ou `routing`. Produit `eval_pass_rate` (écart de réussite, de coût, de durée) montré dans la Decision Room **avant** la fusion de la MR de configuration. Une gate peut en dépendre | P1 |
+| P6 | **`sourceOfTruth` par artefact** | `ticket`, `intent`, `spec`, `plan`, `approval` : mode `repo`, `legacy` ou `linkage`. Se rattache à §9.3 (un seul registre append-only) et à la règle « le portail ne remplace pas la forge » | L0 |
+| P7 | **Chaîne `intent.md` → `spec.md` → `plan.md`** | Artefacts versionnés qui précèdent le build ; chacun signé par une gate. Point d'entrée « Nouvel intent » du portail pour les métiers sans Git (parcours D) : il écrit `intent.md` **dans une MR**, il ne l'écrit pas à la place de la forge | P1, P6 |
+| P8 | **Vues SQL** | Ajouter à `v_dora` et `v_gate_latency` : `v_intent_survival`, `v_plan_drift`, `v_first_pass_ci`, `v_skill_recidivism`, `v_eval_trend` | L3 |
+| P9 | **Decision Room : « Créer une eval depuis ce rejet »** | Un rejet de gate devient un cas d'eval (incident vers régression) | P5 |
+| P10 | **`doctor` et adaptateur Claude Code** | Contrôle d'une version minimale et de la disponibilité du sandbox ; lecture de la politique de revue (correction 3) ; détection de dérive de `CLAUDE.md` | rien |
+| P11 | **Déclencheur `band:`** | Règles statistiques (Western Electric) sur des métriques CI et SDLC : 1σ journalise, 2σ diagnostique en lecture seule, 3σ propose une MR de quarantaine ou crée un `intent.md`. Détection **déterministe**, sans modèle | L3 |
+| P12 | Slack et Teams bidirectionnels | Projet à part ; passe par le plancher d'organisation (G11) et G12 | plus tard |
+
+**Ordre de livraison validé**
+1. **P1** (preuves typées vérifiées) : comble `findings_count`, étape 1 de la cible.
+2. **P3** (`denyWritePaths`, `bugfix-tdd`), puis **P4** (commentaire de MR).
+3. **P5** (`asac eval run`) avec sa gate sur les MR de configuration.
+4. **P8**, **P6**, **P7**, **P9**, **P10**.
+5. **P11**, puis **P12**.
+
+**Ce que je ne sais pas**
+- Le coût d'un jeu d'évals sur chaque MR de configuration : aucune mesure.
+- Si 20 à 50 cas, ordre de grandeur du playbook, suffisent pour ASAC : aucune base.
+- Le comportement des réglages durcis de Claude Code sur d'autres versions que celle du guide.
+
+**Décisions**
+
+| # | Question | Statut |
+|---|---|---|
+| D23 | Les compteurs de preuve sont calculés ou revérifiés par la plateforme | **Décidé 2026-12-08** |
+| D24 | Politique de revue déclarée dans le manifeste (défaut `REVIEW.md`), jamais codée en dur | **Décidé 2026-12-08** |
+| D25 | Ordre de livraison P1 à P12 ci-dessus | **Décidé 2026-12-08** |
+| D26 | `asac eval run` bloque-t-il la fusion d'une MR de configuration ? | Recommandé : oui par défaut, désactivable par le plancher d'organisation seulement vers plus strict |
 
 ## 13. Ce qui reste hors de ce document
 

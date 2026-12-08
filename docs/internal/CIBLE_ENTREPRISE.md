@@ -195,6 +195,7 @@ statut). C'est lui qui fait passer le portail de « Works » à « Proven ».
 |---|---|---|
 | **1** | Parcours C jusqu'à la fusion : ticket → demande → **obtention du code depuis la forge (jeton court, clone hors sandbox)** → agent sur runner Docker → MR → gate humaine → fusion ; statut dans le ticket | Fondation 0.1.x, daemon, file, forges |
 | **2** | Gouvernance de la fusion : condensé d'action pour la MR, plancher d'organisation, séparation des tâches, refus serveur des jetons de service (lot L0 du moteur, palier G0 du portail) | Étape 1 |
+| **2 bis** | **Preuves vérifiées par la plateforme** (`review_tally`, `eval_pass_rate`, chaîne `intent` → `spec` → `plan`) puis `asac eval run` sur les MR de configuration, `denyWritePaths`, commentaire de MR (MOTEUR § 12.5, P1 à P5) | Étape 2 |
 | **3** | Vérification centrale et identité authentifiée : le portail cesse d'afficher « déclaré » pour les runs hébergés | Étapes 1 et 2 |
 | **3 bis** | **Plusieurs runs en même temps** : tout run passe par la file, plafonds de concurrence, base mouvante (rebase + re-test), identifiant sans collision (MOTEUR § 1.4, L5 bis) | Étape 1 ; **avant** d'ouvrir à plusieurs tickets en parallèle |
 | **4** | Expressivité : checkpoints, boucles, conditions, routage, parallèle isolé (L1 à L5) | Étape 3 |
@@ -217,3 +218,4 @@ statut). C'est lui qui fait passer le portail de « Works » à « Proven ».
 | C8 | Cloud hébergé (étude) : le code du client passe-t-il par notre infrastructure ? | **Décidé le 2026-12-07 : oui, le cloud porte tout, y compris le code.** Le client qui veut le garder chez lui choisit l'auto-hébergé. L'étude ([ETUDE_CLOUD_C8.md](ETUDE_CLOUD_C8.md)) devient « comment le porter sans le fragiliser » : isolement par client, microVM, jeton court, chiffrement par locataire, suppression prouvée |
 | C9 | Cloud hébergé : des **tickets dans l'application**, plus tard | **Décidé en principe le 2026-12-07**, hors lots. T1 à T4 de l'étude à trancher avant. Dès maintenant : la source d'une demande est un champ typé (`jira`, `github`, `gitlab`, `web`, `internal`), jamais supposée externe |
 | C10 | Plafond de concurrence par défaut et politique de conflit entre runs (`warn`, `gate`, `serialize`) | **Décidé 2026-12-07** : 2 local, 4 par projet, `perKey: 1`, `gate` ; voir MOTEUR D14 à D16 |
+| C11 | Preuves typées vérifiées par la plateforme, politique de revue déclarée, `sourceOfTruth` par artefact | **Décidé 2026-12-08** (MOTEUR D23 à D25) ; la gate des évals (D26) reste à valider |
