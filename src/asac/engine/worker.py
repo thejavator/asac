@@ -23,6 +23,7 @@ from typing import Any
 
 from asac import clock
 from asac.engine.apply import Exit, Outcome
+from asac.engine.concurrency import ConcurrencyController
 from asac.engine.request import RequestError, RunRequestData
 from asac.ports.forge import Forge
 from asac.ports.jobs import Job, JobQueue
@@ -114,20 +115,63 @@ class Done:
 Execute = Callable[[RunRequest], Outcome]
 
 
-def work_once(queue: JobQueue, execute: Execute) -> Done | None:
-    """Take the next due ``run`` job and run it. None when no job is due."""
+def work_once(
+    queue: JobQueue,
+    execute: Execute,
+    *,
+    controller: ConcurrencyController | None = None,
+) -> Done | None:
+    """Take the next due ``run`` job and run it. None when no job is due.
+
+    When ``controller`` is provided, enforces L5 bis cascading concurrency ceilings and
+    re-queues deferred jobs cleanly instead of saturating the runner.
+    """
     now = clock.now()
     job = queue.claim(clock.fmt(now), clock.fmt(now + LEASE), kind=KIND)
     if job is None:
         return None
     try:
         request = RunRequest.parse(job)
-        outcome = execute(request)
     except BadJob as exc:
         queue.fail(job.job_id, str(exc), None)
         return Done(job.job_id, "", f"failed: {exc}", True)
+
+    admitted = False
+    if controller is not None:
+        key = request.request.key if request.request is not None and request.request.key else None
+        decision = controller.admit(
+            run_id=request.run_id,
+            tenant_id=request.tenant_id or "default",
+            project_id=request.project_id or "default",
+            pipeline=request.pipeline,
+            key=key,
+        )
+        if decision.action == "reuse":
+            queue.complete(job.job_id)
+            return Done(
+                job.job_id, decision.existing_run_id or request.run_id, decision.reason, True
+            )
+        if decision.action == "reject":
+            queue.fail(job.job_id, decision.reason, None)
+            return Done(job.job_id, request.run_id, f"rejected: {decision.reason}", True)
+        if decision.action == "queue":
+            retry_at = clock.fmt(clock.now() + RETRY_AFTER)
+            queue.fail(job.job_id, f"queued: {decision.reason}", retry_at, max_attempts=9999)
+            return Done(job.job_id, request.run_id, f"queued: {decision.reason}", False)
+        admitted = True
+
+    try:
+        outcome = execute(request)
     except Exception as exc:  # the engine or its set-up broke: retry, keep the reason
+        if controller is not None and admitted:
+            controller.release(request.run_id)
         return _retry(queue, job, "", str(exc) or type(exc).__name__)
+    if controller is not None and admitted:
+        if outcome.code == Exit.WAITING:
+            # Waiting at a human gate frees execution slots immediately (MOTEUR § 1.4).
+            controller.set_status(request.run_id, "gate_waiting")
+        else:
+            controller.release(request.run_id)
     if outcome.code == Exit.ERROR:
         return _retry(queue, job, request.run_id, outcome.message)
     queue.complete(job.job_id)
