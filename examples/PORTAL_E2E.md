@@ -63,8 +63,8 @@ Ouvre **http://127.0.0.1:8080/** dans ton navigateur. L'écran de connexion prop
 
 2. **Produire la spécification dans le worktree isolé et soumettre l'étape `requirements`** :
    ```bash
-   cat .asac-state/worktrees/demo1/REQUEST.md
-   cat > .asac-state/worktrees/demo1/SPEC.md <<'EOF'
+   cat .asac-state/worktrees/demo2/REQUEST.md
+   cat > .asac-state/worktrees/demo2/SPEC.md <<'EOF'
    # Spec TVA 20%
 
    ## Acceptance criteria
@@ -122,6 +122,46 @@ Points à tester dans ce mode :
 
 ### Avec Claude Code
 Remplace `--harness fake` par `--harness claude-code` (avec `ANTHROPIC_API_KEY` configuré et, si souhaité, `autorun: true` dans `asac.vars.yaml`). Pour les étapes `mode: delegate`, ajoute `runner_kind: docker` dans `asac.vars.yaml` (voir [docs/guides/delegate.md](../docs/guides/delegate.md)).
+
+#### Lancer une étape manuellement dans le terminal avec `claude -p` (mode `assist`)
+Quand une étape s'arrête en `handoff` (ex. `demo1`, étape `requirements` ou `development`), ASAC a déjà préparé le worktree, monté `CLAUDE.md` + le skill dans `.claude/skills/`, et généré le brief dans `.asac-state/briefs/<run_id>/<step>.md`. Tu peux exécuter Claude en une seule commande depuis le worktree puis soumettre :
+
+```bash
+# Exemple pour le run `demo1` et l'étape en cours (`requirements` ou `development`)
+RUN_ID=demo2
+STEP=development
+
+(
+  cd "/tmp/asac-demo/.asac-state/worktrees/$RUN_ID" && \
+  claude -p "$(cat "/tmp/asac-demo/.asac-state/briefs/$RUN_ID/$STEP.md")" \
+    --permission-mode acceptEdits
+)
+
+# Une fois que Claude a terminé, soumets l'étape pour lancer les hooks et ouvrir la gate :
+cd /tmp/asac-demo && asac submit "$RUN_ID" --by dev
+```
+
+*(Pour une étape en lecture seule / revue, remplace `--permission-mode acceptEdits` par `--permission-mode plan`. Pour obtenir la sortie JSON avec le coût comme le fait ASAC en interne, ajoute `--output-format json`.)*
+
+#### Lancer une étape manuellement dans le terminal avec `claude -p` (mode `assist`)
+Quand une étape s'arrête en `handoff` (ex. `demo1`, étape `requirements` ou `development`), ASAC a déjà préparé le worktree, monté `CLAUDE.md` + le skill dans `.claude/skills/`, et généré le brief dans `.asac-state/briefs/<run_id>/<step>.md`. Tu peux exécuter Claude en une seule commande depuis le worktree puis soumettre :
+
+```bash
+# Exemple pour le run `demo1` et l'étape en cours (`requirements` ou `development`)
+RUN_ID=demo1
+STEP=development
+
+(
+  cd "/tmp/asac-demo/.asac-state/worktrees/$RUN_ID" && \
+  claude -p "$(cat "/tmp/asac-demo/.asac-state/briefs/$RUN_ID/$STEP.md")" \
+    --permission-mode acceptEdits
+)
+
+# Une fois que Claude a terminé, soumets l'étape pour lancer les hooks et ouvrir la gate :
+cd /tmp/asac-demo && asac submit "$RUN_ID" --by dev
+```
+
+*(Pour une étape en lecture seule / revue, remplace `--permission-mode acceptEdits` par `--permission-mode plan`. Pour obtenir la sortie JSON avec le coût comme le fait ASAC en interne, ajoute `--output-format json`.)*
 
 ### Avec Docker Compose (`compose.yaml`, Postgres + portail)
 ```bash
