@@ -39,11 +39,32 @@ def test_tracker_contract(kind: str) -> None:
     assert t.issue_url(good).endswith(good)
     issue = t.get_issue(good)
     assert issue.key == good and issue.title and issue.status and issue.url == t.issue_url(good)
+    assert issue.description
+    t.comment(good, "ASAC opened MR")
+    t.set_status(good, "Done")
     with pytest.raises(IssueNotFound):
         t.get_issue(missing)
     with pytest.raises(IssueNotFound):
+        t.comment(missing, "nope")
+    with pytest.raises(IssueNotFound):
         t.issue_url("a b")
     assert t.name and t.provider
+
+
+def test_jira_unknown_transition_raises_tracker_error() -> None:
+    j = Jira("https://jira.test", SECRET, None, _c(fk.jira()))
+    with pytest.raises(TrackerError, match="no transition"):
+        j.set_status("PAY-139", "Nonexistent")
+
+
+def test_tracker_write_errors_never_contain_the_token() -> None:
+    def boom(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text=SECRET)
+
+    j = Jira("https://jira.test", SECRET, None, _c(httpx.MockTransport(boom)))
+    with pytest.raises(TrackerError) as ei:
+        j.comment("PAY-139", "hello")
+    assert SECRET not in str(ei.value)
 
 
 def test_jira_details_and_auth_modes() -> None:

@@ -14,18 +14,32 @@ def _ok(body: object) -> httpx.Response:
 def jira() -> httpx.MockTransport:
     def handle(req: httpx.Request) -> httpx.Response:
         SEEN.append(req)
-        if req.url.path.endswith("/issue/PAY-139"):
+        if req.url.path.endswith("/issue/PAY-139") and req.method == "GET":
             return _ok(
                 {
                     "key": "PAY-139",
                     "fields": {
                         "summary": "Split refund and chargeback flows",
+                        "description": "Separate the two payment paths.",
                         "status": {"name": "In Progress"},
                         "issuetype": {"name": "Story"},
                         "labels": ["asac-enabled"],
                     },
                 }
             )
+        if req.url.path.endswith("/issue/PAY-139/comment") and req.method == "POST":
+            return httpx.Response(201, json={"id": "101"})
+        if req.url.path.endswith("/issue/PAY-139/transitions"):
+            if req.method == "GET":
+                return _ok(
+                    {
+                        "transitions": [
+                            {"id": "31", "name": "Done", "to": {"name": "Done"}},
+                            {"id": "21", "name": "In Review", "to": {"name": "In Review"}},
+                        ]
+                    }
+                )
+            return httpx.Response(204)
         return httpx.Response(404, json={})
 
     return httpx.MockTransport(handle)
@@ -35,9 +49,21 @@ def github_issues() -> httpx.MockTransport:
     def handle(req: httpx.Request) -> httpx.Response:
         SEEN.append(req)
         if req.url.path == "/repos/o/r/issues/12":
+            if req.method == "PATCH":
+                return _ok({"number": 12, "state": "closed"})
             return _ok(
-                {"number": 12, "title": "Refunds", "state": "open", "labels": [{"name": "bug"}]}
+                {
+                    "number": 12,
+                    "title": "Refunds",
+                    "body": "Handle partial refunds.",
+                    "state": "open",
+                    "labels": [{"name": "bug"}],
+                }
             )
+        if req.url.path == "/repos/o/r/issues/12/comments" and req.method == "POST":
+            return httpx.Response(201, json={"id": 1})
+        if req.url.path == "/repos/o/r/issues/12/labels" and req.method == "POST":
+            return _ok([{"name": "in_review"}])
         return httpx.Response(404, json={})
 
     return httpx.MockTransport(handle)
@@ -46,8 +72,21 @@ def github_issues() -> httpx.MockTransport:
 def gitlab_issues() -> httpx.MockTransport:
     def handle(req: httpx.Request) -> httpx.Response:
         SEEN.append(req)
-        if req.url.raw_path.decode() == "/api/v4/projects/g%2Fp/issues/12":
-            return _ok({"iid": 12, "title": "Refunds", "state": "opened", "labels": ["bug"]})
+        raw = req.url.raw_path.decode()
+        if raw == "/api/v4/projects/g%2Fp/issues/12":
+            if req.method == "PUT":
+                return _ok({"iid": 12, "state": "closed"})
+            return _ok(
+                {
+                    "iid": 12,
+                    "title": "Refunds",
+                    "description": "Handle partial refunds.",
+                    "state": "opened",
+                    "labels": ["bug"],
+                }
+            )
+        if raw == "/api/v4/projects/g%2Fp/issues/12/notes" and req.method == "POST":
+            return httpx.Response(201, json={"id": 1})
         return httpx.Response(404, json={})
 
     return httpx.MockTransport(handle)

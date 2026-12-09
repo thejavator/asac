@@ -11,17 +11,22 @@ from typing import Any
 
 from asac.adapters import AdapterContext, harness_factory, open_state, state_dir
 from asac.adapters.artifacts_fs import FsArtifactStore
+from asac.adapters.forge_factory import forge_from_vars
+from asac.adapters.links_factory import tracker_from_vars
 from asac.adapters.notify import from_project
 from asac.adapters.opa_policy import OpaPolicyEngine
 from asac.adapters.runner_local import runner_from_vars
+from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import Context
 from asac.engine.run_state import RunState
 from asac.engine.workspace import create_workspace
 from asac.loader.load import load_manifest, load_vars
 from asac.model import Manifest
+from asac.ports.forge import Forge, ForgeError
 from asac.ports.harness import Harness
 from asac.ports.runner import Runner
 from asac.ports.state import StateError, StateStore
+from asac.ports.tracker import Tracker, TrackerError
 
 
 def project_root(manifest_path: Path) -> Path:
@@ -80,10 +85,35 @@ def make_context(
     harness_name: str | None = None,
     runner: Runner | None = None,
     project: str | None = None,
+    *,
+    forge: Forge | None = None,
+    tracker: Tracker | None = None,
+    deliver: bool | None = None,
 ) -> Context:
     values = _vars(root)
     sdir = state_dir(root, project)
     isolated = _isolation(harness_name, values)
+    deliver_on = (
+        deliver
+        if deliver is not None
+        else _flag(os.environ.get("ASAC_DELIVER"), bool(values.get("deliver", False)))
+    )
+    vars_store = FileVarsStore(root / "asac.vars.yaml")
+    resolved_forge = forge
+    if resolved_forge is None and deliver_on:
+        try:
+            resolved_forge = forge_from_vars(vars_store, sdir / "forge-cache")
+        except ForgeError:
+            resolved_forge = None
+    resolved_tracker = tracker
+    if resolved_tracker is None and (deliver_on or values.get("tracker_kind")):
+        try:
+            resolved_tracker = tracker_from_vars(vars_store)
+        except TrackerError:
+            resolved_tracker = None
+    merge_role = str(
+        os.environ.get("ASAC_MERGE_ROLE") or values.get("merge_role") or "developer"
+    ).strip()
 
     def workspace(run_id: str) -> tuple[Path, str, str] | None:
         # The worktree is created with the run; its path and base sha go to the audit.
@@ -133,6 +163,10 @@ def make_context(
         workdir_for=(lambda rid: recorded_workspace(store, rid)) if isolated else None,
         state_dir=sdir,
         autorun=adapter_ctx.autorun,
+        forge=resolved_forge,
+        tracker=resolved_tracker,
+        deliver=deliver_on,
+        merge_role=merge_role,
     )
 
 

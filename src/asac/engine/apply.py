@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from asac import clock
 from asac.clock import fmt, now_iso, parse_duration, parse_ts
+from asac.engine.delivery import advance_delivery, report_to_tracker
 from asac.engine.governance import (
     ALLOW,
     ESCALATE,
@@ -42,11 +43,13 @@ from asac.hooks import HookError, run_hooks, run_hooks_named
 from asac.model import Manifest
 from asac.model.manifest import Gate, Pipeline, Step
 from asac.ports.artifacts import ArtifactError, ArtifactStore
+from asac.ports.forge import Forge
 from asac.ports.harness import Harness
 from asac.ports.notifier import Notification, Notifier, NotifyError
 from asac.ports.policy import PolicyEngine
 from asac.ports.runner import Runner
 from asac.ports.state import GateRecord, NotFound, RunExists, RunRecord, StateError, StateStore
+from asac.ports.tracker import Tracker
 
 
 class Exit(IntEnum):
@@ -93,6 +96,10 @@ class Context:
     workdir_for: Callable[[str], Path | None] | None = None
     state_dir: Path | None = None  # where briefs live (loops write feedback into them)
     autorun: bool = False  # ASAC launches the tool itself: it can relaunch the agent
+    forge: Forge | None = None
+    tracker: Tracker | None = None
+    deliver: bool = False  # push branch, open MR/PR and wait for human merge gate when steps finish
+    merge_role: str = "developer"  # role required on the human merge gate
 
     @property
     def pipeline(self) -> Pipeline:
@@ -131,6 +138,11 @@ def create_run(ctx: Context, run_id: str, request: RunRequestData | None = None)
             )  # fmt: skip
     if request is not None:
         _record_request(ctx, run_id, request, workdir)
+        report_to_tracker(
+            ctx,
+            run_id,
+            f"ASAC started run `{run_id}` (pipeline `{ctx.pipeline_name}`).",
+        )
 
 
 def _record_request(
@@ -195,6 +207,8 @@ def execute(ctx: Context, run_id: str, only: str | None = None) -> Outcome:
             if out is not None:
                 return out
     if all(ctx.store.get_step_status(run_id, s) == "completed" for s in pipe.steps):
+        if ctx.deliver and ctx.forge is not None and only is None:
+            return advance_delivery(ctx, run_id)
         ctx.store.set_run_status(run_id, "completed")
         _audit(ctx, run_id, "run.completed", None)
         return Outcome(Exit.COMPLETED, run_id, "completed")
@@ -277,6 +291,7 @@ def _fail(ctx: Context, run_id: str, sid: str, reason: str, final: bool = False)
     ctx.store.set_run_status(run_id, "failed")
     _audit(ctx, run_id, "step.failed", sid, reason)
     _notify(ctx, run_id, sid, "step.failed", f"Run {run_id} failed at {sid}", body=reason)
+    report_to_tracker(ctx, run_id, f"ASAC run `{run_id}` failed at `{sid}`: {reason}")
     return Outcome(Exit.ERROR, run_id, f"failed at {sid}: {reason}", final=final)
 
 
@@ -286,6 +301,8 @@ def _block(ctx: Context, run_id: str, sid: str, reason: str, run_blocked: bool) 
         ctx.store.set_run_status(run_id, "blocked")
     _audit(ctx, run_id, "step.blocked", sid, reason)
     _notify(ctx, run_id, sid, "step.blocked", f"Run {run_id} blocked at {sid}", body=reason)
+    if run_blocked:
+        report_to_tracker(ctx, run_id, f"ASAC run `{run_id}` blocked at `{sid}`: {reason}")
     return Outcome(Exit.BLOCKED, run_id, f"blocked at {sid}: {reason}")
 
 
