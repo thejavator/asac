@@ -261,6 +261,11 @@ def validate(manifest: Manifest, root: Path, vars_file: VarsFile | None = None) 
                 check_local(step.gate.policy, f"{at}.gate.policy")
             if step.gate and step.gate.type in ("human", "quality") and not step.gate.role:
                 err("ASAC020", f"{at}.gate", f"{step.gate.type} gate needs a role")
+        if any(st.next for st in pipe.steps.values()):
+            from asac.engine.graph import validate_pipeline_graph
+
+            for gerr in validate_pipeline_graph(pipe):
+                err("ASAC030", f"pipelines.{pname}", gerr.removeprefix("ASAC030 "))
         if pipe.specLevel and pipe.specLevel >= 2 and not cyclic:
             # specLevel 2: a gated step produces evidence that a later step requires.
             consumed = {e for st in pipe.steps.values() for e in st.requiresEvidence}

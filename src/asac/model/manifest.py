@@ -160,6 +160,14 @@ class StepScope(_Strict):
     denyWritePaths: list[str] = Field(default_factory=list)  # noqa: N815
 
 
+class NextEdge(_Strict):
+    """Deterministic conditional transition to a follow-up step (L2 / MOTEUR § 1.1)."""
+
+    to: str
+    when: str | None = None
+    weight: int = 0
+
+
 class Step(_Strict):
     capability: str
     agent: str
@@ -175,6 +183,9 @@ class Step(_Strict):
     loop: Loop | None = None
     hooks: StepHooks | None = None
     scope: StepScope | None = None
+    next: list[NextEdge] = Field(default_factory=list)
+    maxVisits: Annotated[int, Field(ge=1, le=10)] | None = None  # noqa: N815
+    goalGate: bool = False  # noqa: N815
 
 
 class Pipeline(_Strict):
