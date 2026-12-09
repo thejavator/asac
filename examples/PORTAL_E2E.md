@@ -64,7 +64,12 @@ Ouvre **http://127.0.0.1:8080/** dans ton navigateur. L'écran de connexion prop
 2. **Produire la spécification dans le worktree isolé et soumettre l'étape `requirements`** :
    ```bash
    cat .asac-state/worktrees/demo1/REQUEST.md
-   echo "# Spec TVA 20%" > .asac-state/worktrees/demo1/SPEC.md
+   cat > .asac-state/worktrees/demo1/SPEC.md <<'EOF'
+   # Spec TVA 20%
+
+   ## Acceptance criteria
+   - `vat(100)` retourne `20.0`
+   EOF
    asac submit demo1 --by dev
    ```
    Les hooks `no-secrets` et `spec-present` s'exécutent, le commit d'étape est créé et la gate `gate_demo1_requirements` s'ouvre.
