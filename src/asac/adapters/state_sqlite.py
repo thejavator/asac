@@ -17,6 +17,7 @@ from asac.ports.state import (
     NotFound,
     RunExists,
     RunRecord,
+    compute_audit_hash,
 )
 
 SCHEMA = """
@@ -62,7 +63,9 @@ CREATE TABLE IF NOT EXISTS audit (
     step_id TEXT,
     actor TEXT NOT NULL,
     action TEXT NOT NULL,
-    detail TEXT NOT NULL DEFAULT ''
+    detail TEXT NOT NULL DEFAULT '',
+    prev_hash TEXT,
+    entry_hash TEXT
 );
 CREATE TRIGGER IF NOT EXISTS evidence_no_update BEFORE UPDATE ON evidence
 BEGIN SELECT RAISE(ABORT, 'evidence is append-only'); END;
@@ -113,6 +116,11 @@ class SqliteStateStore:
             if col not in cols:
                 with self._conn:
                     self._conn.execute(f"ALTER TABLE gates ADD COLUMN {col} TEXT")
+        audit_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(audit)")}
+        for col in ("prev_hash", "entry_hash"):
+            if col not in audit_cols:
+                with self._conn:
+                    self._conn.execute(f"ALTER TABLE audit ADD COLUMN {col} TEXT")
 
     def close(self) -> None:
         self._conn.close()
@@ -321,10 +329,29 @@ class SqliteStateStore:
         detail: str = "",
     ) -> None:
         with self._conn:
+            if run_id is None:
+                prev_row = self._conn.execute(
+                    "SELECT entry_hash FROM audit WHERE run_id IS NULL ORDER BY seq DESC LIMIT 1"
+                ).fetchone()
+            else:
+                prev_row = self._conn.execute(
+                    "SELECT entry_hash FROM audit WHERE run_id = ? ORDER BY seq DESC LIMIT 1",
+                    (run_id,),
+                ).fetchone()
+            prev_hash = str(prev_row["entry_hash"]) if prev_row and prev_row["entry_hash"] else None
+            entry_hash = compute_audit_hash(
+                prev_hash,
+                at=at,
+                run_id=run_id,
+                step_id=step_id,
+                actor=actor,
+                action=action,
+                detail=detail,
+            )
             self._conn.execute(
-                "INSERT INTO audit (at, run_id, step_id, actor, action, detail) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (at, run_id, step_id, actor, action, detail),
+                "INSERT INTO audit (at, run_id, step_id, actor, action, detail, prev_hash, "
+                "entry_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (at, run_id, step_id, actor, action, detail, prev_hash, entry_hash),
             )
 
     def audit(self, run_id: str | None = None) -> list[AuditRecord]:
@@ -336,7 +363,15 @@ class SqliteStateStore:
         rows = self._conn.execute(sql + " ORDER BY seq", args).fetchall()
         return [
             AuditRecord(
-                r["seq"], r["at"], r["run_id"], r["step_id"], r["actor"], r["action"], r["detail"]
+                r["seq"],
+                r["at"],
+                r["run_id"],
+                r["step_id"],
+                r["actor"],
+                r["action"],
+                r["detail"],
+                r["prev_hash"],
+                r["entry_hash"],
             )
             for r in rows
         ]

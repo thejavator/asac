@@ -6,6 +6,8 @@ Timestamps are passed in by the caller so that adapters stay deterministic.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -78,6 +80,30 @@ class AuditRecord:
     actor: str
     action: str
     detail: str
+    prev_hash: str | None = None
+    entry_hash: str | None = None
+
+
+def compute_audit_hash(
+    prev_hash: str | None,
+    *,
+    at: str,
+    run_id: str | None,
+    step_id: str | None,
+    actor: str,
+    action: str,
+    detail: str,
+) -> str:
+    """Compute the canonical SHA-256 hash-chain link for an audit entry (V4).
+
+    ``entry_hash = sha256(prev_hash || canonical(at, run_id, step_id, actor, action, detail))``.
+    """
+    canonical = json.dumps(
+        [prev_hash or "", at, run_id, step_id, actor, action, detail],
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
 
 
 class StateStore(Protocol):

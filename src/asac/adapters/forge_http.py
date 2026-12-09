@@ -21,10 +21,12 @@ from asac.ports.forge import (
     Author,
     Capabilities,
     ChangeRequest,
+    CommitStatus,
     Conflict,
     FileContent,
     ForgeError,
     NotFound,
+    StatusState,
 )
 
 TokenSource = str | Callable[[], str]
@@ -271,6 +273,51 @@ class GitHubForge:
             secret=tok,
         )
 
+    def _status(self, sha: str, d: dict[str, Any]) -> CommitStatus:
+        creator_obj = d.get("creator") or {}
+        creator = (
+            str(creator_obj["login"])
+            if isinstance(creator_obj, dict) and creator_obj.get("login")
+            else None
+        )
+        raw = str(d.get("state", "error"))
+        state: StatusState = raw if raw in ("pending", "success", "failure", "error") else "error"  # type: ignore[assignment]
+        return CommitStatus(
+            sha=sha,
+            context=str(d.get("context", "")),
+            state=state,
+            description=str(d.get("description") or ""),
+            target_url=d.get("target_url"),
+            creator=creator,
+        )
+
+    def set_commit_status(
+        self,
+        sha: str,
+        context: str,
+        state: StatusState,
+        description: str,
+        target_url: str | None = None,
+    ) -> CommitStatus:
+        if not _SHA.match(sha):
+            raise ForgeError("sha must be a full commit id")
+        body: dict[str, Any] = {
+            "state": state,
+            "context": context,
+            "description": description[:140],
+        }
+        if target_url:
+            body["target_url"] = target_url
+        d = self.h.call("POST", self._p(f"/statuses/{sha}"), json=body)
+        return self._status(sha, d)
+
+    def list_commit_statuses(self, sha: str) -> list[CommitStatus]:
+        if not _SHA.match(sha):
+            raise ForgeError("sha must be a full commit id")
+        rows = self.h.call("GET", self._p(f"/commits/{sha}/statuses"))
+        # GitHub returns newest-first; reverse so callers always receive oldest->newest.
+        return [self._status(sha, d) for d in reversed(rows)]
+
 
 class GitLabForge:
     def __init__(
@@ -433,3 +480,57 @@ class GitLabForge:
             extra_header=header,
             secret=tok,
         )
+
+    def _gl_status(self, sha: str, d: dict[str, Any]) -> CommitStatus:
+        raw = str(d.get("status", "failed"))
+        mapped: dict[str, StatusState] = {
+            "pending": "pending",
+            "running": "pending",
+            "success": "success",
+            "failed": "failure",
+            "canceled": "error",
+        }
+        author = d.get("author") or {}
+        creator = (
+            str(author["username"]) if isinstance(author, dict) and author.get("username") else None
+        )
+        return CommitStatus(
+            sha=sha,
+            context=str(d.get("name", "")),
+            state=mapped.get(raw, "error"),
+            description=str(d.get("description") or ""),
+            target_url=d.get("target_url"),
+            creator=creator,
+        )
+
+    def set_commit_status(
+        self,
+        sha: str,
+        context: str,
+        state: StatusState,
+        description: str,
+        target_url: str | None = None,
+    ) -> CommitStatus:
+        if not _SHA.match(sha):
+            raise ForgeError("sha must be a full commit id")
+        gl_map = {
+            "pending": "pending",
+            "success": "success",
+            "failure": "failed",
+            "error": "failed",
+        }
+        body: dict[str, Any] = {
+            "state": gl_map[state],
+            "name": context,
+            "description": description,
+        }
+        if target_url:
+            body["target_url"] = target_url
+        d = self.h.call("POST", self._p(f"/statuses/{sha}"), json=body)
+        return self._gl_status(sha, d)
+
+    def list_commit_statuses(self, sha: str) -> list[CommitStatus]:
+        if not _SHA.match(sha):
+            raise ForgeError("sha must be a full commit id")
+        rows = self.h.call("GET", self._p(f"/repository/commits/{sha}/statuses"))
+        return [self._gl_status(sha, d) for d in rows]

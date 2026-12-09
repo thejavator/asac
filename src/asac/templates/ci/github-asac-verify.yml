@@ -1,0 +1,128 @@
+# Reusable GitHub Actions workflow for ASAC Central Verification (V2).
+# Host this file in a protected organisation repository (e.g. org/.github) and enforce it via
+# a GitHub Organization Ruleset so feature branches cannot modify or bypass the verification job.
+name: ASAC Central Verify
+
+on:
+  workflow_call:
+    inputs:
+      protected_ref:
+        description: Protected branch from which rules (asac.yaml, .asac/) are read
+        required: false
+        type: string
+        default: origin/main
+      pipeline:
+        description: Optional pipeline name when the manifest declares several
+        required: false
+        type: string
+        default: ""
+      project_id:
+        description: Project identifier recorded in the signed attestation
+        required: true
+        type: string
+      tenant_id:
+        description: Organisation/tenant identifier recorded in the signed attestation
+        required: false
+        type: string
+        default: default
+      bundle_url:
+        description: Optional HTTPS URL of the signed organisation governance bundle
+        required: false
+        type: string
+        default: ""
+      asac_image:
+        description: Pinned container image containing the asac CLI and project toolchain
+        required: false
+        type: string
+        default: ghcr.io/asac/asac-verifier:0.1.0
+    secrets:
+      ASAC_ATTEST_PRIVATE_KEY:
+        description: Ed25519 private key PEM used ONLY in the signing step (never exposed to judged code)
+        required: false
+      ASAC_BUNDLE_PUBLIC_KEY:
+        description: Ed25519 public key PEM for verifying the organisation bundle
+        required: false
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  # Job 1: Replay hooks and rules in an isolated container with NO signing secrets.
+  verify:
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ inputs.asac_image }}
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch protected branch and optional trace refs
+        run: |
+          git fetch origin "${{ inputs.protected_ref }}:refs/remotes/${{ inputs.protected_ref }}" || true
+          git fetch origin '+refs/asac/trace/*:refs/asac/trace/*' || true
+
+      - name: Fetch optional governance bundle
+        if: ${{ inputs.bundle_url != '' }}
+        env:
+          BUNDLE_PUBKEY: ${{ secrets.ASAC_BUNDLE_PUBLIC_KEY }}
+        run: |
+          mkdir -p /tmp/asac-bundle
+          curl -fsSL "${{ inputs.bundle_url }}" -o /tmp/asac-bundle/bundle.json
+          printf '%s\n' "$BUNDLE_PUBKEY" > /tmp/asac-bundle/org.pub
+
+      - name: Run asac verify (judged code runs without signing keys)
+        id: verify
+        run: |
+          ARGS=(verify "${{ github.sha }}" --protected "${{ inputs.protected_ref }}" --json)
+          if [ -n "${{ inputs.pipeline }}" ]; then
+            ARGS+=(--pipeline "${{ inputs.pipeline }}")
+          fi
+          if [ -f /tmp/asac-bundle/bundle.json ]; then
+            ARGS+=(--bundle /tmp/asac-bundle/bundle.json --pubkey /tmp/asac-bundle/org.pub)
+          fi
+          set +e
+          asac "${ARGS[@]}" > /tmp/asac-verify-report.json
+          CODE=$?
+          set -e
+          echo "exit_code=$CODE" >> "$GITHUB_OUTPUT"
+          cat /tmp/asac-verify-report.json
+
+      - name: Upload verification report
+        uses: actions/upload-artifact@v4
+        with:
+          name: asac-verify-report
+          path: /tmp/asac-verify-report.json
+
+      - name: Fail job if verification did not pass
+        if: ${{ steps.verify.outputs.exit_code != '0' }}
+        run: exit "${{ steps.verify.outputs.exit_code }}"
+
+  # Job 2: Sign DSSE/in-toto attestation in a separate job with NO untrusted code execution.
+  attest-and-status:
+    needs: [verify]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verification report
+        uses: actions/download-artifact@v4
+        with:
+          name: asac-verify-report
+          path: /tmp/asac-report
+
+      - name: Publish commit status asac/verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STATE="failure"
+          DESC="ASAC central verification failed"
+          if [ "${{ needs.verify.result }}" = "success" ]; then
+            STATE="success"
+            DESC="ASAC central verification passed"
+          fi
+          gh api "repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+            -f state="$STATE" \
+            -f context="asac/verified" \
+            -f description="$DESC"

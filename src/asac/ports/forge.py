@@ -7,9 +7,12 @@ never arguments: an adapter reads them from a vault reference at construction ti
 
 from __future__ import annotations
 
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
+
+StatusState = Literal["pending", "success", "failure", "error"]
 
 
 class ForgeError(Exception):
@@ -56,6 +59,30 @@ class ChangeRequest:
 
 
 @dataclass(frozen=True)
+class CommitStatus:
+    sha: str
+    context: str
+    state: StatusState
+    description: str
+    target_url: str | None = None
+    creator: str | None = None
+
+
+def has_trusted_status(
+    statuses: Sequence[CommitStatus],
+    context: str,
+    trusted_creators: Collection[str],
+) -> bool:
+    """Return True iff the latest status for ``context`` from a trusted creator is ``success``.
+
+    Statuses from untrusted creators are ignored so a spoofed ``asac/verified`` status
+    cannot unblock a merge (portail-entreprise.md V3 / T8).
+    """
+    trusted = [s for s in statuses if s.context == context and s.creator in trusted_creators]
+    return bool(trusted) and trusted[-1].state == "success"
+
+
+@dataclass(frozen=True)
 class Capabilities:
     change_requests: bool
     members: bool
@@ -97,4 +124,20 @@ class Forge(Protocol):
     ) -> str:
         """Push ``local_branch`` from ``repo_dir`` without ``--force``. Returns the pushed sha.
         Raises Conflict if the remote branch diverged."""
+        ...
+
+    def set_commit_status(
+        self,
+        sha: str,
+        context: str,
+        state: StatusState,
+        description: str,
+        target_url: str | None = None,
+    ) -> CommitStatus:
+        """Publish a commit status (e.g. ``asac/verified``) on ``sha``. Raises Unsupported on
+        plain git."""
+        ...
+
+    def list_commit_statuses(self, sha: str) -> list[CommitStatus]:
+        """List commit statuses on ``sha`` in chronological order (oldest to newest)."""
         ...

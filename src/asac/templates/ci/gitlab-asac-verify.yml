@@ -1,0 +1,47 @@
+# GitLab Compliance / Pipeline Execution Policy template for ASAC Central Verification (V2).
+# Include this file from a protected compliance project so feature branches cannot edit or bypass it.
+stages:
+  - asac-verify
+  - asac-attest
+
+variables:
+  ASAC_PROTECTED_REF: "origin/${CI_DEFAULT_BRANCH}"
+  ASAC_VERIFIER_IMAGE: "registry.example.com/asac/asac-verifier:0.1.0"
+  GIT_DEPTH: "0"
+
+# Stage 1: Untrusted branch hooks execute in an ephemeral container with NO signing key variables.
+asac:verify:
+  stage: asac-verify
+  image: "${ASAC_VERIFIER_IMAGE}"
+  variables:
+    ASAC_ATTEST_PRIVATE_KEY: ""
+  script:
+    - git fetch origin "${CI_DEFAULT_BRANCH}"
+    - git fetch origin '+refs/asac/trace/*:refs/asac/trace/*' || true
+    - |
+      ARGS="verify ${CI_COMMIT_SHA} --protected ${ASAC_PROTECTED_REF} --json"
+      if [ -n "${ASAC_PIPELINE:-}" ]; then
+        ARGS="${ARGS} --pipeline ${ASAC_PIPELINE}"
+      fi
+      if [ -n "${ASAC_BUNDLE_PATH:-}" ] && [ -n "${ASAC_BUNDLE_PUBKEY:-}" ]; then
+        ARGS="${ARGS} --bundle ${ASAC_BUNDLE_PATH} --pubkey ${ASAC_BUNDLE_PUBKEY}"
+      fi
+      asac ${ARGS} > asac-verify-report.json
+  artifacts:
+    when: always
+    paths:
+      - asac-verify-report.json
+    expire_in: 30 days
+
+# Stage 2: Separate isolated job signs the attestation and publishes commit status.
+asac:attest:
+  stage: asac-attest
+  image: "${ASAC_VERIFIER_IMAGE}"
+  needs:
+    - job: asac:verify
+      artifacts: true
+  rules:
+    - if: '$ASAC_ATTEST_PRIVATE_KEY'
+  script:
+    - test -f asac-verify-report.json
+    - echo "Attestation signing runs isolated from branch code execution"

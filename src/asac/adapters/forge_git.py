@@ -16,10 +16,12 @@ from asac.ports.forge import (
     Author,
     Capabilities,
     ChangeRequest,
+    CommitStatus,
     Conflict,
     FileContent,
     ForgeError,
     NotFound,
+    StatusState,
     Unsupported,
 )
 
@@ -298,3 +300,16 @@ class GitForge:
         self, repo_dir: Path, local_branch: str, remote_branch: str | None = None
     ) -> str:
         return git_push_branch(repo_dir, self.remote, local_branch, remote_branch)
+
+    def set_commit_status(
+        self,
+        sha: str,
+        context: str,
+        state: StatusState,
+        description: str,
+        target_url: str | None = None,
+    ) -> CommitStatus:
+        raise Unsupported("plain git has no commit statuses; use a hosted forge adapter")
+
+    def list_commit_statuses(self, sha: str) -> list[CommitStatus]:
+        raise Unsupported("plain git has no commit statuses; use a hosted forge adapter")

@@ -24,6 +24,7 @@ from asac.ports.state import (
     NotFound,
     RunExists,
     RunRecord,
+    compute_audit_hash,
 )
 
 SCHEMA = [
@@ -48,7 +49,10 @@ SCHEMA = [
     "ALTER TABLE gates ADD COLUMN IF NOT EXISTS expires_at TEXT",
     """CREATE TABLE IF NOT EXISTS audit (
         seq BIGSERIAL PRIMARY KEY, at TEXT NOT NULL, run_id TEXT, step_id TEXT,
-        actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')""",
+        actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+        prev_hash TEXT, entry_hash TEXT)""",
+    "ALTER TABLE audit ADD COLUMN IF NOT EXISTS prev_hash TEXT",
+    "ALTER TABLE audit ADD COLUMN IF NOT EXISTS entry_hash TEXT",
     """CREATE OR REPLACE FUNCTION asac_append_only() RETURNS trigger AS $$
        BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END; $$ LANGUAGE plpgsql""",
     "DROP TRIGGER IF EXISTS evidence_append_only ON evidence",
@@ -305,11 +309,34 @@ class PostgresStateStore:
         step_id: str | None = None,
         detail: str = "",
     ) -> None:
-        self._conn.execute(
-            "INSERT INTO audit (at, run_id, step_id, actor, action, detail) "
-            "VALUES (%s, %s, %s, %s, %s, %s)",
-            (at, run_id, step_id, actor, action, detail),
-        )
+        with self._conn.transaction():
+            # Serialize audit-chain inserts per store to keep prev_hash strictly linear.
+            self._conn.execute("SELECT pg_advisory_xact_lock(727341)")
+            if run_id is None:
+                prev_row = self._one(
+                    "SELECT entry_hash FROM audit WHERE run_id IS NULL ORDER BY seq DESC LIMIT 1",
+                    (),
+                )
+            else:
+                prev_row = self._one(
+                    "SELECT entry_hash FROM audit WHERE run_id = %s ORDER BY seq DESC LIMIT 1",
+                    (run_id,),
+                )
+            prev_hash = str(prev_row["entry_hash"]) if prev_row and prev_row["entry_hash"] else None
+            entry_hash = compute_audit_hash(
+                prev_hash,
+                at=at,
+                run_id=run_id,
+                step_id=step_id,
+                actor=actor,
+                action=action,
+                detail=detail,
+            )
+            self._conn.execute(
+                "INSERT INTO audit (at, run_id, step_id, actor, action, detail, prev_hash, "
+                "entry_hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (at, run_id, step_id, actor, action, detail, prev_hash, entry_hash),
+            )
 
     def audit(self, run_id: str | None = None) -> list[AuditRecord]:
         if run_id is None:
@@ -318,7 +345,15 @@ class PostgresStateStore:
             rows = self._all("SELECT * FROM audit WHERE run_id = %s ORDER BY seq", (run_id,))
         return [
             AuditRecord(
-                r["seq"], r["at"], r["run_id"], r["step_id"], r["actor"], r["action"], r["detail"]
+                r["seq"],
+                r["at"],
+                r["run_id"],
+                r["step_id"],
+                r["actor"],
+                r["action"],
+                r["detail"],
+                r.get("prev_hash"),
+                r.get("entry_hash"),
             )
             for r in rows
         ]

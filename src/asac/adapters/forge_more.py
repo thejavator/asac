@@ -28,10 +28,12 @@ from asac.ports.forge import (
     Author,
     Capabilities,
     ChangeRequest,
+    CommitStatus,
     Conflict,
     FileContent,
     ForgeError,
     NotFound,
+    StatusState,
 )
 
 _TRAILER = "\n\nAuthored-via: ASAC portal on behalf of {n} <{e}>"
@@ -212,6 +214,44 @@ class GiteaForge:
             secret=tok,
         )
 
+    def _status(self, sha: str, d: dict[str, Any]) -> CommitStatus:
+        raw = str(d.get("status", "error"))
+        state: StatusState = raw if raw in ("pending", "success", "failure", "error") else "error"  # type: ignore[assignment]
+        creator_obj = d.get("creator") or {}
+        creator = (
+            str(creator_obj["login"])
+            if isinstance(creator_obj, dict) and creator_obj.get("login")
+            else None
+        )
+        return CommitStatus(
+            sha=sha,
+            context=str(d.get("context", "")),
+            state=state,
+            description=str(d.get("description") or ""),
+            target_url=d.get("target_url"),
+            creator=creator,
+        )
+
+    def set_commit_status(
+        self,
+        sha: str,
+        context: str,
+        state: StatusState,
+        description: str,
+        target_url: str | None = None,
+    ) -> CommitStatus:
+        _check_sha(sha)
+        body: dict[str, Any] = {"state": state, "context": context, "description": description}
+        if target_url:
+            body["target_url"] = target_url
+        d = self.h.call("POST", self._p(f"/statuses/{sha}"), json=body)
+        return self._status(sha, d)
+
+    def list_commit_statuses(self, sha: str) -> list[CommitStatus]:
+        _check_sha(sha)
+        rows = self.h.call("GET", self._p(f"/commits/{sha}/statuses"))
+        return [self._status(sha, d) for d in reversed(rows)]
+
 
 class BitbucketForge:
     """Bitbucket Cloud (REST 2.0). ``repo`` is ``workspace/slug``; the token is a bearer token."""
@@ -379,6 +419,52 @@ class BitbucketForge:
             extra_header=header,
             secret=tok,
         )
+
+    def _bb_status(self, sha: str, d: dict[str, Any]) -> CommitStatus:
+        mapped: dict[str, StatusState] = {
+            "INPROGRESS": "pending",
+            "SUCCESSFUL": "success",
+            "FAILED": "failure",
+            "STOPPED": "error",
+        }
+        return CommitStatus(
+            sha=sha,
+            context=str(d.get("key", "")),
+            state=mapped.get(str(d.get("state", "")), "error"),
+            description=str(d.get("description") or ""),
+            target_url=d.get("url"),
+            creator=str(d.get("creator")) if d.get("creator") else None,
+        )
+
+    def set_commit_status(
+        self,
+        sha: str,
+        context: str,
+        state: StatusState,
+        description: str,
+        target_url: str | None = None,
+    ) -> CommitStatus:
+        _check_sha(sha)
+        bb_state = {
+            "pending": "INPROGRESS",
+            "success": "SUCCESSFUL",
+            "failure": "FAILED",
+            "error": "STOPPED",
+        }[state]
+        body: dict[str, Any] = {
+            "state": bb_state,
+            "key": context,
+            "name": context,
+            "description": description,
+            "url": target_url or f"https://bitbucket.org/{self.repo}/commits/{sha}",
+        }
+        d = self.h.call("POST", self._p(f"/commit/{sha}/statuses/build"), json=body)
+        return self._bb_status(sha, d)
+
+    def list_commit_statuses(self, sha: str) -> list[CommitStatus]:
+        _check_sha(sha)
+        got = self.h.call("GET", self._p(f"/commit/{sha}/statuses"))
+        return [self._bb_status(sha, d) for d in got.get("values", [])]
 
 
 class AzureDevOpsForge:
@@ -573,3 +659,61 @@ class AzureDevOpsForge:
             extra_header=header,
             secret=tok,
         )
+
+    def _az_status(self, sha: str, d: dict[str, Any]) -> CommitStatus:
+        mapped: dict[str, StatusState] = {
+            "pending": "pending",
+            "succeeded": "success",
+            "failed": "failure",
+            "error": "error",
+        }
+        ctx = d.get("context") or {}
+        name = str(ctx.get("name", "")) if isinstance(ctx, dict) else str(ctx)
+        genre = str(ctx.get("genre", "")) if isinstance(ctx, dict) else ""
+        full_ctx = f"{genre}/{name}" if genre and "/" not in name else name
+        creator_obj = d.get("creator") or {}
+        creator = (
+            str(creator_obj["uniqueName"])
+            if isinstance(creator_obj, dict) and creator_obj.get("uniqueName")
+            else None
+        )
+        return CommitStatus(
+            sha=sha,
+            context=full_ctx,
+            state=mapped.get(str(d.get("state", "")), "error"),
+            description=str(d.get("description") or ""),
+            target_url=d.get("targetUrl"),
+            creator=creator,
+        )
+
+    def set_commit_status(
+        self,
+        sha: str,
+        context: str,
+        state: StatusState,
+        description: str,
+        target_url: str | None = None,
+    ) -> CommitStatus:
+        _check_sha(sha)
+        az_state = {
+            "pending": "pending",
+            "success": "succeeded",
+            "failure": "failed",
+            "error": "error",
+        }[state]
+        genre, _, name = context.partition("/")
+        ctx_obj = {"genre": genre, "name": name} if name else {"name": context}
+        body: dict[str, Any] = {
+            "state": az_state,
+            "description": description,
+            "context": ctx_obj,
+        }
+        if target_url:
+            body["targetUrl"] = target_url
+        d = self.h.call("POST", self.root + f"/commits/{sha}/statuses", params=self._V, json=body)
+        return self._az_status(sha, d)
+
+    def list_commit_statuses(self, sha: str) -> list[CommitStatus]:
+        _check_sha(sha)
+        got = self._get(f"/commits/{sha}/statuses")
+        return [self._az_status(sha, d) for d in got.get("value", [])]

@@ -11,11 +11,13 @@ from asac.adapters.forge_http import GitHubForge, GitLabForge
 from asac.adapters.forge_more import AzureDevOpsForge, BitbucketForge, GiteaForge
 from asac.ports.forge import (
     Author,
+    CommitStatus,
     Conflict,
     Forge,
     ForgeError,
     NotFound,
     Unsupported,
+    has_trusted_status,
 )
 from tests.conformance.fake_forges import Repo, azure, bitbucket, gitea, github, gitlab
 
@@ -220,3 +222,35 @@ def test_token_never_in_errors_other_forges(make: object) -> None:
     with pytest.raises(ForgeError) as err:
         make(c).default_branch()  # type: ignore[operator]
     assert "wrong-token-123" not in str(err.value)
+
+
+def test_commit_status_roundtrip_and_source_verification(forge: Forge) -> None:
+    sha = forge.head("main")
+    if isinstance(forge, GitForge):
+        with pytest.raises(Unsupported):
+            forge.set_commit_status(sha, "asac/verified", "success", "verified")
+        with pytest.raises(Unsupported):
+            forge.list_commit_statuses(sha)
+        return
+
+    s1 = forge.set_commit_status(
+        sha, "asac/verified", "pending", "verifying", target_url="https://ci.example/1"
+    )
+    assert s1.state == "pending" and s1.context == "asac/verified"
+    s2 = forge.set_commit_status(sha, "asac/verified", "success", "all controls passed")
+    assert s2.state == "success" and s2.creator == "asac-verifier"
+
+    listed = forge.list_commit_statuses(sha)
+    assert len(listed) == 2
+    assert listed[0].state == "pending" and listed[-1].state == "success"
+    assert has_trusted_status(listed, "asac/verified", {"asac-verifier"}) is True
+    assert has_trusted_status(listed, "asac/verified", {"different-app"}) is False
+
+
+def test_spoofed_commit_status_from_untrusted_user_cannot_unblock_merge() -> None:
+    sha = "a" * 40
+    spoofed = [
+        CommitStatus(sha, "asac/verified", "failure", "failed checks", creator="asac-verifier"),
+        CommitStatus(sha, "asac/verified", "success", "fake pass", creator="malicious-dev"),
+    ]
+    assert has_trusted_status(spoofed, "asac/verified", {"asac-verifier"}) is False

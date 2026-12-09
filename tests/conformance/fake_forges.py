@@ -17,6 +17,7 @@ class Repo:
         self.branches: dict[str, str] = {}
         self.prs: list[dict[str, str]] = []
         self.merged: set[int] = set()
+        self.statuses: dict[str, list[dict[str, object]]] = {}
         self.n = 0
         self.token_seen: set[str] = set()
         self.commit("main", {"asac.yaml": "version: 1\n"})
@@ -93,6 +94,18 @@ def github(repo: Repo) -> httpx.MockTransport:
             repo.merged.add(i)
             repo.branches[pr["base"]] = cur
             return _json(200, {"merged": True, "sha": cur})
+        if m := re.fullmatch(r"/repos/o/r/statuses/([0-9a-f]{40})", path):
+            row: dict[str, object] = {
+                "state": body["state"],
+                "context": body["context"],
+                "description": body.get("description", ""),
+                "target_url": body.get("target_url"),
+                "creator": {"login": "asac-verifier"},
+            }
+            repo.statuses.setdefault(m[1], []).append(row)
+            return _json(201, row)
+        if m := re.fullmatch(r"/repos/o/r/commits/([0-9a-f]{40})/statuses", path):
+            return _json(200, list(reversed(repo.statuses.get(m[1], []))))
         if m := re.fullmatch(r"/repos/o/r/pulls/(\d+)", path):
             i = int(m[1])
             if i > len(repo.prs):
@@ -162,6 +175,18 @@ def gitlab(repo: Repo) -> httpx.MockTransport:
             repo.merged.add(i)
             repo.branches[pr["base"]] = cur
             return _json(200, _mr(i, pr, True))
+        if m := re.fullmatch(r"/projects/g/r/statuses/([0-9a-f]{40})", path):
+            row = {
+                "status": body["state"],
+                "name": body["name"],
+                "description": body.get("description", ""),
+                "target_url": body.get("target_url"),
+                "author": {"username": "asac-verifier"},
+            }
+            repo.statuses.setdefault(m[1], []).append(row)
+            return _json(201, row)
+        if m := re.fullmatch(r"/projects/g/r/repository/commits/([0-9a-f]{40})/statuses", path):
+            return _json(200, list(repo.statuses.get(m[1], [])))
         if m := re.fullmatch(r"/projects/g/r/merge_requests/(\d+)", path):
             i = int(m[1])
             return (
@@ -229,6 +254,18 @@ def gitea(repo: Repo) -> httpx.MockTransport:
             repo.merged.add(i)
             repo.branches[pr["base"]] = cur
             return httpx.Response(200)
+        if m := re.fullmatch(r"/repos/o/r/statuses/([0-9a-f]{40})", path):
+            row = {
+                "status": body["state"],
+                "context": body["context"],
+                "description": body.get("description", ""),
+                "target_url": body.get("target_url"),
+                "creator": {"login": "asac-verifier"},
+            }
+            repo.statuses.setdefault(m[1], []).append(row)
+            return _json(201, row)
+        if m := re.fullmatch(r"/repos/o/r/commits/([0-9a-f]{40})/statuses", path):
+            return _json(200, list(reversed(repo.statuses.get(m[1], []))))
         if m := re.fullmatch(r"/repos/o/r/pulls/(\d+)", path):
             i = int(m[1])
             if i > len(repo.prs):
@@ -291,6 +328,19 @@ def bitbucket(repo: Repo) -> httpx.MockTransport:
             repo.merged.add(i)
             repo.branches[pr["base"]] = repo.branches.get(pr["head"], "")
             return _json(200, _bb_pr(i, pr, True))
+        if m := re.fullmatch(r"/repositories/w/r/commit/([0-9a-f]{40})/statuses/build", path):
+            body = json.loads(req.content)
+            row = {
+                "state": body["state"],
+                "key": body["key"],
+                "description": body.get("description", ""),
+                "url": body.get("url"),
+                "creator": "asac-verifier",
+            }
+            repo.statuses.setdefault(m[1], []).append(row)
+            return _json(201, row)
+        if m := re.fullmatch(r"/repositories/w/r/commit/([0-9a-f]{40})/statuses", path):
+            return _json(200, {"values": list(repo.statuses.get(m[1], []))})
         if m := re.fullmatch(r"/repositories/w/r/pullrequests/(\d+)", path):
             i = int(m[1])
             return (
@@ -363,6 +413,18 @@ def azure(repo: Repo) -> httpx.MockTransport:
                 }
             )
             return _json(201, _az_pr(len(repo.prs), repo.prs[-1], False))
+        if m := re.fullmatch(root + r"/commits/([0-9a-f]{40})/statuses", path):
+            if req.method == "POST":
+                row = {
+                    "state": body["state"],
+                    "context": body["context"],
+                    "description": body.get("description", ""),
+                    "targetUrl": body.get("targetUrl"),
+                    "creator": {"uniqueName": "asac-verifier"},
+                }
+                repo.statuses.setdefault(m[1], []).append(row)
+                return _json(201, row)
+            return _json(200, {"value": list(repo.statuses.get(m[1], []))})
         if m := re.fullmatch(root + r"/pullrequests/(\d+)", path):
             i = int(m[1])
             if i > len(repo.prs):

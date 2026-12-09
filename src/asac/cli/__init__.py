@@ -1406,7 +1406,7 @@ def verify(
     target: Annotated[str, typer.Argument(help="Branch or commit sha to verify.")],
     repo: Annotated[Path, typer.Option("--repo", help="Git repository path.")] = Path("."),
     base: Annotated[
-        str, typer.Option("--base", help="Protected branch holding the rules.")
+        str, typer.Option("--base", "--protected", help="Protected branch holding the rules.")
     ] = "main",
     pipeline: PipelineOpt = None,
     run_id: Annotated[str | None, typer.Option("--run-id", help="Expected run id.")] = None,
@@ -1416,14 +1416,43 @@ def verify(
     pubkey: Annotated[
         Path | None, typer.Option("--pubkey", help="Ed25519 public key PEM for --bundle.")
     ] = None,
+    project_id: Annotated[
+        str, typer.Option("--project-id", help="Project id for signed attestation.")
+    ] = "default",
+    tenant_id: Annotated[
+        str, typer.Option("--tenant-id", help="Tenant id for signed attestation.")
+    ] = "default",
+    trace_run: Annotated[
+        str | None,
+        typer.Option("--trace-run", help="Verify trace ref refs/asac/trace/<run> and anchor head."),
+    ] = None,
+    sign_key: Annotated[
+        Path | None,
+        typer.Option("--sign-key", help="Ed25519 private key PEM to sign a DSSE attestation."),
+    ] = None,
+    key_id: Annotated[str, typer.Option("--key-id", help="Key id for --sign-key.")] = "org-default",
+    attestation_out: Annotated[
+        Path | None,
+        typer.Option("--attestation-out", help="Write signed DSSE attestation JSON here."),
+    ] = None,
     as_json: Annotated[bool, typer.Option("--json", help="Emit machine-readable report.")] = False,
 ) -> None:
     """Replay step checks on TARGET using rules from the protected branch (exit 0/3/1)."""
+    from asac.attest import (
+        AttestationError,
+        TraceError,
+        build_statement_from_report,
+        compare_trace_to_verdict,
+        read_trace_ref,
+        sign_attestation,
+        verify_trace_chain,
+    )
     from asac.engine.verify import VerifyError, verify_ref
 
+    repo_path = repo.resolve()
     try:
         report = verify_ref(
-            repo.resolve(),
+            repo_path,
             target,
             protected_ref=base,
             pipeline_name=pipeline,
@@ -1434,16 +1463,50 @@ def verify(
     except VerifyError as exc:
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(EXIT_ERROR) from None
+
+    trace_head: str | None = None
+    trace_errors: list[str] = []
+    if trace_run is not None:
+        try:
+            trace = read_trace_ref(repo_path, trace_run)
+        except TraceError as exc:
+            trace_errors.append(f"verify.trace_invalid: {exc}")
+        else:
+            tv = verify_trace_chain(trace)
+            trace_head = tv.trace_head
+            trace_errors.extend(tv.errors)
+            trace_errors.extend(compare_trace_to_verdict(trace, report))
+
+    if sign_key is not None:
+        try:
+            stmt = build_statement_from_report(
+                report,
+                project_id=project_id,
+                tenant_id=tenant_id,
+                trace_head=trace_head,
+            )
+            signed = sign_attestation(stmt, sign_key.read_bytes(), key_id=key_id)
+        except (OSError, AttestationError) as exc:
+            typer.echo(f"error: attestation signing failed: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
+        if attestation_out is not None:
+            attestation_out.parent.mkdir(parents=True, exist_ok=True)
+            attestation_out.write_text(signed.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+    payload = report.to_dict()
+    if trace_head is not None or trace_errors:
+        payload["trace_head"] = trace_head
+        payload["trace_errors"] = trace_errors
     if as_json:
-        typer.echo(json.dumps(report.to_dict(), indent=2))
+        typer.echo(json.dumps(payload, indent=2))
     else:
-        status_word = "VERIFIED" if report.verified else "FAILED"
+        status_word = "VERIFIED" if (report.verified and not trace_errors) else "FAILED"
         typer.echo(
             f"{status_word} {report.target_sha[:8]} (rules {report.rules_sha[:8]}"
             + (f", bundle {report.bundle_sha256[:12]}" if report.bundle_sha256 else "")
             + ")"
         )
-        for fail in report.failures:
+        for fail in [*report.failures, *trace_errors]:
             typer.echo(f"  fail  {fail}", err=True)
         for s in report.steps:
             mark = "ok  " if s.passed else "FAIL"
@@ -1451,7 +1514,55 @@ def verify(
             typer.echo(f"  {mark}  {s.step_id:<16} {sha}")
             for f in s.failures:
                 typer.echo(f"        {f}", err=True)
-    raise typer.Exit(report.exit_code)
+    final_code = EXIT_BLOCKED if trace_errors else report.exit_code
+    raise typer.Exit(final_code)
+
+
+attest_app = typer.Typer(
+    help="Verify signed in-toto/DSSE attestations and hash-chained traces.", no_args_is_help=True
+)
+app.add_typer(attest_app, name="attest", hidden=True)
+
+
+@attest_app.command("verify")
+def attest_verify(
+    attestation: Annotated[Path, typer.Argument(help="Signed DSSE attestation JSON file.")],
+    pubkey: Annotated[Path, typer.Option("--pubkey", help="Organisation Ed25519 public key PEM.")],
+    sha: Annotated[str | None, typer.Option("--sha", help="Expected commit sha.")] = None,
+    bundle_sha: Annotated[
+        str | None, typer.Option("--bundle-sha", help="Expected bundle sha256.")
+    ] = None,
+    trace_head: Annotated[
+        str | None, typer.Option("--trace-head", help="Expected anchored trace head.")
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit verified statement JSON.")] = False,
+) -> None:
+    """Verify a signed ASAC attestation against an organisation public key (exit 0/3/1)."""
+    from asac.attest import AttestationError, SignedAttestation, verify_attestation
+
+    try:
+        env = SignedAttestation.model_validate_json(attestation.read_text(encoding="utf-8"))
+        pub = pubkey.read_bytes()
+    except Exception as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    try:
+        stmt = verify_attestation(
+            env,
+            pub,
+            expected_sha=sha,
+            expected_bundle_sha=bundle_sha,
+            expected_trace_head=trace_head,
+        )
+    except AttestationError as exc:
+        typer.echo(f"INVALID: {exc}", err=True)
+        raise typer.Exit(EXIT_BLOCKED) from None
+    if as_json:
+        typer.echo(stmt.model_dump_json(indent=2, by_alias=True))
+    else:
+        p = stmt.predicate
+        typer.echo(f"VALID {p.project_id} {p.commit_sha[:8]} (rules {p.rules_sha[:8]})")
+    raise typer.Exit(EXIT_OK)
 
 
 eval_app = typer.Typer(
