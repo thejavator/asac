@@ -1,6 +1,6 @@
 # CLI reference
 
-Every command is listed in `asac --help` except `portal`, `daemon` and `project`, which are described [below](#portal-daemon-and-projects). What is proven and what is not: [Status](../project/status.md).
+Every command is listed in `asac --help` except `portal`, `daemon`, `project`, `verify` and `eval`, which are described [below](#portal-daemon-and-projects). What is proven and what is not: [Status](../project/status.md).
 
 Every command that reads the project takes `--file/-f <asac.yaml>` (default `./asac.yaml`).
 
@@ -10,7 +10,7 @@ Every command that reads the project takes `--file/-f <asac.yaml>` (default `./a
 |---|---|
 | `asac init [path]` | Create `asac.yaml` and `.asac/` (`policies`, `hooks`, `knowledge`, `instructions`), detecting the project's stack. `--template minimal` (default) writes an empty valid manifest and nothing else. `--template feature` writes a project that validates and reaches its first gate: a two-step pipeline (`requirements`, `development`), two skills, an instruction, three hooks (`no-secrets`, `spec-present`, `tests-green`), `asac.vars.yaml.example`, and a `.gitignore` with `asac.vars.yaml` and `.asac-state/`. `--name` sets the workspace name, `--force` replaces files that already exist (without it, `init` refuses and changes nothing). On a stack other than Python it says to edit `.asac/hooks/tests-green.sh` |
 | `asac doctor` | Check git, opa, node (>= 22.12), srt and claude, and that the project is a clean git repository. Says how to fix each failure; exit 1 if a required one fails |
-| `asac validate` | Check the manifest: syntax, unknown or duplicated keys, cross-references, `var.*`, Rego policies, mode and harness compatibility. Each problem carries a code (`ASAC001` to `ASAC028`; `ASAC028`: a `delegate` step with no `execution.runner`). `--json`, `--vars <file>` |
+| `asac validate` | Check the manifest: syntax, unknown or duplicated keys, cross-references, `var.*`, Rego policies, mode and harness compatibility. Each problem carries a code (`ASAC001` to `ASAC029`; `ASAC028`: a `delegate` step with no `execution.runner`; `ASAC029`: signed governance bundle signature/expiry/strict-merge violation). `--json`, `--vars <file>`, `--bundle <file> --pubkey <pem>` |
 | `asac vars check` | Fail (exit 1) if a declared variable without a default has no value. Works before `asac.vars.yaml` exists: each such variable is listed as `missing: <name>` |
 | `asac vars diff` | List missing variables (exit 1) and unused ones. Reserved keys are never unused |
 
@@ -58,6 +58,8 @@ Services, not steps of a run. They answer to their name and are left out of `asa
 | `asac portal` | Serve the web portal and its API. `--local` is for one developer: it serves the project of `./asac.yaml` on this machine, with no sign-in, and refuses any address but `127.0.0.1`. Without it, set `ASAC_OIDC_*` (or `ASAC_ENV=dev` for a trial) and register projects with `--project ID=PATH`, repeatable. `--data`, `--host`, `--port` |
 | `asac daemon` | Serve the webhook receiver for Jira, GitHub and GitLab issue events. `ASAC_WEBHOOK_SECRET` checks the signature. `--host`, `--port`, `--file`, `--enqueue` (queue triggered runs for `asac worker`) |
 | `asac project add`, `list`, `archive` | Manage the projects of a portal database without the web interface |
+| `asac verify <ref>` | Independently verify a branch or commit against the rules from the protected branch (`--protected`, default `main`), checking rule tampering, step commits, and replaying `pre_tool` + `post_step` hooks. Optional `--bundle <file> --pubkey <pem>`, `--pipeline`, `--repo`, `--json`. Exits `0` (verified), `3` (violation), or `1` (error) |
+| `asac eval run` | Run YAML non-regression eval cases (`--suite`, default `.asac/evals`) in disposable workspaces and report a verified `eval_pass_rate` summary (`--baseline`, `--min-pass-rate`, `--json`). Exits `3` if below threshold |
 
 See [Portal and daemon](portal.md) and [Deployment](../guides/deployment.md).
 

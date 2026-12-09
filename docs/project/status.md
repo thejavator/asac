@@ -20,7 +20,9 @@ Version: CLI and engine 0.1.0, language specification v0.4 (frozen).
 | Delegated step: loop until checks pass, relaunch after a rejection | Proven | `tests/test_delegate_real.py` (real `claude`, real container) |
 | Loop and relaunch on the automatic path (`autorun`) | Works | `tests/test_loop.py`, stand-in tool |
 | OS sandbox `srt` (macOS) | Proven | `tests/test_adversarial.py` (tools that really attack) |
-| Integrity check of the rules | Works | `tests/test_integrity.py`, stand-in tool that tampers |
+| Integrity check of the rules (and cached governance bundles) | Works | `tests/test_integrity.py`, `tests/test_verify_and_bundles.py`, stand-in tool that tampers |
+| Typed verified evidence (`intent_doc`, `spec_doc`, `plan_doc`, `plan_diff_match`, `review_tally`, `eval_pass_rate`), `scope.denyWritePaths`, and `asac eval run` | Works | `tests/test_evidence_evals_scope.py` (disposable workspaces, stand-in runner) |
+| Central run verification (`asac verify`) and Ed25519 signed governance bundles (`--bundle`/`--pubkey`, strict merge) | Works | `tests/test_verify_and_bundles.py` (real git repo with protected branch and hostile branches; offline keypair) |
 | Delegated step in a Docker container | Proven | `tests/test_delegate_real.py`, `tests/test_runner_docker_real.py` (real container) |
 | `worker` and the job queue | Works | `tests/test_worker.py`: real queue and engine, fake agent |
 | Job queue on SQLite and on Postgres | Proven | `tests/conformance/test_jobs.py` (real Postgres in a container) |
@@ -49,7 +51,7 @@ Version: CLI and engine 0.1.0, language specification v0.4 (frozen).
 - Registry of skills, hooks and providers (`provider install`, `registry search`, `skill publish`), Golden Path templates.
 - Authenticated identity on the command line: `--by` and `--role` are declared, not verified.
 - Deploying after merge (staging/prod, canary, post-deploy verification).
-- Central verification of runs, signed governance bundles: designed, not built.
+- CI templates, forge commit status publishing, audit hash-chaining and cryptographic attestations for central verification (V2–V5): designed, not built.
 
 ## Known limits
 
