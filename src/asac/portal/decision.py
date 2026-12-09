@@ -79,6 +79,74 @@ def is_asac_mount(path: str) -> bool:
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _KINDS = {"A": "added", "M": "modified", "D": "deleted", "R": "renamed", "T": "modified"}
 _NOT_WORK = (".asac-state/", "__pycache__/")  # ASAC's bookkeeping and bytecode are not the work
+MAX_PREVIEW_BYTES = 256 * 1024  # cap inline portal file previews at 256 KiB
+
+
+def _safe_rel_path(rel_path: str) -> str | None:
+    """Validate a relative repository path before handing it to git."""
+    clean = rel_path.strip()
+    if (
+        not clean
+        or "\x00" in clean
+        or clean.startswith(("/", "-", "~"))
+        or ".." in clean.split("/")
+        or any(m in clean for m in _NOT_WORK)
+    ):
+        return None
+    return clean
+
+
+def read_commit_file(
+    worktree: Path | None,
+    sha: str,
+    rel_path: str,
+    root: Path | None = None,
+) -> bytes | None:
+    """Read raw bytes of ``rel_path`` at commit ``sha`` without trusting the worktree ``.git``.
+
+    Returns None when the SHA, path, or object cannot be read safely.
+    """
+    clean = _safe_rel_path(rel_path)
+    if clean is None or not _SHA.match(sha):
+        return None
+    try:
+        from asac.engine.workspace import _NO_EXEC, WorkspaceError, real_gitdir
+
+        cmd: list[str]
+        cwd: Path
+        if root is not None and worktree is not None and worktree.is_dir():
+            try:
+                gitdir = real_gitdir(root, worktree)
+            except WorkspaceError:
+                gitdir = None
+            if gitdir is not None:
+                cmd = [
+                    "git",
+                    "--git-dir",
+                    str(gitdir),
+                    *_NO_EXEC,
+                    "cat-file",
+                    "-p",
+                    f"{sha}:{clean}",
+                ]
+                cwd = root
+            else:
+                cmd = ["git", *_NO_EXEC, "cat-file", "-p", f"{sha}:{clean}"]
+                cwd = root
+        elif root is not None and root.is_dir():
+            cmd = ["git", *_NO_EXEC, "cat-file", "-p", f"{sha}:{clean}"]
+            cwd = root
+        elif worktree is not None and worktree.is_dir():
+            cmd = ["git", *_NO_EXEC, "cat-file", "-p", f"{sha}:{clean}"]
+            cwd = worktree
+        else:
+            return None
+        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=20, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
 
 
 def changed_files(worktree: Path, sha: str, root: Path | None = None) -> list[ChangedFile]:

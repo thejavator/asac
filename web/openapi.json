@@ -352,6 +352,133 @@
         }
       }
     },
+    "/projects/{pid}/runs/{run_id}/artifacts/{name}/content": {
+      "get": {
+        "summary": "Read Artifact Content",
+        "operationId": "readArtifactContent",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliverableContentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/runs/{run_id}/files/content": {
+      "get": {
+        "summary": "Read Run File Content",
+        "operationId": "readRunFileContent",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "sha",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 40,
+              "maxLength": 40,
+              "title": "Sha"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliverableContentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{pid}/runs/{run_id}": {
       "get": {
         "summary": "Run Detail",
@@ -812,6 +939,65 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/runs/{run_id}/resume": {
+      "post": {
+        "summary": "Resume Run",
+        "description": "Resume a failed or blocked run from the portal, preserving completed steps & gates.",
+        "operationId": "resumeRun",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedRun"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -2458,6 +2644,39 @@
         ],
         "title": "DecisionResult"
       },
+      "DeliverableContentOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          },
+          "binary": {
+            "type": "boolean",
+            "title": "Binary",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "content",
+          "size"
+        ],
+        "title": "DeliverableContentOut"
+      },
       "DraftOut": {
         "properties": {
           "id": {
@@ -3928,6 +4147,14 @@
             "title": "Artifacts",
             "default": []
           },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RunFileOut"
+            },
+            "type": "array",
+            "title": "Files",
+            "default": []
+          },
           "spend": {
             "$ref": "#/components/schemas/SpendOut",
             "default": {
@@ -3995,6 +4222,39 @@
           "audit"
         ],
         "title": "RunDetail"
+      },
+      "RunFileOut": {
+        "properties": {
+          "step_id": {
+            "type": "string",
+            "title": "Step Id"
+          },
+          "commit_sha": {
+            "type": "string",
+            "title": "Commit Sha"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "change": {
+            "type": "string",
+            "title": "Change"
+          },
+          "mounted": {
+            "type": "boolean",
+            "title": "Mounted",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_id",
+          "commit_sha",
+          "path",
+          "change"
+        ],
+        "title": "RunFileOut"
       },
       "RunOut": {
         "properties": {

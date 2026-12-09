@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Inbox, X } from "lucide-react";
+import { Check, Eye, Inbox, X } from "lucide-react";
 import { useState } from "react";
 import { api, csrfHeader, unwrap } from "../api/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { Crumbs, Empty, ErrorAlert, Fields, Hint, Output, Page, PageHeader } from "../components/app/Page";
 import { Field, FormActions } from "../components/app/Form";
+import { DeliverablePreview } from "../components/DeliverablePreview";
 import { PipelineFlow } from "../components/PipelineFlow";
 import { Link } from "../components/Link";
 import { StatusBadge } from "../components/StatusBadge";
@@ -28,6 +29,7 @@ export function DecisionRoom({ pid, me, go }: { pid?: string; me: string; go: (t
   });
   const [picked, setPicked] = useState<string>();
   const [comment, setComment] = useState("");
+  const [viewedFile, setViewedFile] = useState<string | null>(null);
   const list = gates.data ?? [];
   const gate = list.find((g) => g.gate_id === picked) ?? list[0];
   const gpid = gate?.project_id ?? "";
@@ -86,7 +88,7 @@ export function DecisionRoom({ pid, me, go }: { pid?: string; me: string; go: (t
                       <a
                         href={`#${g.gate_id}`}
                         aria-current={active ? "true" : undefined}
-                        onClick={(e) => { e.preventDefault(); setPicked(g.gate_id); }}
+                        onClick={(e) => { e.preventDefault(); setPicked(g.gate_id); setViewedFile(null); }}
                         className={cn(
                           "grid gap-1 px-4 py-3 text-sm transition-colors hover:bg-accent",
                           active && "bg-accent",
@@ -156,15 +158,38 @@ export function DecisionRoom({ pid, me, go }: { pid?: string; me: string; go: (t
               <Card>
                 <CardHeader><CardTitle>What this step changed</CardTitle></CardHeader>
                 <CardContent className="grid gap-2">
-                  {gate.files.filter((f) => !f.mounted).map((f) => (
-                    <div key={f.path} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-                      <Badge variant={f.change === "deleted" ? "destructive" : "secondary"} className="w-6 justify-center font-mono">
-                        {f.change === "added" ? "+" : f.change === "deleted" ? "−" : "~"}
-                      </Badge>
-                      <span className="font-mono text-xs break-all">{f.path}</span>
-                      <span className="ml-auto text-xs text-muted-foreground">{f.change} in commit {gate.subject?.slice(0, 12)}</span>
-                    </div>
-                  ))}
+                  {gate.files.filter((f) => !f.mounted).map((f) => {
+                    const open = viewedFile === f.path;
+                    return (
+                      <div key={f.path} className="grid gap-2">
+                        <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+                          <Badge variant={f.change === "deleted" ? "destructive" : "secondary"} className="w-6 justify-center font-mono">
+                            {f.change === "added" ? "+" : f.change === "deleted" ? "−" : "~"}
+                          </Badge>
+                          <span className="font-mono text-xs break-all">{f.path}</span>
+                          <span className="ml-auto text-xs text-muted-foreground">{f.change} in commit {gate.subject?.slice(0, 12)}</span>
+                          {gate.subject && f.change !== "deleted" && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setViewedFile(open ? null : f.path)}
+                            >
+                              <Eye className="size-3.5" /> {open ? "Hide" : "View"}
+                            </Button>
+                          )}
+                        </div>
+                        {open && gate.subject && (
+                          <DeliverablePreview
+                            pid={gpid}
+                            runId={gate.run_id}
+                            target={{ kind: "file", sha: gate.subject, path: f.path }}
+                            onClose={() => setViewedFile(null)}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
                   {gate.files.some((f) => f.mounted) && (
                     <Hint>
                       Also in this commit, set up by ASAC for the tool, not written by the agent:{" "}

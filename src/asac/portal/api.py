@@ -47,7 +47,14 @@ from asac.governance.floor import (
 from asac.governance.gates import is_service_actor
 from asac.loader.load import load_manifest
 from asac.model import Manifest
-from asac.portal.decision import changed_files, checks_from_audit, started_at, urgency
+from asac.portal.decision import (
+    MAX_PREVIEW_BYTES,
+    changed_files,
+    checks_from_audit,
+    read_commit_file,
+    started_at,
+    urgency,
+)
 from asac.portal.overview import figures_for, unavailable
 from asac.ports.admin import PROJECT_ROLES, AdminStore, Mapping
 from asac.ports.artifacts import ArtifactError, ArtifactStore
@@ -258,6 +265,22 @@ class ArtifactOut(BaseModel):
     at: str
 
 
+class DeliverableContentOut(BaseModel):
+    name: str
+    content: str
+    size: int
+    truncated: bool = False
+    binary: bool = False
+
+
+class RunFileOut(BaseModel):
+    step_id: str
+    commit_sha: str
+    path: str
+    change: str
+    mounted: bool = False
+
+
 class SpendOut(BaseModel):
     tokens: int
     cost_usd: float
@@ -285,6 +308,7 @@ class ChangeRequestOut(BaseModel):
 class RunDetail(BaseModel):
     run: RunOut
     artifacts: list[ArtifactOut] = []
+    files: list[RunFileOut] = []
     spend: SpendOut = SpendOut(tokens=0, cost_usd=0.0)
     trigger: TriggerOut | None = None
     request: RequestOut | None = None
@@ -855,6 +879,65 @@ def create_api(deps: ApiDeps) -> FastAPI:
         spend = RunState(rows).spend  # the one reading of the audit, shared with the engine
         return SpendOut(tokens=spend.tokens, cost_usd=round(spend.cost_usd, 4))
 
+    def _preview_bytes(name: str, data: bytes) -> DeliverableContentOut:
+        size = len(data)
+        truncated = size > MAX_PREVIEW_BYTES
+        sample = data[:MAX_PREVIEW_BYTES]
+        if b"\x00" in sample:
+            return DeliverableContentOut(
+                name=name, content="", size=size, truncated=truncated, binary=True
+            )
+        try:
+            text = sample.decode("utf-8")
+        except UnicodeDecodeError:
+            return DeliverableContentOut(
+                name=name, content="", size=size, truncated=truncated, binary=True
+            )
+        return DeliverableContentOut(
+            name=name, content=text, size=size, truncated=truncated, binary=False
+        )
+
+    def _run_commits(audit_rows: list[Any], gates: list[Any]) -> list[tuple[str, str]]:
+        """Ordered ``(step_id, commit_sha)`` pairs recorded for a run (deduplicated)."""
+        seen: set[tuple[str, str]] = set()
+        out: list[tuple[str, str]] = []
+        for a in audit_rows:
+            if a.action == "step.committed" and a.step_id:
+                sha = str(a.detail).strip().split()[0] if a.detail else ""
+                if len(sha) == 40 and (a.step_id, sha) not in seen:
+                    seen.add((a.step_id, sha))
+                    out.append((a.step_id, sha))
+        for g in gates:
+            if g.subject and len(g.subject) == 40 and (g.step_id, g.subject) not in seen:
+                seen.add((g.step_id, g.subject))
+                out.append((g.step_id, g.subject))
+        return out
+
+    def run_files_of(
+        project: Project,
+        store: StateStore,
+        run_id: str,
+        audit_rows: list[Any],
+        gates: list[Any],
+    ) -> list[RunFileOut]:
+        work = recorded_workspace(store, run_id)
+        if work is None or not work.is_dir():
+            return []
+        root = project.manifest.parent
+        files: list[RunFileOut] = []
+        for step_id, sha in _run_commits(audit_rows, gates):
+            for cf in changed_files(work, sha, root):
+                files.append(
+                    RunFileOut(
+                        step_id=step_id,
+                        commit_sha=sha,
+                        path=cf.path,
+                        change=cf.change,
+                        mounted=cf.mounted,
+                    )
+                )
+        return files
+
     @api.get(
         "/projects/{pid}/runs/{run_id}/artifacts/{name}",
         operation_id="downloadArtifact",
@@ -876,6 +959,50 @@ def create_api(deps: ApiDeps) -> FastAPI:
             },
         )
 
+    @api.get(
+        "/projects/{pid}/runs/{run_id}/artifacts/{name}/content",
+        response_model=DeliverableContentOut,
+        operation_id="readArtifactContent",
+    )
+    def read_artifact_content(
+        request: Request, pid: str, run_id: str, name: str
+    ) -> DeliverableContentOut:
+        _, project, _, _ = deps.scope(request, pid)
+        try:
+            data = deps.artifacts(project).read(run_id, name)
+        except ArtifactError:
+            raise HTTPException(404, "unknown artifact") from None
+        return _preview_bytes(name, data)
+
+    @api.get(
+        "/projects/{pid}/runs/{run_id}/files/content",
+        response_model=DeliverableContentOut,
+        operation_id="readRunFileContent",
+    )
+    def read_run_file_content(
+        request: Request,
+        pid: str,
+        run_id: str,
+        sha: str = Query(..., min_length=40, max_length=40),
+        path: str = Query(..., min_length=1, max_length=500),
+    ) -> DeliverableContentOut:
+        _, project, _, _ = deps.scope(request, pid)
+        with deps.open_store(project) as store:
+            try:
+                store.get_run(run_id)
+            except NotFound:
+                raise HTTPException(404, "unknown run") from None
+            audit_rows = store.audit(run_id)
+            run_gates = [g for g in store.list_gates() if g.run_id == run_id]
+            allowed_shas = {c_sha for _, c_sha in _run_commits(audit_rows, run_gates)}
+            if sha not in allowed_shas:
+                raise HTTPException(404, "commit does not belong to this run")
+            work = recorded_workspace(store, run_id)
+        raw = read_commit_file(work, sha, path, root=project.manifest.parent)
+        if raw is None:
+            raise HTTPException(404, "file not found in commit")
+        return _preview_bytes(path, raw)
+
     @api.get("/projects/{pid}/runs/{run_id}", response_model=RunDetail, operation_id="getRun")
     def run_detail(request: Request, pid: str, run_id: str) -> RunDetail:
         _, project, _, roles = deps.scope(request, pid)
@@ -887,11 +1014,13 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 raise HTTPException(404, "unknown run") from None
             pipe = manifest.pipelines.get(rec.pipeline)
             audit_rows = store.audit(run_id)
+            run_gates = [g for g in store.list_gates() if g.run_id == run_id]
             run_state = RunState(audit_rows)
             rec_req = run_state.request
             rec_cr = run_state.change_request
             return RunDetail(
                 artifacts=artifacts_of(project, run_id),
+                files=run_files_of(project, store, run_id, audit_rows, run_gates),
                 spend=spend_of(audit_rows),
                 run=run_out(store, run_id, topo_order(pipe.steps) if pipe else None),
                 trigger=trigger_out(project, audit_rows),
@@ -930,7 +1059,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
                     )
                     for e in store.list_evidence(run_id)
                 ],
-                gates=[gate_out(g, roles) for g in store.list_gates() if g.run_id == run_id],
+                gates=[gate_out(g, roles) for g in run_gates],
                 audit=[audit_out(a) for a in audit_rows],
             )
 
@@ -1195,6 +1324,35 @@ def create_api(deps: ApiDeps) -> FastAPI:
             store.append_audit(
                 run_id, who, "run.killed", deps.now(), detail="stopped from the portal"
             )
+
+    @api.post(
+        "/projects/{pid}/runs/{run_id}/resume",
+        response_model=StartedRun,
+        status_code=202,
+        operation_id="resumeRun",
+    )
+    def resume_run(
+        request: Request, pid: str, run_id: str, x_csrf_token: str = Header("")
+    ) -> StartedRun:
+        """Resume a failed or blocked run from the portal, preserving completed steps & gates."""
+        project, who = run_guard(request, pid, x_csrf_token)
+        with deps.open_store(project) as store:
+            try:
+                rec = store.get_run(run_id)
+            except NotFound:
+                raise HTTPException(404, "unknown run") from None
+            if rec.status in ("completed", "killed", "running"):
+                raise HTTPException(409, f"run is already {rec.status}")
+            store.append_audit(
+                run_id, who, "run.resumed", deps.now(), detail="resumed from the portal"
+            )
+
+        def job() -> None:
+            with deps.open_store(project) as s:
+                deps.resume(s, project, run_id)
+
+        deps.spawn(job)
+        return StartedRun(run_id=run_id)
 
     def vars_guard(request: Request, pid: str, write: bool, csrf: str = "") -> Project:
         data, project, _, roles = deps.scope(request, pid)
