@@ -38,15 +38,16 @@ Version: CLI and engine 0.1.0, language specification v0.4 (frozen).
 |---|---|---|
 | Web portal and API in development mode (`ASAC_ENV=dev`) | Works | `tests/test_api.py`, `tests/test_overview.py`; started once by hand in Docker with Postgres, a CLI run approved from the portal (not a repeatable test) |
 | Portal with a real sign-in (OIDC) | Works | `tests/test_oidc_flow.py`, fake identity provider |
-| Daemon and Jira, GitHub, GitLab webhooks | Works | `tests/test_daemon.py` |
-| Forges (git, GitHub, GitLab, Gitea, Bitbucket, Azure DevOps), tracker, wiki | Works | `tests/conformance/`, simulated servers |
+| Daemon and Jira, GitHub, GitLab webhooks (sync or `--enqueue` to `JobQueue`) | Works | `tests/test_daemon.py`, `tests/test_parcours_c.py` |
+| End-to-end delivery (Parcours C: ticket → `REQUEST.md` → forge checkout/push → MR → human merge gate → merge → tracker write-back) | Works | `tests/test_parcours_c.py`, `tests/test_request.py` (real bare git remote, SQLite queue/state and portal API; simulated forge/tracker REST and stand-in runner) |
+| Forges (git, GitHub, GitLab, Gitea, Bitbucket, Azure DevOps: read, commit, checkout, push, open/merge MR), tracker (read, comment, status), wiki | Works | `tests/conformance/test_forge.py`, `tests/conformance/test_tracker_wiki.py` (real bare git remote; simulated REST servers) |
 | Docker image, Compose and Kubernetes manifests | Works | `tests/test_deploy.py` checks the files; the manifests were never applied to a cluster |
 
 ## Absent
 
 - Registry of skills, hooks and providers (`provider install`, `registry search`, `skill publish`), Golden Path templates.
 - Authenticated identity on the command line: `--by` and `--role` are declared, not verified.
-- Opening a merge request at the end of a run, deploying, starting a run from a ticket.
+- Deploying after merge (staging/prod, canary, post-deploy verification).
 - Gate type `automated`: accepted by the manifest, handled like a human gate.
 - Central verification of runs, signed governance bundles: designed, not built.
 

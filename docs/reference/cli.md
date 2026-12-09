@@ -19,10 +19,10 @@ Every command that reads the project takes `--file/-f <asac.yaml>` (default `./a
 | Command | What it does |
 |---|---|
 | `asac plan` | Show the step order, gates and estimated tokens. Changes nothing. `--json` |
-| `asac apply` | Create a run, its worktree and its branch `asac/<run>`, then execute the pipeline until a gate or the end. `-p <pipeline>`, `--run-id`, `--harness`. Exit 2 at a gate: it never waits unless `--watch` |
+| `asac apply` | Create a run, its worktree and its branch `asac/<run>`, then execute the pipeline until a gate or the end. `-p <pipeline>`, `--run-id`, `--harness`, `--request <text\|@file>` (written into the worktree as `REQUEST.md` with its digest in the audit). Exit 2 at a gate: it never waits unless `--watch` |
 | `asac apply --resume <run>` | Continue a run where it stopped. `--reopen` first reopens the rejected gate |
 | `asac apply --watch [--poll <s>]` | Stay in the foreground and continue after each decision until the run ends |
-| `asac apply --enqueue` | Put a new run in the job queue for a worker and run nothing. Prints the job number. Takes `-p`, `--run-id`, `--harness`; not combinable with `--watch`, `--resume`, `--reopen` |
+| `asac apply --enqueue` | Put a new run in the job queue for a worker and run nothing. Prints the job number. Takes `-p`, `--run-id`, `--harness`, `--request`; not combinable with `--watch`, `--resume`, `--reopen` |
 | `asac worker` | Take the queued runs and run them, one at a time, until stopped. `--once` handles the jobs that are due and stops; `--poll <s>` is the wait when the queue is empty. See [Delegated steps and the worker](../guides/delegate.md) |
 | `asac run [step]` | Create a run and execute it, with the same exit codes as `apply`. With a step name, run only that step, after checking its dependencies and required evidence |
 | `asac submit <run>` | Hand back the step you did by hand (no `autorun`). Its checks run; on failure nothing is recorded and the step returns to you with the reason; on success it goes to its gate. `--by <name>` is recorded |
@@ -56,7 +56,7 @@ Services, not steps of a run. They answer to their name and are left out of `asa
 | Command | What it does |
 |---|---|
 | `asac portal` | Serve the web portal and its API. `--local` is for one developer: it serves the project of `./asac.yaml` on this machine, with no sign-in, and refuses any address but `127.0.0.1`. Without it, set `ASAC_OIDC_*` (or `ASAC_ENV=dev` for a trial) and register projects with `--project ID=PATH`, repeatable. `--data`, `--host`, `--port` |
-| `asac daemon` | Serve the webhook receiver for Jira, GitHub and GitLab issue events. `ASAC_WEBHOOK_SECRET` checks the signature. `--host`, `--port`, `--file` |
+| `asac daemon` | Serve the webhook receiver for Jira, GitHub and GitLab issue events. `ASAC_WEBHOOK_SECRET` checks the signature. `--host`, `--port`, `--file`, `--enqueue` (queue triggered runs for `asac worker`) |
 | `asac project add`, `list`, `archive` | Manage the projects of a portal database without the web interface |
 
 See [Portal and daemon](portal.md) and [Deployment](../guides/deployment.md).
