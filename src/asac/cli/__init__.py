@@ -66,17 +66,40 @@ def _load(manifest: Path):  # type: ignore[no-untyped-def]
 def validate(
     file: ManifestOpt = Path("asac.yaml"),
     vars_file: Annotated[Path | None, typer.Option("--vars")] = None,
+    bundle: Annotated[
+        Path | None, typer.Option("--bundle", help="Signed governance bundle JSON to enforce.")
+    ] = None,
+    pubkey: Annotated[
+        Path | None, typer.Option("--pubkey", help="Ed25519 public key PEM for --bundle.")
+    ] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Validate asac.yaml (and asac.vars.yaml if present). Exit 1 on errors."""
+    from asac.governance.bundle import BundleError, load_signed_bundle, merge_strict, verify_bundle
     from asac.loader.load import load_vars
-    from asac.validate import Severity
+    from asac.validate import Issue, Severity
     from asac.validate import validate as run
 
     manifest = _load(file)
     vp = _vars_path(file, vars_file)
     vf = load_vars(vp) if vp.exists() else None
     issues = run(manifest, file.parent, vf)
+    if bundle is not None:
+        if pubkey is None or not pubkey.is_file():
+            typer.echo("error: --pubkey is required when --bundle is given", err=True)
+            raise typer.Exit(1)
+        try:
+            signed = load_signed_bundle(bundle)
+            parsed_bundle, _, warnings = verify_bundle(signed, pubkey.read_bytes())
+        except BundleError as exc:
+            issues.append(Issue("ASAC029", Severity.ERROR, "bundle", str(exc)))
+        else:
+            for w in warnings:
+                issues.append(Issue("ASAC029", Severity.WARNING, "bundle", w))
+            domains = list((vf.values.get("sandbox_domains") or []) if vf is not None else [])
+            merged = merge_strict(parsed_bundle, manifest, sandbox_domains=domains)
+            for v in merged.violations:
+                issues.append(Issue("ASAC029", Severity.ERROR, v.path, v.message))
     if as_json:
         typer.echo(json.dumps([{**i.__dict__, "severity": i.severity.value} for i in issues]))
     else:
@@ -1376,3 +1399,118 @@ def doctor(file: ManifestOpt = Path("asac.yaml")) -> None:
         failed = failed or (not c.ok and c.required)
     if failed:
         raise typer.Exit(EXIT_ERROR)
+
+
+@app.command(hidden=True)
+def verify(
+    target: Annotated[str, typer.Argument(help="Branch or commit sha to verify.")],
+    repo: Annotated[Path, typer.Option("--repo", help="Git repository path.")] = Path("."),
+    base: Annotated[
+        str, typer.Option("--base", help="Protected branch holding the rules.")
+    ] = "main",
+    pipeline: PipelineOpt = None,
+    run_id: Annotated[str | None, typer.Option("--run-id", help="Expected run id.")] = None,
+    bundle: Annotated[
+        Path | None, typer.Option("--bundle", help="Signed governance bundle JSON.")
+    ] = None,
+    pubkey: Annotated[
+        Path | None, typer.Option("--pubkey", help="Ed25519 public key PEM for --bundle.")
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit machine-readable report.")] = False,
+) -> None:
+    """Replay step checks on TARGET using rules from the protected branch (exit 0/3/1)."""
+    from asac.engine.verify import VerifyError, verify_ref
+
+    try:
+        report = verify_ref(
+            repo.resolve(),
+            target,
+            protected_ref=base,
+            pipeline_name=pipeline,
+            run_id=run_id,
+            bundle_path=bundle,
+            pubkey_path=pubkey,
+        )
+    except VerifyError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    if as_json:
+        typer.echo(json.dumps(report.to_dict(), indent=2))
+    else:
+        status_word = "VERIFIED" if report.verified else "FAILED"
+        typer.echo(
+            f"{status_word} {report.target_sha[:8]} (rules {report.rules_sha[:8]}"
+            + (f", bundle {report.bundle_sha256[:12]}" if report.bundle_sha256 else "")
+            + ")"
+        )
+        for fail in report.failures:
+            typer.echo(f"  fail  {fail}", err=True)
+        for s in report.steps:
+            mark = "ok  " if s.passed else "FAIL"
+            sha = s.commit_sha[:8] if s.commit_sha else "missing"
+            typer.echo(f"  {mark}  {s.step_id:<16} {sha}")
+            for f in s.failures:
+                typer.echo(f"        {f}", err=True)
+    raise typer.Exit(report.exit_code)
+
+
+eval_app = typer.Typer(
+    help="Run configuration evaluation suites (evals/*.json).", no_args_is_help=True
+)
+app.add_typer(eval_app, name="eval", hidden=True)
+
+
+@eval_app.command("run")
+def eval_run(
+    file: ManifestOpt = Path("asac.yaml"),
+    eval_dir: Annotated[Path | None, typer.Option("--dir", help="Eval cases folder.")] = None,
+    harness: Annotated[str, typer.Option("--harness", help="Harness for eval runs.")] = "fake",
+    baseline: Annotated[
+        Path | None, typer.Option("--baseline", help="Previous eval report JSON for delta.")
+    ] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="Write JSON report to path.")] = None,
+    min_pass_rate: Annotated[
+        float, typer.Option("--min-pass-rate", help="Minimum pass rate required (0.0-1.0).")
+    ] = 1.0,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit JSON report.")] = False,
+) -> None:
+    """Execute evals/*.json in disposable worktrees and compute eval_pass_rate."""
+    from asac.engine.evals import EvalError, run_evals
+    from asac.governance.evidence import EvalPassRatePayload
+
+    base_payload: EvalPassRatePayload | None = None
+    if baseline is not None:
+        try:
+            raw = json.loads(baseline.read_text(encoding="utf-8"))
+            base_payload = EvalPassRatePayload.model_validate(raw.get("summary", raw))
+        except Exception as exc:
+            typer.echo(f"error: cannot read baseline '{baseline}': {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
+    try:
+        report = run_evals(
+            file.resolve().parent,
+            eval_dir,
+            harness=harness,
+            baseline=base_payload,
+        )
+    except EvalError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    if as_json:
+        typer.echo(json.dumps(report.to_dict(), indent=2))
+    else:
+        p = report.payload
+        delta_s = f" (delta {p.delta:+.2%})" if p.delta is not None else ""
+        typer.echo(
+            f"evals: {p.passed}/{p.total} passed ({p.pass_rate:.0%}){delta_s} "
+            f"cost=${p.cost_usd:.4f} duration={p.duration_seconds:.2f}s"
+        )
+        for c in report.cases:
+            mark = "ok  " if c.passed else "FAIL"
+            typer.echo(f"  {mark}  {c.case_id:<20} exit={c.exit_code}")
+            for r in c.reasons:
+                typer.echo(f"        {r}", err=True)
+    raise typer.Exit(EXIT_OK if report.payload.pass_rate >= min_pass_rate else EXIT_BLOCKED)
