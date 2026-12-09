@@ -485,6 +485,22 @@
               "default": "",
               "title": "X-Csrf-Token"
             }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
           }
         ],
         "requestBody": {
@@ -1120,6 +1136,168 @@
                   },
                   "type": "array",
                   "title": "Response Listadminevents"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/governance/floor": {
+      "get": {
+        "summary": "Get Org Floor",
+        "operationId": "getOrgFloor",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgFloorIO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Update Org Floor",
+        "operationId": "updateOrgFloor",
+        "parameters": [
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgFloorIO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgFloorIO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/governance": {
+      "get": {
+        "summary": "Get Project Governance",
+        "operationId": "getProjectGovernance",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectGovernanceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Update Project Governance",
+        "operationId": "updateProjectGovernance",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectProfileIO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectGovernanceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2090,6 +2268,55 @@
         ],
         "title": "AuditPage"
       },
+      "ChangeRequestOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "source_branch": {
+            "type": "string",
+            "title": "Source Branch"
+          },
+          "target_branch": {
+            "type": "string",
+            "title": "Target Branch"
+          },
+          "head_sha": {
+            "type": "string",
+            "title": "Head Sha"
+          },
+          "merged": {
+            "type": "boolean",
+            "title": "Merged",
+            "default": false
+          },
+          "merged_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged Sha"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "source_branch",
+          "target_branch",
+          "head_sha"
+        ],
+        "title": "ChangeRequestOut"
+      },
       "ChangedFileOut": {
         "properties": {
           "path": {
@@ -2194,6 +2421,18 @@
             "maxLength": 500,
             "title": "Comment",
             "default": ""
+          },
+          "action_digest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Digest"
           }
         },
         "type": "object",
@@ -2293,6 +2532,42 @@
           "diff"
         ],
         "title": "DraftOut"
+      },
+      "EffectiveGateOut": {
+        "properties": {
+          "transition": {
+            "type": "string",
+            "title": "Transition"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "approval_required",
+              "disabled"
+            ],
+            "title": "Mode"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "four_eyes": {
+            "type": "boolean",
+            "title": "Four Eyes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transition",
+          "mode",
+          "reasons",
+          "four_eyes"
+        ],
+        "title": "EffectiveGateOut"
       },
       "EvidenceOut": {
         "properties": {
@@ -2446,6 +2721,28 @@
           "can_decide": {
             "type": "boolean",
             "title": "Can Decide"
+          },
+          "action_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Digest"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           }
         },
         "type": "object",
@@ -2594,6 +2891,54 @@
           "organization"
         ],
         "title": "Me"
+      },
+      "OrgFloorIO": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Tenant Id",
+            "default": "default"
+          },
+          "mandatory_gates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Mandatory Gates"
+          },
+          "sensitive_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Sensitive Paths"
+          },
+          "max_auto_diff_lines": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Max Auto Diff Lines",
+            "default": 400
+          },
+          "four_eyes_default": {
+            "type": "boolean",
+            "title": "Four Eyes Default",
+            "default": false
+          },
+          "approval_ttl_seconds": {
+            "type": "integer",
+            "maximum": 2592000.0,
+            "minimum": 60.0,
+            "title": "Approval Ttl Seconds",
+            "default": 86400
+          }
+        },
+        "type": "object",
+        "title": "OrgFloorIO"
       },
       "OrganizationIO": {
         "properties": {
@@ -2759,6 +3104,28 @@
           "can_decide": {
             "type": "boolean",
             "title": "Can Decide"
+          },
+          "action_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Digest"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           },
           "project_id": {
             "type": "string",
@@ -3247,6 +3614,30 @@
         "title": "ProjectFiguresOut",
         "description": "One project's figures. Every number is declared: it comes from the project's own runs."
       },
+      "ProjectGovernanceOut": {
+        "properties": {
+          "floor": {
+            "$ref": "#/components/schemas/OrgFloorIO"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProjectProfileIO"
+          },
+          "effective": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveGateOut"
+            },
+            "type": "array",
+            "title": "Effective"
+          }
+        },
+        "type": "object",
+        "required": [
+          "floor",
+          "profile",
+          "effective"
+        ],
+        "title": "ProjectGovernanceOut"
+      },
       "ProjectIn": {
         "properties": {
           "id": {
@@ -3382,6 +3773,50 @@
         ],
         "title": "ProjectOut"
       },
+      "ProjectProfileIO": {
+        "properties": {
+          "modes": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "approval_required",
+                "disabled"
+              ]
+            },
+            "type": "object",
+            "title": "Modes"
+          },
+          "four_eyes": {
+            "type": "boolean",
+            "title": "Four Eyes",
+            "default": false
+          },
+          "max_auto_diff_lines": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Auto Diff Lines"
+          },
+          "extra_sensitive_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Extra Sensitive Paths"
+          }
+        },
+        "type": "object",
+        "title": "ProjectProfileIO"
+      },
       "ProjectUpdate": {
         "properties": {
           "name": {
@@ -3436,6 +3871,50 @@
         ],
         "title": "ProjectUpdate"
       },
+      "RequestOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "author": {
+            "type": "string",
+            "title": "Author",
+            "default": ""
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "key",
+          "sha256"
+        ],
+        "title": "RequestOut"
+      },
       "RunDetail": {
         "properties": {
           "run": {
@@ -3460,6 +3939,26 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/TriggerOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeRequestOut"
               },
               {
                 "type": "null"
@@ -3613,6 +4112,18 @@
             "type": "string",
             "maxLength": 100,
             "title": "Pipeline"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request"
           }
         },
         "type": "object",

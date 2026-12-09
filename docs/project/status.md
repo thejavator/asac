@@ -40,6 +40,7 @@ Version: CLI and engine 0.1.0, language specification v0.4 (frozen).
 | Portal with a real sign-in (OIDC) | Works | `tests/test_oidc_flow.py`, fake identity provider |
 | Daemon and Jira, GitHub, GitLab webhooks (sync or `--enqueue` to `JobQueue`) | Works | `tests/test_daemon.py`, `tests/test_parcours_c.py` |
 | End-to-end delivery (Parcours C: ticket → `REQUEST.md` → forge checkout/push → MR → human merge gate → merge → tracker write-back) | Works | `tests/test_parcours_c.py`, `tests/test_request.py` (real bare git remote, SQLite queue/state and portal API; simulated forge/tracker REST and stand-in runner) |
+| Merge governance (L0 / G0: `actionDigest`, expiry & `gate.stale`, org floor & project profile G11, `automated` gates, server-side service-account refusal & four-eyes G12/G6) | Works | `tests/test_governance_l0_g0.py` (SQLite state/admin stores, engine, portal API; default `sod.rego` shipped in package) |
 | Forges (git, GitHub, GitLab, Gitea, Bitbucket, Azure DevOps: read, commit, checkout, push, open/merge MR), tracker (read, comment, status), wiki | Works | `tests/conformance/test_forge.py`, `tests/conformance/test_tracker_wiki.py` (real bare git remote; simulated REST servers) |
 | Docker image, Compose and Kubernetes manifests | Works | `tests/test_deploy.py` checks the files; the manifests were never applied to a cluster |
 
@@ -48,7 +49,6 @@ Version: CLI and engine 0.1.0, language specification v0.4 (frozen).
 - Registry of skills, hooks and providers (`provider install`, `registry search`, `skill publish`), Golden Path templates.
 - Authenticated identity on the command line: `--by` and `--role` are declared, not verified.
 - Deploying after merge (staging/prod, canary, post-deploy verification).
-- Gate type `automated`: accepted by the manifest, handled like a human gate.
 - Central verification of runs, signed governance bundles: designed, not built.
 
 ## Known limits

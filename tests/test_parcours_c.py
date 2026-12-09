@@ -492,10 +492,11 @@ def test_merge_is_blocked_when_branch_head_moves_after_approval(
         # Someone pushes a different commit onto the PR branch before merge!
         fake_repo.branches["asac/stale-1"] = "a" * 40
         decide_gate(store, merge_gate_id_for("stale-1"), "approved", "dev", {"developer"}, None)
-        blocked = execute(ctx, "stale-1")
-        assert blocked.code == Exit.BLOCKED
+        stale = execute(ctx, "stale-1")
+        assert stale.code == Exit.WAITING and "gate.stale" in stale.message
         assert forge.get_change_request("1").state == "open"
-        assert any(a.action == "cr.merge_conflict" for a in store.audit("stale-1"))
+        assert store.get_gate(merge_gate_id_for("stale-1")).status == "pending"
+        assert any(a.action == "gate.stale" for a in store.audit("stale-1"))
 
 
 def test_merge_rejection_and_broken_tracker_never_leak_secrets(
