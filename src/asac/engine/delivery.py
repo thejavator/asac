@@ -6,11 +6,15 @@ by ASAC is never merged without a human approval bound to the exact commit sha (
 
 from __future__ import annotations
 
+from contextlib import suppress
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from asac import clock
-from asac.clock import now_iso, parse_ts
+from asac.clock import fmt, now_iso, parse_ts
 from asac.engine.run_state import RunState
+from asac.governance.digest import check_approval_freshness, mr_digest
+from asac.governance.floor import OrgFloor, effective_mode
 from asac.ports.forge import Conflict, ForgeError
 from asac.ports.notifier import Notification, NotifyError
 from asac.ports.state import GateRecord, NotFound
@@ -104,7 +108,24 @@ def advance_delivery(ctx: Context, run_id: str) -> Outcome:
     if existing is None:
         return _publish_and_open_gate(ctx, run_id, state)
 
-    return _resolve_merge_gate(ctx, run_id, existing.cr_id, existing.url, existing.head_sha)
+    return _resolve_merge_gate(
+        ctx,
+        run_id,
+        existing.cr_id,
+        existing.url,
+        existing.source_branch,
+        existing.head_sha,
+    )
+
+
+def _repo_label(ctx: Context) -> str:
+    forge = ctx.forge
+    return str(
+        getattr(forge, "repo", None)
+        or getattr(forge, "project", None)
+        or getattr(forge, "remote", None)
+        or ctx.manifest.asac.workspace
+    )
 
 
 def _publish_and_open_gate(ctx: Context, run_id: str, state: RunState) -> Outcome:
@@ -171,6 +192,17 @@ def _publish_and_open_gate(ctx: Context, run_id: str, state: RunState) -> Outcom
         f"target={cr.target_branch} sha={pushed_sha}",
     )
 
+    floor = ctx.org_floor or OrgFloor()
+    eff = effective_mode("pr_merge", floor, ctx.project_profile, ctx.run_context)
+    if eff.mode == "disabled":
+        reason = f"pr_merge disabled: {'; '.join(eff.reasons)}"
+        store.set_step_status(run_id, MERGE_STEP, "blocked")
+        store.set_run_status(run_id, "blocked")
+        store.append_audit(run_id, ctx.actor, "step.blocked", now_iso(), MERGE_STEP, reason)
+        return Outcome(Exit.BLOCKED, run_id, f"blocked at {MERGE_STEP}: {reason}")
+
+    digest = mr_digest(_repo_label(ctx), cr.id, pushed_sha)
+    expires_at = fmt(clock.now() + timedelta(seconds=floor.approval_ttl_seconds))
     gid = merge_gate_id_for(run_id)
     try:
         store.get_gate(gid)
@@ -187,6 +219,8 @@ def _publish_and_open_gate(ctx: Context, run_id: str, state: RunState) -> Outcom
                 timeout_at=None,
                 evidence_ids=(MERGE_EVIDENCE,),
                 subject=pushed_sha,
+                action_digest=digest,
+                expires_at=expires_at,
             )
         )
     store.set_step_status(run_id, MERGE_STEP, "gate_waiting")
@@ -217,7 +251,7 @@ def _publish_and_open_gate(ctx: Context, run_id: str, state: RunState) -> Outcom
 
 
 def _resolve_merge_gate(
-    ctx: Context, run_id: str, cr_id: str, cr_url: str, head_sha: str
+    ctx: Context, run_id: str, cr_id: str, cr_url: str, source_branch: str, head_sha: str
 ) -> Outcome:
     from asac.engine.apply import Exit, Outcome
 
@@ -242,6 +276,38 @@ def _resolve_merge_gate(
         store.append_audit(run_id, ctx.actor, "step.failed", now_iso(), MERGE_STEP, reason)
         report_to_tracker(ctx, run_id, f"ASAC run `{run_id}` merge rejected ({cr_url}).")
         return Outcome(Exit.ERROR, run_id, f"failed at {MERGE_STEP}: {reason}")
+
+    # G1 / G0: verify the approval is neither expired nor stale (branch received a new commit).
+    live_head = gate.subject or head_sha
+    if source_branch:
+        with suppress(ForgeError):
+            live_head = forge.head(source_branch)
+    repo = _repo_label(ctx)
+    live_digest = mr_digest(repo, cr_id, live_head) if live_head else gate.action_digest
+    fresh, stale_reason = check_approval_freshness(gate, live_digest, now_iso())
+    if not fresh and stale_reason is not None:
+        floor = ctx.org_floor or OrgFloor()
+        new_exp = fmt(clock.now() + timedelta(seconds=floor.approval_ttl_seconds))
+        store.invalidate_gate(gid, subject=live_head, action_digest=live_digest, expires_at=new_exp)
+        store.set_step_status(run_id, MERGE_STEP, "gate_waiting")
+        store.set_run_status(run_id, "gate_waiting")
+        store.append_audit(
+            run_id,
+            ctx.actor,
+            stale_reason,
+            now_iso(),
+            MERGE_STEP,
+            f"{gid} approved_sha={gate.subject or '-'} live_sha={live_head or '-'}",
+        )
+        report_to_tracker(
+            ctx,
+            run_id,
+            f"ASAC run `{run_id}` merge approval invalidated ({stale_reason}) on {cr_url}; "
+            f"re-approval required for `{live_head[:8]}`.",
+        )
+        return Outcome(
+            Exit.WAITING, run_id, f"waiting for merge gate {gid} ({stale_reason})", gates=(gid,)
+        )
 
     expected_sha = gate.subject or head_sha
     try:

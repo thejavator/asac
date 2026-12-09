@@ -51,7 +51,9 @@ CREATE TABLE IF NOT EXISTS gates (
     decided_at TEXT,
     comment TEXT,
     evidence_ids TEXT NOT NULL DEFAULT '[]',
-    subject TEXT
+    subject TEXT,
+    action_digest TEXT,
+    expires_at TEXT
 );
 CREATE TABLE IF NOT EXISTS audit (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -88,6 +90,8 @@ def _gate(row: sqlite3.Row) -> GateRecord:
         comment=row["comment"],
         evidence_ids=tuple(json.loads(row["evidence_ids"])),
         subject=row["subject"],
+        action_digest=row["action_digest"],
+        expires_at=row["expires_at"],
     )
 
 
@@ -105,9 +109,10 @@ class SqliteStateStore:
     def _migrate(self) -> None:
         """Add columns that newer versions need to databases created by older ones."""
         cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(gates)")}
-        if "subject" not in cols:
-            with self._conn:
-                self._conn.execute("ALTER TABLE gates ADD COLUMN subject TEXT")
+        for col in ("subject", "action_digest", "expires_at"):
+            if col not in cols:
+                with self._conn:
+                    self._conn.execute(f"ALTER TABLE gates ADD COLUMN {col} TEXT")
 
     def close(self) -> None:
         self._conn.close()
@@ -208,8 +213,8 @@ class SqliteStateStore:
             with self._conn:
                 self._conn.execute(
                     "INSERT INTO gates (gate_id, run_id, step_id, type, role, status, "
-                    "requested_at, timeout_at, evidence_ids, subject) "
-                    "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
+                    "requested_at, timeout_at, evidence_ids, subject, action_digest, expires_at) "
+                    "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)",
                     (
                         gate.gate_id,
                         gate.run_id,
@@ -220,6 +225,8 @@ class SqliteStateStore:
                         gate.timeout_at,
                         json.dumps(list(gate.evidence_ids)),
                         gate.subject,
+                        gate.action_digest,
+                        gate.expires_at,
                     ),
                 )
         except sqlite3.IntegrityError as exc:
@@ -258,6 +265,33 @@ class SqliteStateStore:
                 "UPDATE gates SET status = 'pending', decided_by = NULL, decided_at = NULL, "
                 "comment = NULL WHERE gate_id = ?",
                 (gate_id,),
+            )
+        return self.get_gate(gate_id)
+
+    def invalidate_gate(
+        self,
+        gate_id: str,
+        *,
+        subject: str | None = None,
+        action_digest: str | None = None,
+        expires_at: str | None = None,
+    ) -> GateRecord:
+        with self._conn:
+            row = self._conn.execute(
+                "SELECT subject, action_digest, expires_at FROM gates WHERE gate_id = ?",
+                (gate_id,),
+            ).fetchone()
+            if row is None:
+                raise NotFound(f"gate '{gate_id}' not found")
+            self._conn.execute(
+                "UPDATE gates SET status = 'pending', decided_by = NULL, decided_at = NULL, "
+                "comment = NULL, subject = ?, action_digest = ?, expires_at = ? WHERE gate_id = ?",
+                (
+                    subject if subject is not None else row["subject"],
+                    action_digest if action_digest is not None else row["action_digest"],
+                    expires_at if expires_at is not None else row["expires_at"],
+                    gate_id,
+                ),
             )
         return self.get_gate(gate_id)
 

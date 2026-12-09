@@ -276,6 +276,8 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
             project=state_key(project),
             forge=_safe_forge(project),
             tracker=_safe_tracker(project),
+            org_floor=admin.get_org_floor(),
+            project_profile=admin.get_project_profile(project.id),
         )
         ctx.actor = who
         create_run(ctx, run_id, request=request)
@@ -294,6 +296,8 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
                 project=state_key(project),
                 forge=_safe_forge(project),
                 tracker=_safe_tracker(project),
+                org_floor=admin.get_org_floor(),
+                project_profile=admin.get_project_profile(project.id),
             )
             ctx.actor = "portal"
             outcome = execute(ctx, run_id)

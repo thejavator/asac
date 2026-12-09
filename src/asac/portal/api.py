@@ -36,6 +36,15 @@ from asac.engine.plan import build_plan, topo_order
 from asac.engine.request import RequestError, RunRequestData, from_text
 from asac.engine.run_state import RunState
 from asac.engine.runtime import recorded_workspace
+from asac.governance.floor import (
+    GateMode,
+    GovernanceError,
+    OrgFloor,
+    ProjectGateProfile,
+    effective_mode,
+    validate_project_profile,
+)
+from asac.governance.gates import is_service_actor
 from asac.loader.load import load_manifest
 from asac.model import Manifest
 from asac.portal.decision import changed_files, checks_from_audit, started_at, urgency
@@ -171,6 +180,8 @@ class GateOut(BaseModel):
     decided_at: str | None
     comment: str | None
     can_decide: bool
+    action_digest: str | None = None
+    expires_at: str | None = None
 
 
 class CheckOut(BaseModel):
@@ -202,8 +213,9 @@ class PendingDecision(GateOut):
 
 #: audit actions that mean something went wrong or needs a person (the Errors page)
 PROBLEM_ACTIONS = frozenset({
-    "gate.denied", "gate.expired", "hook.failed", "runner.unavailable",
-    "step.failed", "step.blocked", "step.escalated", "step.retry", "run.killed",
+    "gate.denied", "gate.expired", "gate.stale", "cr.merge_conflict", "hook.failed",
+    "runner.unavailable", "step.failed", "step.blocked", "step.escalated", "step.retry",
+    "run.killed",
 })  # fmt: skip
 
 
@@ -285,6 +297,39 @@ class RunDetail(BaseModel):
 class Decision(BaseModel):
     decision: Literal["approve", "reject"]
     comment: str = Field("", max_length=500)
+    action_digest: str | None = Field(default=None, max_length=128)
+
+
+class OrgFloorIO(BaseModel):
+    tenant_id: str = Field(default="default", min_length=1, max_length=64)
+    mandatory_gates: list[str] = Field(default_factory=lambda: ["pr_merge"], max_length=50)
+    sensitive_paths: list[str] = Field(
+        default_factory=lambda: ["deploy/", "auth/", "policy/", "**/migrations/**"],
+        max_length=100,
+    )
+    max_auto_diff_lines: int = Field(default=400, ge=0, le=100000)
+    four_eyes_default: bool = False
+    approval_ttl_seconds: int = Field(default=86400, ge=60, le=30 * 86400)
+
+
+class ProjectProfileIO(BaseModel):
+    modes: dict[str, GateMode] = Field(default_factory=dict)
+    four_eyes: bool = False
+    max_auto_diff_lines: int | None = Field(default=None, ge=0, le=100000)
+    extra_sensitive_paths: list[str] = Field(default_factory=list, max_length=100)
+
+
+class EffectiveGateOut(BaseModel):
+    transition: str
+    mode: GateMode
+    reasons: list[str]
+    four_eyes: bool
+
+
+class ProjectGovernanceOut(BaseModel):
+    floor: OrgFloorIO
+    profile: ProjectProfileIO
+    effective: list[EffectiveGateOut]
 
 
 class DecisionResult(BaseModel):
@@ -596,6 +641,8 @@ def create_api(deps: ApiDeps) -> FastAPI:
             decided_at=g.decided_at,
             comment=g.comment,
             can_decide=g.status == "pending" and (not g.role or g.role in roles),
+            action_digest=g.action_digest,
+            expires_at=g.expires_at,
         )
 
     def audit_out(a: Any) -> AuditOut:
@@ -906,7 +953,26 @@ def create_api(deps: ApiDeps) -> FastAPI:
         gate_id: str,
         body: Decision,
         x_csrf_token: str = Header(""),
+        authorization: str | None = Header(default=None),
     ) -> DecisionResult:
+        # G12: a bearer service token can never decide a human gate (refused & audited).
+        if authorization and authorization.lower().startswith("bearer "):
+            d = deps.directory()
+            project_match = next((p for p in d.projects if p.id == pid), None)
+            if project_match is not None:
+                with deps.open_store(project_match) as store:
+                    try:
+                        run_id: str | None = store.get_gate(gate_id).run_id
+                    except NotFound:
+                        run_id = None
+                    store.append_audit(
+                        run_id,
+                        "service:bearer",
+                        "gate.denied",
+                        deps.now(),
+                        detail=f"{gate_id}: service accounts cannot decide human gates (G12)",
+                    )
+            raise HTTPException(403, "service accounts cannot decide human gates (G12)")
         data, project, _, roles = deps.scope(request, pid)
         if not secrets.compare_digest(str(data.get("csrf", "")), x_csrf_token):
             raise HTTPException(403, "invalid CSRF token")
@@ -914,13 +980,57 @@ def create_api(deps: ApiDeps) -> FastAPI:
         if not deps.decision_allowed(str(user["sub"])):
             raise HTTPException(429, "too many decisions")
         who = f"{user['name']} ({user['sub']})"
+        actor_type = str(user.get("actor_type", "human"))
         status: Literal["approved", "rejected"] = (
             "approved" if body.decision == "approve" else "rejected"
         )
+        floor = deps.admin.get_org_floor()
+        profile = deps.admin.get_project_profile(project.id)
         with deps.open_store(project) as store:
+            if is_service_actor(who, roles, actor_type=actor_type):
+                try:
+                    run_id = store.get_gate(gate_id).run_id
+                except NotFound:
+                    run_id = None
+                store.append_audit(
+                    run_id,
+                    who,
+                    "gate.denied",
+                    deps.now(),
+                    detail=f"{gate_id}: service accounts cannot decide human gates (G12)",
+                )
+                raise HTTPException(403, "service accounts cannot decide human gates (G12)")
+            run_initiator: str | None = None
+            four_eyes = floor.four_eyes_default or profile.four_eyes
+            try:
+                existing_gate = store.get_gate(gate_id)
+                transition = (
+                    "pr_merge" if existing_gate.step_id == "__merge" else existing_gate.step_id
+                )
+                four_eyes = effective_mode(transition, floor, profile).four_eyes
+                run_initiator = next(
+                    (
+                        a.actor
+                        for a in store.audit(existing_gate.run_id)
+                        if a.action == "run.created"
+                    ),
+                    None,
+                )
+            except NotFound:
+                pass
             try:
                 gate = decide_gate(
-                    store, gate_id, status, who, roles, body.comment or None, actor="portal"
+                    store,
+                    gate_id,
+                    status,
+                    who,
+                    roles,
+                    body.comment or None,
+                    actor="portal",
+                    actor_type=actor_type,
+                    run_initiator=run_initiator,
+                    four_eyes=four_eyes,
+                    expected_digest=body.action_digest,
                 )
             except Forbidden as exc:
                 try:
@@ -1200,6 +1310,104 @@ def create_api(deps: ApiDeps) -> FastAPI:
             AdminEventOut(seq=e.seq, at=e.at, actor=e.actor, action=e.action, detail=e.detail)
             for e in deps.admin.events()
         ]
+
+    # --- G0 governance: organisation floor and project gate profile (G11) -------------------
+
+    def _floor_out(floor: OrgFloor) -> OrgFloorIO:
+        return OrgFloorIO(
+            tenant_id=floor.tenant_id,
+            mandatory_gates=sorted(floor.mandatory_gates),
+            sensitive_paths=list(floor.sensitive_paths),
+            max_auto_diff_lines=floor.max_auto_diff_lines,
+            four_eyes_default=floor.four_eyes_default,
+            approval_ttl_seconds=floor.approval_ttl_seconds,
+        )
+
+    def _profile_out(profile: ProjectGateProfile) -> ProjectProfileIO:
+        return ProjectProfileIO(
+            modes=dict(profile.modes),
+            four_eyes=profile.four_eyes,
+            max_auto_diff_lines=profile.max_auto_diff_lines,
+            extra_sensitive_paths=list(profile.extra_sensitive_paths),
+        )
+
+    def _governance_out(floor: OrgFloor, profile: ProjectGateProfile) -> ProjectGovernanceOut:
+        transitions = sorted({"spec", "pr_merge", *floor.mandatory_gates, *profile.modes})
+        effs = [
+            EffectiveGateOut(
+                transition=e.transition,
+                mode=e.mode,
+                reasons=list(e.reasons),
+                four_eyes=e.four_eyes,
+            )
+            for e in (effective_mode(t, floor, profile) for t in transitions)
+        ]
+        return ProjectGovernanceOut(
+            floor=_floor_out(floor),
+            profile=_profile_out(profile),
+            effective=effs,
+        )
+
+    @api.get("/governance/floor", response_model=OrgFloorIO, operation_id="getOrgFloor")
+    def get_org_floor(request: Request) -> OrgFloorIO:
+        deps.session(request)
+        return _floor_out(deps.admin.get_org_floor())
+
+    @api.put("/governance/floor", response_model=OrgFloorIO, operation_id="updateOrgFloor")
+    def update_org_floor(
+        request: Request, body: OrgFloorIO, x_csrf_token: str = Header("")
+    ) -> OrgFloorIO:
+        admin_csrf(request, x_csrf_token)
+        try:
+            floor = OrgFloor.from_dict(body.model_dump())
+        except GovernanceError as exc:
+            raise HTTPException(422, str(exc)) from None
+        deps.admin.set_org_floor(floor)
+        deps.admin.append_event(
+            who_of(request),
+            "org_floor.updated",
+            deps.now(),
+            f"mandatory={','.join(sorted(floor.mandatory_gates))} "
+            f"max_diff={floor.max_auto_diff_lines} four_eyes={floor.four_eyes_default}",
+        )
+        return _floor_out(floor)
+
+    @api.get(
+        "/projects/{pid}/governance",
+        response_model=ProjectGovernanceOut,
+        operation_id="getProjectGovernance",
+    )
+    def get_project_governance(request: Request, pid: str) -> ProjectGovernanceOut:
+        _, project, _, _ = deps.scope(request, pid)
+        return _governance_out(
+            deps.admin.get_org_floor(), deps.admin.get_project_profile(project.id)
+        )
+
+    @api.put(
+        "/projects/{pid}/governance",
+        response_model=ProjectGovernanceOut,
+        operation_id="updateProjectGovernance",
+    )
+    def update_project_governance(
+        request: Request, pid: str, body: ProjectProfileIO, x_csrf_token: str = Header("")
+    ) -> ProjectGovernanceOut:
+        project = mapping_guard(request, pid, x_csrf_token)
+        floor = deps.admin.get_org_floor()
+        try:
+            profile = ProjectGateProfile.from_dict(body.model_dump())
+        except GovernanceError as exc:
+            raise HTTPException(422, str(exc)) from None
+        violations = validate_project_profile(floor, profile)
+        if violations:
+            raise HTTPException(422, "; ".join(violations))
+        deps.admin.set_project_profile(project.id, profile)
+        deps.admin.append_event(
+            who_of(request),
+            "project_governance.updated",
+            deps.now(),
+            f"project={project.id} four_eyes={profile.four_eyes}",
+        )
+        return _governance_out(floor, profile)
 
     def admin_csrf(request: Request, csrf: str) -> None:
         require_admin(request)

@@ -65,6 +65,8 @@ class GateRecord:
     comment: str | None = None
     evidence_ids: tuple[str, ...] = ()
     subject: str | None = None  # the commit (sha) the approval is about, when there is one
+    action_digest: str | None = None  # canonical digest of the approved object (G1)
+    expires_at: str | None = None  # when an approval expires and must be re-decided (D13)
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,17 @@ class StateStore(Protocol):
 
     def reopen_gate(self, gate_id: str) -> GateRecord:
         """Put a rejected gate back to pending. The earlier decision stays in the audit."""
+        ...
+
+    def invalidate_gate(
+        self,
+        gate_id: str,
+        *,
+        subject: str | None = None,
+        action_digest: str | None = None,
+        expires_at: str | None = None,
+    ) -> GateRecord:
+        """Return a stale or expired gate to pending, optionally binding it to a new digest (G1)."""
         ...
 
     def get_gate(self, gate_id: str) -> GateRecord: ...

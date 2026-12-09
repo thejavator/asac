@@ -11,6 +11,7 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import timedelta
 from enum import IntEnum
 from pathlib import Path
 from typing import Any, Literal
@@ -39,6 +40,9 @@ from asac.engine.plan import waves
 from asac.engine.request import REQUEST_FILE, RunRequestData, write_request
 from asac.engine.run_state import RunState
 from asac.engine.workspace import WorkspaceError, commit_step
+from asac.governance.digest import check_approval_freshness, commit_digest, spec_digest
+from asac.governance.floor import OrgFloor, ProjectGateProfile, RunContext
+from asac.governance.gates import check_human_decision, evaluate_automated_gate
 from asac.hooks import HookError, run_hooks, run_hooks_named
 from asac.model import Manifest
 from asac.model.manifest import Gate, Pipeline, Step
@@ -48,7 +52,15 @@ from asac.ports.harness import Harness
 from asac.ports.notifier import Notification, Notifier, NotifyError
 from asac.ports.policy import PolicyEngine
 from asac.ports.runner import Runner
-from asac.ports.state import GateRecord, NotFound, RunExists, RunRecord, StateError, StateStore
+from asac.ports.state import (
+    GateError,
+    GateRecord,
+    NotFound,
+    RunExists,
+    RunRecord,
+    StateError,
+    StateStore,
+)
 from asac.ports.tracker import Tracker
 
 
@@ -100,6 +112,9 @@ class Context:
     tracker: Tracker | None = None
     deliver: bool = False  # push branch, open MR/PR and wait for human merge gate when steps finish
     merge_role: str = "developer"  # role required on the human merge gate
+    org_floor: OrgFloor | None = None
+    project_profile: ProjectGateProfile | None = None
+    run_context: RunContext | None = None
 
     @property
     def pipeline(self) -> Pipeline:
@@ -632,7 +647,7 @@ def _finish_step(ctx: Context, run_id: str, sid: str, step: Step) -> Outcome | N
     # The hooks passed on this tree: the gate will approve exactly this commit.
     sha = _commit_if_isolated(ctx, run_id, sid)
     if step.gate is not None:
-        return _open_gate(ctx, run_id, sid, step.gate, step.producesEvidence, sha)
+        return _open_gate(ctx, run_id, sid, step, step.gate, step.producesEvidence, sha)
     _complete(ctx, run_id, sid, step, approved_by=None)
     return None
 
@@ -754,11 +769,83 @@ def _run_hooks(ctx: Context, run_id: str, sid: str, attach: str) -> Outcome | No
     return None
 
 
+def _step_action_digest(ctx: Context, run_id: str, step: Step, subject: str | None) -> str | None:
+    """Compute the canonical G1 action digest for a step gate (spec content or commit sha)."""
+    if "spec" in step.capability.lower() and ctx.workdir_for is not None:
+        work = ctx.workdir_for(run_id)
+        if work is not None and (work / "SPEC.md").is_file():
+            return spec_digest((work / "SPEC.md").read_bytes())
+    if subject:
+        return commit_digest(subject)
+    return None
+
+
 def _open_gate(
-    ctx: Context, run_id: str, sid: str, gate: Gate, produces: list[str], subject: str | None = None
-) -> Outcome:
+    ctx: Context,
+    run_id: str,
+    sid: str,
+    step: Step,
+    gate: Gate,
+    produces: list[str],
+    subject: str | None = None,
+) -> Outcome | None:
     at = now_iso()
     gid = gate_id_for(run_id, sid)
+    digest = _step_action_digest(ctx, run_id, step, subject)
+    expires_at = (
+        fmt(clock.now() + timedelta(seconds=ctx.org_floor.approval_ttl_seconds))
+        if ctx.org_floor is not None
+        else None
+    )
+    gate_type = gate.type
+    if gate.type == "automated":
+        present = {e.evidence_id for e in ctx.store.list_evidence(run_id)}
+        # Evidence produced by this step itself (its hooks/checks already passed) counts too.
+        present.update(produces)
+        policy_name = Path(gate.policy).stem if gate.policy else "automated"
+        auto = evaluate_automated_gate(
+            transition=sid,
+            required_evidence=tuple(step.requiresEvidence) + tuple(produces),
+            present_evidence=present,
+            policy_name=policy_name,
+            floor=ctx.org_floor or OrgFloor(),
+            profile=ctx.project_profile,
+            context=ctx.run_context,
+        )
+        if auto.outcome == "disabled":
+            return _block(
+                ctx, run_id, sid, f"gate '{sid}' disabled: {'; '.join(auto.reasons)}", True
+            )
+        if auto.outcome == "approved":
+            try:
+                ctx.store.get_gate(gid)
+            except NotFound:
+                ctx.store.open_gate(
+                    GateRecord(
+                        gate_id=gid,
+                        run_id=run_id,
+                        step_id=sid,
+                        type="automated",
+                        role=gate.role,
+                        status="pending",
+                        requested_at=at,
+                        timeout_at=None,
+                        evidence_ids=tuple(produces),
+                        subject=subject,
+                        action_digest=digest,
+                        expires_at=expires_at,
+                    )
+                )
+            detail = f"digest={digest or '-'} evidence={','.join(auto.evidence)}"
+            ctx.store.decide_gate(gid, "approved", auto.actor, at, detail)
+            ctx.store.append_audit(
+                run_id, auto.actor, "gate.approved", at, step_id=sid, detail=detail
+            )
+            _complete(ctx, run_id, sid, step, approved_by=auto.actor)
+            return None
+        # Escalated to human (G4/G11): never fails silently, waits for human approval.
+        _audit(ctx, run_id, "gate.escalated", sid, "; ".join(auto.reasons))
+        gate_type = "human"
     try:
         ctx.store.get_gate(gid)  # resume after a crash: the gate already exists
     except NotFound:
@@ -768,20 +855,22 @@ def _open_gate(
                 gate_id=gid,
                 run_id=run_id,
                 step_id=sid,
-                type=gate.type,
+                type=gate_type,
                 role=gate.role,
                 status="pending",
                 requested_at=at,
                 timeout_at=timeout_at,
                 evidence_ids=tuple(produces),
                 subject=subject,
+                action_digest=digest,
+                expires_at=expires_at,
             )
         )
     ctx.store.set_step_status(run_id, sid, "gate_waiting")
     ctx.store.set_run_status(run_id, "gate_waiting")
     _audit(ctx, run_id, "gate.opened", sid, gid)
     _notify(ctx, run_id, sid, "gate.opened", f"Decision needed: {gid}",
-            body=f"Step {sid} of run {run_id} waits for a {gate.type} gate.",
+            body=f"Step {sid} of run {run_id} waits for a {gate_type} gate.",
             gate_id=gid, **({"role": gate.role} if gate.role else {}))  # fmt: skip
     return Outcome(Exit.WAITING, run_id, f"waiting for gate {gid}", gates=(gid,))
 
@@ -800,6 +889,20 @@ def _resolve_gate(ctx: Context, run_id: str, sid: str, step: Step) -> Outcome | 
         ctx.store.set_run_status(run_id, "gate_waiting")
         return Outcome(Exit.WAITING, run_id, f"waiting for gate {gid}", gates=(gid,))
     if gate.status == "approved":
+        current_digest = _step_action_digest(ctx, run_id, step, gate.subject)
+        fresh, reason = check_approval_freshness(gate, current_digest, now_iso())
+        if not fresh and reason is not None:
+            ctx.store.invalidate_gate(gid, action_digest=current_digest)
+            ctx.store.set_step_status(run_id, sid, "gate_waiting")
+            ctx.store.set_run_status(run_id, "gate_waiting")
+            _audit(
+                ctx,
+                run_id,
+                reason,
+                sid,
+                f"{gid} approved={gate.action_digest or '-'} current={current_digest or '-'}",
+            )
+            return Outcome(Exit.WAITING, run_id, f"waiting for gate {gid} ({reason})", gates=(gid,))
         ctx.store.set_run_status(run_id, "running")
         _complete(ctx, run_id, sid, step, approved_by=gate.decided_by)
         return None
@@ -913,8 +1016,14 @@ def decide_gate(
     roles: set[str],
     comment: str | None,
     actor: str = "cli",
+    *,
+    actor_type: str = "human",
+    run_initiator: str | None = None,
+    step_producer: str | None = None,
+    four_eyes: bool = False,
+    expected_digest: str | None = None,
 ) -> GateRecord:
-    """Approve or reject a pending gate. Checks the role and the timeout first."""
+    """Approve or reject a pending gate. Enforces G1 (digest), G6 (SoD), G12 (no service tokens)."""
     gate = ctx_store.get_gate(gate_id)
     at = now_iso()
     if gate.status != "pending":
@@ -925,11 +1034,35 @@ def decide_gate(
         raise StateError(f"gate '{gate_id}' has expired")
     if status == "rejected" and not (comment and comment.strip()):
         raise StateError("a rejection needs a comment (the reason is part of the audit)")
+    if gate.type == "human":
+        allowed, sod_reason = check_human_decision(
+            by,
+            roles,
+            actor_type=actor_type,
+            run_initiator=run_initiator,
+            step_producer=step_producer,
+            four_eyes=four_eyes,
+        )
+        if not allowed:
+            raise Forbidden(sod_reason or "decision forbidden by governance policy")
     if gate.role and gate.role not in roles:
         raise Forbidden(f"gate '{gate_id}' requires role '{gate.role}'")
+    if expected_digest and gate.action_digest and gate.action_digest != expected_digest:
+        ctx_store.append_audit(
+            gate.run_id,
+            by,
+            "gate.stale",
+            at,
+            step_id=gate.step_id,
+            detail=f"{gate_id} expected={expected_digest} actual={gate.action_digest}",
+        )
+        raise GateError(f"gate '{gate_id}' action digest changed (gate.stale)")
     updated = ctx_store.decide_gate(gate_id, status, by, at, comment)
+    detail = comment or ""
+    if gate.action_digest:
+        detail = f"digest={gate.action_digest}" + (f" {detail}" if detail else "")
     ctx_store.append_audit(
-        gate.run_id, by, f"gate.{status}", at, step_id=gate.step_id, detail=comment or ""
+        gate.run_id, by, f"gate.{status}", at, step_id=gate.step_id, detail=detail
     )
     return updated
 

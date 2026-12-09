@@ -20,6 +20,7 @@ from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import Context
 from asac.engine.run_state import RunState
 from asac.engine.workspace import create_workspace
+from asac.governance.floor import OrgFloor, ProjectGateProfile, RunContext
 from asac.loader.load import load_manifest, load_vars
 from asac.model import Manifest
 from asac.ports.forge import Forge, ForgeError
@@ -89,6 +90,9 @@ def make_context(
     forge: Forge | None = None,
     tracker: Tracker | None = None,
     deliver: bool | None = None,
+    org_floor: OrgFloor | None = None,
+    project_profile: ProjectGateProfile | None = None,
+    run_context: RunContext | None = None,
 ) -> Context:
     values = _vars(root)
     sdir = state_dir(root, project)
@@ -167,6 +171,9 @@ def make_context(
         tracker=resolved_tracker,
         deliver=deliver_on,
         merge_role=merge_role,
+        org_floor=org_floor,
+        project_profile=project_profile,
+        run_context=run_context,
     )
 
 

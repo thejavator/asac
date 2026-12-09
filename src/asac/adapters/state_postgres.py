@@ -41,7 +41,11 @@ SCHEMA = [
         n BIGSERIAL, gate_id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(run_id),
         step_id TEXT NOT NULL, type TEXT NOT NULL, role TEXT, status TEXT NOT NULL,
         requested_at TEXT NOT NULL, timeout_at TEXT, decided_by TEXT, decided_at TEXT,
-        comment TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]')""",
+        comment TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]',
+        subject TEXT, action_digest TEXT, expires_at TEXT)""",
+    "ALTER TABLE gates ADD COLUMN IF NOT EXISTS subject TEXT",
+    "ALTER TABLE gates ADD COLUMN IF NOT EXISTS action_digest TEXT",
+    "ALTER TABLE gates ADD COLUMN IF NOT EXISTS expires_at TEXT",
     """CREATE TABLE IF NOT EXISTS audit (
         seq BIGSERIAL PRIMARY KEY, at TEXT NOT NULL, run_id TEXT, step_id TEXT,
         actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')""",
@@ -70,6 +74,9 @@ def _gate(row: dict[str, Any]) -> GateRecord:
         decided_at=row["decided_at"],
         comment=row["comment"],
         evidence_ids=tuple(json.loads(row["evidence_ids"])),
+        subject=row.get("subject"),
+        action_digest=row.get("action_digest"),
+        expires_at=row.get("expires_at"),
     )
 
 
@@ -192,8 +199,8 @@ class PostgresStateStore:
         try:
             self._conn.execute(
                 "INSERT INTO gates (gate_id, run_id, step_id, type, role, status, "
-                "requested_at, timeout_at, evidence_ids) "
-                "VALUES (%s, %s, %s, %s, %s, 'pending', %s, %s, %s)",
+                "requested_at, timeout_at, evidence_ids, subject, action_digest, expires_at) "
+                "VALUES (%s, %s, %s, %s, %s, 'pending', %s, %s, %s, %s, %s, %s)",
                 (
                     gate.gate_id,
                     gate.run_id,
@@ -203,6 +210,9 @@ class PostgresStateStore:
                     gate.requested_at,
                     gate.timeout_at,
                     json.dumps(list(gate.evidence_ids)),
+                    gate.subject,
+                    gate.action_digest,
+                    gate.expires_at,
                 ),
             )
         except errors.UniqueViolation as exc:
@@ -240,6 +250,35 @@ class PostgresStateStore:
                 "UPDATE gates SET status = 'pending', decided_by = NULL, decided_at = NULL, "
                 "comment = NULL WHERE gate_id = %s",
                 (gate_id,),
+            )
+        return self.get_gate(gate_id)
+
+    def invalidate_gate(
+        self,
+        gate_id: str,
+        *,
+        subject: str | None = None,
+        action_digest: str | None = None,
+        expires_at: str | None = None,
+    ) -> GateRecord:
+        with self._conn.transaction():
+            row = self._one(
+                "SELECT subject, action_digest, expires_at FROM gates "
+                "WHERE gate_id = %s FOR UPDATE",
+                (gate_id,),
+            )
+            if row is None:
+                raise NotFound(f"gate '{gate_id}' not found")
+            self._conn.execute(
+                "UPDATE gates SET status = 'pending', decided_by = NULL, decided_at = NULL, "
+                "comment = NULL, subject = %s, action_digest = %s, expires_at = %s "
+                "WHERE gate_id = %s",
+                (
+                    subject if subject is not None else row.get("subject"),
+                    action_digest if action_digest is not None else row.get("action_digest"),
+                    expires_at if expires_at is not None else row.get("expires_at"),
+                    gate_id,
+                ),
             )
         return self.get_gate(gate_id)
 
