@@ -41,7 +41,13 @@ from asac.engine.request import REQUEST_FILE, RunRequestData, write_request
 from asac.engine.run_state import RunState
 from asac.engine.workspace import WorkspaceError, commit_step
 from asac.governance.digest import check_approval_freshness, commit_digest, spec_digest
-from asac.governance.floor import OrgFloor, ProjectGateProfile, RunContext
+from asac.governance.evidence import TypedEvidence, policy_inputs_from_evidence
+from asac.governance.floor import (
+    OrgFloor,
+    ProjectGateProfile,
+    RunContext,
+    matches_sensitive_path,
+)
 from asac.governance.gates import check_human_decision, evaluate_automated_gate
 from asac.hooks import HookError, run_hooks, run_hooks_named
 from asac.model import Manifest
@@ -115,6 +121,8 @@ class Context:
     org_floor: OrgFloor | None = None
     project_profile: ProjectGateProfile | None = None
     run_context: RunContext | None = None
+    bundle_cache: Path | None = None  # P1: included in rule integrity snapshot when set
+    verified_evidence: list[TypedEvidence] = field(default_factory=list)
 
     @property
     def pipeline(self) -> Pipeline:
@@ -384,7 +392,12 @@ def _run_harness(
         blocked = _run_hooks(ctx, run_id, sid, "pre_tool")
         if blocked is not None:
             return blocked
-    rules_before = snapshot(ctx.root) if ctx.root is not None else {}
+    rules_before = snapshot(ctx.root, ctx.bundle_cache) if ctx.root is not None else {}
+    deny_patterns = tuple(step.scope.denyWritePaths) if step.scope is not None else ()
+    work_dir = ctx.workdir_for(run_id) if ctx.workdir_for is not None else ctx.root
+    scope_before = _snapshot_tree(work_dir) if deny_patterns and work_dir is not None else {}
+    if deny_patterns:
+        task["deny_write_paths"] = list(deny_patterns)
     try:
         with ctx.lock:  # a harness instance holds per-step state: set-up and run go one at a time
             harness = ctx.harness_for(step.agent, run_id)
@@ -415,7 +428,7 @@ def _run_harness(
     if escalation.action != ALLOW:
         return _govern(ctx, run_id, sid, escalation)
     if ctx.root is not None:
-        touched = changed(rules_before, snapshot(ctx.root))
+        touched = changed(rules_before, snapshot(ctx.root, ctx.bundle_cache))
         if touched:
             _audit(ctx, run_id, "integrity.violated", sid, ", ".join(touched))
             return _block(
@@ -426,6 +439,17 @@ def _run_harness(
                 True,
             )
         _audit(ctx, run_id, "integrity.verified", sid, f"{len(rules_before)} rule files unchanged")
+    if deny_patterns and work_dir is not None:
+        violated = _deny_write_violations(scope_before, _snapshot_tree(work_dir), deny_patterns)
+        if violated:
+            _audit(ctx, run_id, "scope.violated", sid, ", ".join(violated))
+            return _block(
+                ctx,
+                run_id,
+                sid,
+                f"step '{sid}' modified denied paths: {', '.join(violated)}",
+                True,
+            )
     launched = result.get("autorun")
     if isinstance(launched, dict):
         # ASAC ran the tool itself: no manual hand-off. Hooks check the result, then the gate.
@@ -440,7 +464,9 @@ def _run_harness(
     elif result.get("status") == "handoff":
         return _handoff(ctx, run_id, sid, str(result.get("brief", "")))
     if ctx.root is not None and (step.policies or (step.gate and step.gate.policy)):
-        policy = check_policies(step, ctx.policy_engine, _policy_input(result), ctx.root)
+        policy = check_policies(
+            step, ctx.policy_engine, _policy_input(result, ctx.verified_evidence), ctx.root
+        )
         if policy.action != ALLOW:
             return _govern(ctx, run_id, sid, policy)
     return _finish_step(ctx, run_id, sid, step)
@@ -546,8 +572,35 @@ def _as_list(value: object) -> list[object]:
     return list(value) if isinstance(value, list | tuple) else []
 
 
-def _policy_input(result: dict[str, object]) -> dict[str, Any]:
-    return {k: v for k, v in result.items() if k not in ("status", "brief")}
+def _policy_input(
+    result: dict[str, object], verified_evidence: list[TypedEvidence] | None = None
+) -> dict[str, Any]:
+    data: dict[str, Any] = {k: v for k, v in result.items() if k not in ("status", "brief")}
+    if verified_evidence:
+        data.update(policy_inputs_from_evidence(verified_evidence))
+    return data
+
+
+def _snapshot_tree(workdir: Path) -> dict[str, str]:
+    """Fingerprint non-internal files in ``workdir`` to enforce ``scope.denyWritePaths``."""
+    out: dict[str, str] = {}
+    root = workdir.resolve()
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root).as_posix()
+        if rel.startswith((".git/", ".asac-state/")) or rel in (".git", ".asac-state"):
+            continue
+        if p.is_symlink():
+            out[rel] = "symlink:" + str(p.readlink())
+        elif p.is_file():
+            out[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+def _deny_write_violations(
+    before: dict[str, str], after: dict[str, str], patterns: tuple[str, ...]
+) -> list[str]:
+    touched = changed(before, after)
+    return [path for path in touched if any(matches_sensitive_path(path, pat) for pat in patterns)]
 
 
 def _govern(ctx: Context, run_id: str, sid: str, verdict: Verdict) -> Outcome:

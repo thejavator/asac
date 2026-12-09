@@ -786,6 +786,17 @@
             }
           ],
           "default": null
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StepScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -815,6 +826,21 @@
         }
       },
       "title": "StepHooks",
+      "type": "object"
+    },
+    "StepScope": {
+      "additionalProperties": false,
+      "description": "Per-step write boundaries (P3): paths the agent must not modify (e.g. ``tests/**``).",
+      "properties": {
+        "denyWritePaths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Denywritepaths",
+          "type": "array"
+        }
+      },
+      "title": "StepScope",
       "type": "object"
     },
     "Trigger": {

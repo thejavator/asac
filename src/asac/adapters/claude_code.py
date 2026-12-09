@@ -199,7 +199,8 @@ class ClaudeCodeHarness:
         log = brief.with_suffix(".log")
         timeout = self._ctx.autorun_timeout
         if self._ctx.sandbox:
-            cmd = self._sandboxed(cmd, brief)
+            deny_write = tuple(str(p) for p in task.get("deny_write_paths") or ())
+            cmd = self._sandboxed(cmd, brief, deny_write=deny_write)
         try:
             done = subprocess.run(  # noqa: S603 - fixed argv, no shell
                 cmd, cwd=self._ctx.workdir, capture_output=True, text=True, timeout=timeout,
@@ -236,7 +237,9 @@ class ClaudeCodeHarness:
             launched["cost"] = "unknown"
         return launched
 
-    def _sandboxed(self, cmd: list[str], brief: Path) -> list[str]:
+    def _sandboxed(
+        self, cmd: list[str], brief: Path, deny_write: tuple[str, ...] = ()
+    ) -> list[str]:
         """The tool runs in srt: write only in the worktree, read no secrets, reach only the
         allowed domains. The settings file lives in the state folder, outside the agent's reach."""
         import json
@@ -247,6 +250,7 @@ class ClaudeCodeHarness:
             workdir=self._ctx.workdir.resolve(),
             allowed_domains=self._ctx.sandbox_domains,
             extra_write=(_tool_scratch(),),
+            deny_write=deny_write,
         )
         settings = self._ctx.state_dir / "sandbox" / f"{brief.parent.name}.json"
         settings.parent.mkdir(parents=True, exist_ok=True)

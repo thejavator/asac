@@ -154,6 +154,12 @@ class Loop(_Strict):
     max_iterations: int = Field(ge=1, le=50)
 
 
+class StepScope(_Strict):
+    """Per-step write boundaries (P3): paths the agent must not modify (e.g. ``tests/**``)."""
+
+    denyWritePaths: list[str] = Field(default_factory=list)  # noqa: N815
+
+
 class Step(_Strict):
     capability: str
     agent: str
@@ -168,6 +174,7 @@ class Step(_Strict):
     policies: list[str] = Field(default_factory=list)
     loop: Loop | None = None
     hooks: StepHooks | None = None
+    scope: StepScope | None = None
 
 
 class Pipeline(_Strict):
