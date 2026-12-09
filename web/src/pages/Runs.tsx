@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { Field } from "../components/app/Form";
 import { Code, Crumbs, Empty, ErrorAlert, Page, PageHeader, TableCard } from "../components/app/Page";
 import { runState } from "@/lib/status";
@@ -23,6 +24,7 @@ const STATUS_LABEL: Record<string, string> = { all: "All statuses", gate_waiting
 function StartRun({ pid, go, onClose }: { pid: string; go: (to: string) => void; onClose: () => void }) {
   const pipes = useQuery({ queryKey: ["pipelines", pid], queryFn: () => unwrap(api.GET("/projects/{pid}/pipelines", { params: { path: { pid } } })) });
   const [name, setName] = useState("");
+  const [requestText, setRequestText] = useState("");
   const pipeline = name || pipes.data?.[0]?.name || "";
   const plan = useQuery({
     enabled: !!pipeline,
@@ -30,14 +32,21 @@ function StartRun({ pid, go, onClose }: { pid: string; go: (to: string) => void;
     queryFn: () => unwrap(api.GET("/projects/{pid}/pipelines/{name}/plan", { params: { path: { pid, name: pipeline } } })),
   });
   const start = useMutation({
-    mutationFn: () => unwrap(api.POST("/projects/{pid}/runs", { params: { path: { pid } }, body: { pipeline }, headers: csrfHeader() })),
+    mutationFn: () =>
+      unwrap(
+        api.POST("/projects/{pid}/runs", {
+          params: { path: { pid } },
+          body: { pipeline, request: requestText.trim() || undefined },
+          headers: csrfHeader(),
+        }),
+      ),
     onSuccess: (r) => go(`/p/${pid}/runs/${r.run_id}`),
   });
   return (
     <Card aria-label="Start a run">
       <CardHeader>
         <CardTitle>Start a run</CardTitle>
-        <CardDescription>Check the plan and its token estimate before starting.</CardDescription>
+        <CardDescription>Describe the request and check the plan before starting.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         <Field id="pipe" label="Pipeline" className="max-w-xs">
@@ -45,6 +54,20 @@ function StartRun({ pid, go, onClose }: { pid: string; go: (to: string) => void;
             <SelectTrigger id="pipe" className="w-full"><SelectValue placeholder="Choose a pipeline" /></SelectTrigger>
             <SelectContent>{(pipes.data ?? []).map((p) => <SelectItem key={p.name} value={p.name}>{p.name}</SelectItem>)}</SelectContent>
           </Select>
+        </Field>
+        <Field
+          id="run-request"
+          label="Request"
+          hint="Written into REQUEST.md in the isolated worktree, archived with its SHA-256 digest, and passed to the agent."
+        >
+          <Textarea
+            id="run-request"
+            rows={4}
+            maxLength={16000}
+            placeholder="Describe what this run should build, change, or fix…"
+            value={requestText}
+            onChange={(e) => setRequestText(e.target.value)}
+          />
         </Field>
         {plan.isPending && pipeline && <Skeleton className="h-24" />}
         {plan.data && (

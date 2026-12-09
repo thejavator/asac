@@ -108,6 +108,33 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
             <Fact k="Run"><span className="font-mono">{run.run_id}</span></Fact>
             <Fact k="Pipeline">{run.pipeline}</Fact>
             {data.trigger && <Fact k="Trigger"><TriggerLink trigger={data.trigger} /></Fact>}
+            {data.request && (
+              <Fact k={`Request (${data.request.source})`}>
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline"
+                  onClick={() => {
+                    setPreview({ kind: "artifact", name: "REQUEST.md" });
+                    setTab("deliverables");
+                  }}
+                >
+                  <span>{data.request.title || "REQUEST.md"}</span>
+                  <Eye className="size-3.5 text-muted-foreground" />
+                </button>
+              </Fact>
+            )}
+            {data.change_request && (
+              <Fact k="MR/PR">
+                <a
+                  href={data.change_request.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono underline-offset-4 hover:underline"
+                >
+                  #{data.change_request.id} {data.change_request.merged ? "(merged)" : "(open)"}
+                </a>
+              </Fact>
+            )}
             <Fact k="Created"><span className="font-mono">{run.created_at}</span></Fact>
           </dl>
         </div>
