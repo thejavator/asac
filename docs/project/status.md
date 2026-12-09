@@ -22,7 +22,10 @@ Version: CLI and engine 0.1.0, language specification v0.4 (frozen).
 | OS sandbox `srt` (macOS) | Proven | `tests/test_adversarial.py` (tools that really attack) |
 | Integrity check of the rules (and cached governance bundles) | Works | `tests/test_integrity.py`, `tests/test_verify_and_bundles.py`, stand-in tool that tampers |
 | Typed verified evidence (`intent_doc`, `spec_doc`, `plan_doc`, `plan_diff_match`, `review_tally`, `eval_pass_rate`), `scope.denyWritePaths`, and `asac eval run` | Works | `tests/test_evidence_evals_scope.py` (disposable workspaces, stand-in runner) |
-| Central run verification (`asac verify`) and Ed25519 signed governance bundles (`--bundle`/`--pubkey`, strict merge) | Works | `tests/test_verify_and_bundles.py` (real git repo with protected branch and hostile branches; offline keypair) |
+| Central run verification (`asac verify`), CI templates (V2), forge commit status (V3), audit hash-chaining & trace refs (V4), DSSE/in-toto signed attestations (`asac attest verify`, V5), and Ed25519 signed governance bundles (`--bundle`/`--pubkey`, P1) | Works | `tests/test_verify_and_bundles.py`, `tests/test_verification_v2_v5.py`, `tests/conformance/test_forge.py` (real git repos, offline keypairs, simulated forge REST) |
+| Multi-run concurrency (L5 bis: cascading ceilings, execution slot accounting, `perKey` dedup, project budget reservation, round-robin fairness, Git footprint overlap detection, moving-base rebase + re-test + gate invalidation) | Works | `tests/test_concurrency_l5bis.py` (real git repo, SQLite queue/state; never load-tested with multiple workers on Postgres) |
+| Enterprise registry (`FilesystemRegistry`, `asac registry search\|publish\|install` with SHA-256 digest & Ed25519 signature verification) and Golden Path template `bugfix-tdd` | Works | `tests/test_registry_and_templates.py` (local filesystem registry, offline keypair; no remote OCI server yet) |
+| Workflow expressivity (L1–L2: durable checkpoints, `fork`/`rewind` with G1 gate invalidation, conditional `next`/`when`/`maxVisits`/`goalGate` graph engine, `ASAC030` validation) | Works | `tests/test_checkpoints_and_graph.py` (real git repo, SQLite state store) |
 | Delegated step in a Docker container | Proven | `tests/test_delegate_real.py`, `tests/test_runner_docker_real.py` (real container) |
 | `worker` and the job queue | Works | `tests/test_worker.py`: real queue and engine, fake agent |
 | Job queue on SQLite and on Postgres | Proven | `tests/conformance/test_jobs.py` (real Postgres in a container) |
@@ -43,15 +46,14 @@ Version: CLI and engine 0.1.0, language specification v0.4 (frozen).
 | Daemon and Jira, GitHub, GitLab webhooks (sync or `--enqueue` to `JobQueue`) | Works | `tests/test_daemon.py`, `tests/test_parcours_c.py` |
 | End-to-end delivery (Parcours C: ticket → `REQUEST.md` → forge checkout/push → MR → human merge gate → merge → tracker write-back) | Works | `tests/test_parcours_c.py`, `tests/test_request.py` (real bare git remote, SQLite queue/state and portal API; simulated forge/tracker REST and stand-in runner) |
 | Merge governance (L0 / G0: `actionDigest`, expiry & `gate.stale`, org floor & project profile G11, `automated` gates, server-side service-account refusal & four-eyes G12/G6) | Works | `tests/test_governance_l0_g0.py` (SQLite state/admin stores, engine, portal API; default `sod.rego` shipped in package) |
-| Forges (git, GitHub, GitLab, Gitea, Bitbucket, Azure DevOps: read, commit, checkout, push, open/merge MR), tracker (read, comment, status), wiki | Works | `tests/conformance/test_forge.py`, `tests/conformance/test_tracker_wiki.py` (real bare git remote; simulated REST servers) |
+| Forges (git, GitHub, GitLab, Gitea, Bitbucket, Azure DevOps: read, commit, checkout, push, open/merge MR, commit statuses + source verification), tracker (read, comment, status), wiki | Works | `tests/conformance/test_forge.py`, `tests/conformance/test_tracker_wiki.py` (real bare git remote; simulated REST servers) |
 | Docker image, Compose and Kubernetes manifests | Works | `tests/test_deploy.py` checks the files; the manifests were never applied to a cluster |
 
 ## Absent
 
-- Registry of skills, hooks and providers (`provider install`, `registry search`, `skill publish`), Golden Path templates.
+- Remote OCI registry server for skills, hooks and providers (local signed `FilesystemRegistry` exists; OCI transport is not built yet).
 - Authenticated identity on the command line: `--by` and `--role` are declared, not verified.
 - Deploying after merge (staging/prod, canary, post-deploy verification).
-- CI templates, forge commit status publishing, audit hash-chaining and cryptographic attestations for central verification (V2–V5): designed, not built.
 
 ## Known limits
 
