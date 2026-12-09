@@ -35,6 +35,7 @@ from asac.engine.governance import (
 from asac.engine.integrity import changed, snapshot
 from asac.engine.locked import LockedStore
 from asac.engine.plan import waves
+from asac.engine.request import REQUEST_FILE, RunRequestData, write_request
 from asac.engine.run_state import RunState
 from asac.engine.workspace import WorkspaceError, commit_step
 from asac.hooks import HookError, run_hooks, run_hooks_named
@@ -102,7 +103,7 @@ def gate_id_for(run_id: str, step_id: str) -> str:
     return f"gate_{run_id}_{step_id}"
 
 
-def create_run(ctx: Context, run_id: str) -> None:
+def create_run(ctx: Context, run_id: str, request: RunRequestData | None = None) -> None:
     at = now_iso()
     try:
         ctx.store.create_run(run_id, ctx.pipeline_name, at)
@@ -111,20 +112,52 @@ def create_run(ctx: Context, run_id: str) -> None:
             raise StateError(f"run '{run_id}' belongs to another pipeline") from None
         return
     ctx.store.append_audit(run_id, ctx.actor, "run.created", at, detail=ctx.pipeline_name)
-    if ctx.workspace is None:
-        return
-    try:
-        made = ctx.workspace(run_id)
-    except Exception as exc:  # no worktree means no isolation: the run must not start
-        ctx.store.set_run_status(run_id, "failed")
-        ctx.store.append_audit(run_id, ctx.actor, "workspace.failed", now_iso(), detail=str(exc))
-        raise StateError(f"cannot isolate run '{run_id}': {exc}") from None
-    if made is not None:
-        path, branch, base = made
-        ctx.store.append_audit(
-            run_id, ctx.actor, "workspace.created", now_iso(),
-            detail=f"branch={branch} base={base} path={path}",
-        )  # fmt: skip
+    workdir: Path | None = None
+    if ctx.workspace is not None:
+        try:
+            made = ctx.workspace(run_id)
+        except Exception as exc:  # no worktree means no isolation: the run must not start
+            ctx.store.set_run_status(run_id, "failed")
+            ctx.store.append_audit(
+                run_id, ctx.actor, "workspace.failed", now_iso(), detail=str(exc)
+            )
+            raise StateError(f"cannot isolate run '{run_id}': {exc}") from None
+        if made is not None:
+            path, branch, base = made
+            workdir = path
+            ctx.store.append_audit(
+                run_id, ctx.actor, "workspace.created", now_iso(),
+                detail=f"branch={branch} base={base} path={path}",
+            )  # fmt: skip
+    if request is not None:
+        _record_request(ctx, run_id, request, workdir)
+
+
+def _record_request(
+    ctx: Context, run_id: str, request: RunRequestData, workdir: Path | None
+) -> None:
+    """Record the run's immutable request once in audit, artifacts and the worktree."""
+    actor = request.author or ctx.actor
+    ctx.store.append_audit(
+        run_id, actor, "request.recorded", now_iso(), detail=request.audit_detail()
+    )
+    rendered = request.render_markdown()
+    if workdir is not None:
+        write_request(workdir, request)
+    elif ctx.state_dir is not None:
+        target = ctx.state_dir / "briefs" / run_id / REQUEST_FILE
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(rendered, encoding="utf-8")
+    if ctx.artifacts is not None:
+        try:
+            art = ctx.artifacts.put(
+                run_id, "run", REQUEST_FILE, rendered.encode("utf-8"), now_iso()
+            )
+            _audit(
+                ctx, run_id, "artifact.stored", None, f"{art.name} {art.size} sha256={art.sha256}"
+            )
+        except ArtifactError as exc:
+            _audit(ctx, run_id, "artifact.refused", None, str(exc))
 
 
 def execute(ctx: Context, run_id: str, only: str | None = None) -> Outcome:

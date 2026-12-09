@@ -116,6 +116,9 @@ class ClaudeCodeHarness:
             "the step's checks run, and its evidence is recorded only if they pass.",
         ]
         run_id = str(context.get("run_id", "run"))
+        req_section = self._request_section(run_id)
+        if req_section:
+            lines.extend(["", "## Request", "", req_section])
         text = "\n".join(lines) + "\n"
         path = write_brief(self._ctx, run_id, task["step"], text)
         if self._mode == "delegate":
@@ -147,6 +150,22 @@ class ClaudeCodeHarness:
                 if launched.get("cost") == "unknown":
                     result["cost_unknown"] = True
         return result
+
+    def _request_section(self, run_id: str) -> str:
+        """Include REQUEST.md from the worktree (or brief folder) so every agent sees the ask."""
+        candidates = [
+            self._ctx.workdir / "REQUEST.md",
+            self._ctx.state_dir / "briefs" / safe_name(run_id) / "REQUEST.md",
+        ]
+        for candidate in candidates:
+            if candidate.is_file():
+                raw = candidate.read_text(encoding="utf-8").strip()
+                if not raw:
+                    continue
+                if len(raw) > 4000:
+                    return raw[:4000] + "\n\n[truncated; read REQUEST.md for the full request]"
+                return raw
+        return ""
 
     def command(self, prompt: str, readonly: bool) -> list[str] | None:
         """Non-interactive command for this tool, or None for GUI-only tools."""

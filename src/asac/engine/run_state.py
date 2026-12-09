@@ -13,12 +13,31 @@ and increasing; a step that has no entry for an event is at -1, and "-1 is after
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from asac.engine.governance import Spend
+from asac.engine.request import RecordedRequest
 from asac.ports.state import AuditRecord
 
 _ISOLATION_EVENTS = ("workspace.created", "workspace.failed")
+
+
+@dataclass(frozen=True)
+class RecordedChangeRequest:
+    """Change request (MR/PR) opened by the platform for a run, read from audit."""
+
+    cr_id: str
+    url: str
+    source_branch: str
+    target_branch: str
+    head_sha: str
+    merged: bool = False
+    merged_sha: str | None = None
+
+
+def _parse_kv(line: str) -> dict[str, str]:
+    return dict(p.split("=", 1) for p in line.split() if "=" in p)
 
 
 class RunState:
@@ -40,10 +59,101 @@ class RunState:
         module's question: it reads entries, it does not touch the disk."""
         for a in self._entries:
             if a.action == "workspace.created":
-                fields = dict(p.split("=", 1) for p in a.detail.split() if "=" in p)
+                fields = _parse_kv(a.detail)
                 if "path" in fields:
                     return Path(fields["path"])
         return None
+
+    @property
+    def branch(self) -> str | None:
+        """The git branch recorded when the run's workspace was created."""
+        for a in self._entries:
+            if a.action == "workspace.created":
+                fields = _parse_kv(a.detail)
+                if "branch" in fields:
+                    return fields["branch"]
+        return None
+
+    @property
+    def base_sha(self) -> str | None:
+        """The starting commit recorded when the run's workspace was created."""
+        for a in self._entries:
+            if a.action == "workspace.created":
+                fields = _parse_kv(a.detail)
+                if "base" in fields:
+                    return fields["base"]
+        return None
+
+    @property
+    def last_commit(self) -> str | None:
+        """Most recent commit sha produced by a step of this run."""
+        shas = [
+            a.detail.strip() for a in self._entries if a.action == "step.committed" and a.detail
+        ]
+        return shas[-1] if shas else None
+
+    @property
+    def request(self) -> RecordedRequest | None:
+        """The immutable request recorded for this run (first ``request.recorded`` wins)."""
+        for a in self._entries:
+            if a.action != "request.recorded":
+                continue
+            head, _, title = a.detail.partition("\n")
+            fields = _parse_kv(head)
+            source = fields.get("source", "")
+            sha = fields.get("sha256", "")
+            if not source or not sha:
+                continue
+            key = fields.get("key", "")
+            return RecordedRequest(
+                source=source,
+                key="" if key == "-" else key,
+                sha256=sha,
+                author=fields.get("author", ""),
+                url=fields.get("url"),
+                title=title.strip(),
+            )
+        return None
+
+    @property
+    def trigger(self) -> tuple[str, str, str] | None:
+        """``(provider, key, event)`` from the run's ``run.triggered`` audit entry, if any."""
+        for a in self._entries:
+            if a.action == "run.triggered":
+                provider, _, rest = a.detail.partition(":")
+                key, _, event = rest.partition(":")
+                if provider and key:
+                    return provider, key, event
+        return None
+
+    @property
+    def change_request(self) -> RecordedChangeRequest | None:
+        """Latest change request opened (and optionally merged) for this run."""
+        opened: RecordedChangeRequest | None = None
+        for a in self._entries:
+            if a.action == "cr.opened":
+                f = _parse_kv(a.detail.splitlines()[0] if a.detail else "")
+                if "id" in f and "url" in f:
+                    opened = RecordedChangeRequest(
+                        cr_id=f["id"],
+                        url=f["url"],
+                        source_branch=f.get("source", ""),
+                        target_branch=f.get("target", ""),
+                        head_sha=f.get("sha", ""),
+                    )
+            elif a.action == "cr.merged" and opened is not None:
+                f = _parse_kv(a.detail.splitlines()[0] if a.detail else "")
+                if f.get("id") in (None, opened.cr_id):
+                    opened = RecordedChangeRequest(
+                        cr_id=opened.cr_id,
+                        url=opened.url,
+                        source_branch=opened.source_branch,
+                        target_branch=opened.target_branch,
+                        head_sha=opened.head_sha,
+                        merged=True,
+                        merged_sha=f.get("sha") or opened.head_sha,
+                    )
+        return opened
 
     @property
     def spend(self) -> Spend:
