@@ -24,6 +24,7 @@ tool: claude-code
 EOF
 
 mkdir -p tests
+touch tests/__init__.py
 cat > tests/test_demo.py <<'EOF'
 import unittest
 
