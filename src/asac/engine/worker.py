@@ -18,9 +18,13 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
+from typing import Any
 
 from asac import clock
 from asac.engine.apply import Exit, Outcome
+from asac.engine.request import RequestError, RunRequestData
+from asac.ports.forge import Forge
 from asac.ports.jobs import Job, JobQueue
 
 KIND = "run"
@@ -38,21 +42,58 @@ class RunRequest:
     pipeline: str
     run_id: str
     harness: str | None = None
+    request: RunRequestData | None = None
+    repo: str | None = None
+    branch: str | None = None
+    project_id: str | None = None
+    tenant_id: str | None = None
 
     def payload(self) -> str:
-        return json.dumps(
-            {"pipeline": self.pipeline, "run_id": self.run_id, "harness": self.harness}
-            if self.harness
-            else {"pipeline": self.pipeline, "run_id": self.run_id}
-        )
+        data: dict[str, Any] = {"pipeline": self.pipeline, "run_id": self.run_id}
+        if self.harness:
+            data["harness"] = self.harness
+        if self.request is not None:
+            data["request"] = self.request.to_dict()
+        if self.repo:
+            data["repo"] = self.repo
+        if self.branch:
+            data["branch"] = self.branch
+        if self.project_id:
+            data["project_id"] = self.project_id
+        if self.tenant_id:
+            data["tenant_id"] = self.tenant_id
+        return json.dumps(data)
 
     @staticmethod
     def parse(job: Job) -> RunRequest:
         try:
             data = json.loads(job.payload)
-            return RunRequest(str(data["pipeline"]), str(data["run_id"]), data.get("harness"))
-        except (ValueError, KeyError, TypeError) as exc:
+            raw_req = data.get("request")
+            parsed_req = RunRequestData.from_dict(raw_req) if isinstance(raw_req, dict) else None
+            return RunRequest(
+                pipeline=str(data["pipeline"]),
+                run_id=str(data["run_id"]),
+                harness=data.get("harness"),
+                request=parsed_req,
+                repo=data.get("repo"),
+                branch=data.get("branch"),
+                project_id=data.get("project_id"),
+                tenant_id=data.get("tenant_id"),
+            )
+        except (ValueError, KeyError, TypeError, RequestError) as exc:
             raise BadJob(f"job {job.job_id} has no usable payload ({exc})") from None
+
+
+def prepare_checkout(
+    forge: Forge, checkout_dir: Path, branch: str | None = None
+) -> tuple[Path, str]:
+    """Obtain the repository from ``forge`` outside any agent sandbox.
+
+    Returns ``(checkout_dir, base_sha)``. The agent never sees the forge credentials or this
+    directory: the engine creates an isolated worktree from it and mounts only that worktree.
+    """
+    sha = forge.checkout(checkout_dir, branch)
+    return checkout_dir, sha
 
 
 def enqueue_run(queue: JobQueue, request: RunRequest) -> int:

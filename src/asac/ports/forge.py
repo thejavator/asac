@@ -8,6 +8,7 @@ never arguments: an adapter reads them from a vault reference at construction ti
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 
@@ -78,3 +79,22 @@ class Forge(Protocol):
         self, source: str, target: str, title: str, description: str
     ) -> ChangeRequest: ...
     def get_change_request(self, cr_id: str) -> ChangeRequest: ...
+    def merge_change_request(
+        self, cr_id: str, expected_head_sha: str | None = None
+    ) -> ChangeRequest:
+        """Merge an open change request. Raises Conflict if ``expected_head_sha`` does not match
+        the current head or the forge refuses to merge; Unsupported on plain git."""
+        ...
+
+    def checkout(self, dest: Path, branch: str | None = None) -> str:
+        """Clone or update the repository into ``dest`` on ``branch`` (or the default branch)
+        outside any agent sandbox, without writing credentials to disk. Returns the checked-out
+        HEAD sha."""
+        ...
+
+    def push_branch(
+        self, repo_dir: Path, local_branch: str, remote_branch: str | None = None
+    ) -> str:
+        """Push ``local_branch`` from ``repo_dir`` without ``--force``. Returns the pushed sha.
+        Raises Conflict if the remote branch diverged."""
+        ...
