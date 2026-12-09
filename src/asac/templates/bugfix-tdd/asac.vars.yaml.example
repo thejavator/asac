@@ -1,0 +1,2 @@
+# Copy to asac.vars.yaml (gitignored) and set your harness tool:
+tool: claude-code

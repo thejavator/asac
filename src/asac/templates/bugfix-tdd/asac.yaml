@@ -1,0 +1,91 @@
+asac:
+  spec: "0.4"
+  workspace: __NAME__
+
+variables:
+  tool: { type: harness, description: "AI tool that does the work: claude-code, codex, cursor, bob, antigravity" }
+
+providers:
+  llm:
+    source: asac/claude
+    version: "~> 1.0"
+    config: {}
+
+capabilities:
+  bug_reproduction:
+    description: Write and commit a failing regression test reproducing the bug
+    evidence: [repro_test_red]
+  bug_fix:
+    description: Fix the bug without editing the regression test suite
+    evidence: [tests_green]
+  independent_verification:
+    description: Review fix and evidence in read-only scope before human sign-off
+    evidence: [review_signed]
+
+evidenceTypes:
+  repro_test_red: { description: Failing regression test committed under tests/ }
+  tests_green:    { description: All unit and regression tests pass without modifying tests/ }
+  review_signed:  { description: Independent review verified and signed off }
+
+skills:
+  reproduce:
+    ref: .asac/skills/reproduce.md
+    fulfils: bug_reproduction
+  fix:
+    ref: .asac/skills/fix.md
+    fulfils: bug_fix
+  verify:
+    ref: .asac/skills/verify.md
+    fulfils: independent_verification
+
+agents:
+  reproducer:
+    skill: reproduce
+    provider: llm
+    harness: var.tool
+  fixer:
+    skill: fix
+    provider: llm
+    harness: var.tool
+  reviewer:
+    skill: verify
+    provider: llm
+    harness: var.tool
+
+hooks:
+  definitions:
+    no-secrets:    { run: .asac/hooks/no-secrets.sh,    on_fail: block }
+    repro-present: { run: .asac/hooks/repro-present.sh, on_fail: block }
+    tests-green:   { run: .asac/hooks/tests-green.sh,   on_fail: block }
+  pre_tool: [no-secrets]
+
+pipelines:
+  bugfix:
+    description: Reproduce bug with red test, fix with tests/** locked, verify before merge
+    steps:
+      reproduce:
+        capability: bug_reproduction
+        agent: reproducer
+        mode: assist
+        producesEvidence: [repro_test_red]
+        hooks: { post_step: [repro-present] }
+      fix:
+        capability: bug_fix
+        agent: fixer
+        mode: assist
+        dependsOn: [reproduce]
+        requiresEvidence: [repro_test_red]
+        producesEvidence: [tests_green]
+        scope:
+          denyWritePaths: ["tests/**"]
+        hooks: { post_step: [tests-green] }
+      verify:
+        capability: independent_verification
+        agent: reviewer
+        mode: assist
+        dependsOn: [fix]
+        requiresEvidence: [repro_test_red, tests_green]
+        producesEvidence: [review_signed]
+        scope:
+          denyWritePaths: ["src/**", "app/**", "tests/**"]
+        gate: { type: human, role: tech_lead, timeout: 24h }

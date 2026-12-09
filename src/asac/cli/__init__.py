@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from asac.engine.apply import Context, Outcome
 from asac.model import Manifest
+from asac.templates.render import TEMPLATES, render_template
 
 app = typer.Typer(
     help="ASAC: Agentic SDLC as Code (spec v0.4). Version 0.1 supports: init, doctor, validate, "
@@ -148,20 +149,6 @@ def vars_diff(
     raise typer.Exit(1 if missing else 0)
 
 
-_STARTER = """asac:
-  spec: "0.4"
-  workspace: {name}
-
-variables: {{}}
-providers: {{}}
-capabilities: {{}}
-evidenceTypes: {{}}
-skills: {{}}
-agents: {{}}
-pipelines: {{}}
-"""
-
-TEMPLATES = ("minimal", "feature")
 GITIGNORE_ENTRIES = ("asac.vars.yaml", ".asac-state/")
 
 STACK_MARKERS = {
@@ -221,14 +208,7 @@ def init(
 
 def _template_files(template: str, workspace: str) -> dict[str, str]:
     """The files a template creates, as relative path -> text. ``__NAME__`` is the workspace."""
-    if template == "minimal":
-        return {"asac.yaml": _STARTER.format(name=workspace)}
-    root = Path(__file__).resolve().parent.parent / "templates" / template
-    return {
-        str(f.relative_to(root)): f.read_text(encoding="utf-8").replace("__NAME__", workspace)
-        for f in sorted(root.rglob("*"))
-        if f.is_file() and f.name != ".DS_Store"
-    }
+    return render_template(template, workspace)
 
 
 def _ignore_local_files(path: Path) -> None:
@@ -1625,3 +1605,103 @@ def eval_run(
             for r in c.reasons:
                 typer.echo(f"        {r}", err=True)
     raise typer.Exit(EXIT_OK if report.payload.pass_rate >= min_pass_rate else EXIT_BLOCKED)
+
+
+registry_app = typer.Typer(
+    help="Search, publish, and install signed skills, hooks, providers, and templates.",
+    no_args_is_help=True,
+)
+app.add_typer(registry_app, name="registry", hidden=True)
+
+
+@registry_app.command("search")
+def registry_search(
+    query: Annotated[str, typer.Argument(help="Search query (empty lists all).")] = "",
+    root: Annotated[Path, typer.Option("--registry", help="Local registry root directory.")] = Path(
+        ".asac-registry"
+    ),
+    kind: Annotated[
+        str | None, typer.Option("--kind", help="Filter by kind: skill|hook|provider|template.")
+    ] = None,
+) -> None:
+    """List artifacts matching QUERY in the enterprise registry."""
+    from asac.adapters.registry_fs import ArtifactKind, FilesystemRegistry
+
+    reg = FilesystemRegistry(root)
+    k: ArtifactKind | None = None
+    if kind is not None:
+        if kind not in ("skill", "hook", "provider", "template"):
+            typer.echo(f"error: unknown kind '{kind}'", err=True)
+            raise typer.Exit(EXIT_ERROR)
+        k = kind  # type: ignore[assignment]
+    for ref in reg.search(query, kind=k):
+        typer.echo(ref)
+
+
+@registry_app.command("publish")
+def registry_publish(
+    source_dir: Annotated[Path, typer.Argument(help="Directory containing the artifact files.")],
+    ref: Annotated[str, typer.Argument(help="Target ref, e.g. platform/sec-review@1.0.0.")],
+    root: Annotated[Path, typer.Option("--registry", help="Local registry root directory.")] = Path(
+        ".asac-registry"
+    ),
+    kind: Annotated[
+        str, typer.Option("--kind", help="Artifact kind: skill|hook|provider|template.")
+    ] = "skill",
+    description: Annotated[str, typer.Option("--description", help="Short description.")] = "",
+    sign_key: Annotated[
+        Path | None, typer.Option("--sign-key", help="Ed25519 private key PEM to sign entry.")
+    ] = None,
+    key_id: Annotated[str, typer.Option("--key-id", help="Signing key id.")] = "org-registry",
+) -> None:
+    """Publish a content-addressed (and optionally Ed25519-signed) artifact to the registry."""
+    from asac.adapters.registry_fs import ArtifactKind, FilesystemRegistry, RegistryError
+
+    if kind not in ("skill", "hook", "provider", "template"):
+        typer.echo(f"error: unknown kind '{kind}'", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    k: ArtifactKind = kind  # type: ignore[assignment]
+    reg = FilesystemRegistry(root)
+    try:
+        res = reg.publish(
+            str(source_dir),
+            ref,
+            kind=k,
+            description=description,
+            sign_key_pem=sign_key.read_bytes() if sign_key is not None else None,
+            key_id=key_id,
+        )
+    except (OSError, RegistryError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    typer.echo(f"published {res.ref} {res.digest}")
+
+
+@registry_app.command("install")
+def registry_install(
+    ref: Annotated[str, typer.Argument(help="Artifact ref (optionally with #sha256:...).")],
+    dest: Annotated[Path, typer.Option("--dest", help="Destination directory.")],
+    root: Annotated[Path, typer.Option("--registry", help="Local registry root directory.")] = Path(
+        ".asac-registry"
+    ),
+    digest: Annotated[str | None, typer.Option("--digest", help="Expected sha256 digest.")] = None,
+    pubkey: Annotated[
+        Path | None, typer.Option("--pubkey", help="Ed25519 public key PEM to require signature.")
+    ] = None,
+) -> None:
+    """Verify digest/signature and install an artifact into DEST."""
+    from asac.adapters.registry_fs import FilesystemRegistry, RegistryError
+
+    reg = FilesystemRegistry(root)
+    try:
+        res = reg.install(
+            ref,
+            dest,
+            expected_digest=digest,
+            public_key_pem=pubkey.read_bytes() if pubkey is not None else None,
+            require_signature=pubkey is not None,
+        )
+    except (OSError, RegistryError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_BLOCKED) from None
+    typer.echo(f"installed {res.ref} ({res.digest}) -> {res.path}")
