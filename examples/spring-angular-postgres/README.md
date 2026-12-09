@@ -54,17 +54,39 @@ Ils sont lus depuis le dépôt principal et lancés **sur le worktree** (`ASAC_W
 | `contract` | chaque route appelée par le frontend est dans `openapi.yaml` | oui |
 | `lint` | pas de `System.out` en production | **non** (`warn`) |
 
-## Ce que la v1 n'applique pas, et que cet exemple écrit quand même
+## Tester de bout en bout (parallélisme `backend ‖ frontend`, MCP Postgres, portail et `asac verify`)
 
-`asac validate` le dit en avertissement (`ASAC027`) ; il ne le cache pas.
+```bash
+export WORK="$(mktemp -d)/spring-angular-postgres"
+cp -R examples/spring-angular-postgres "$WORK" && cd "$WORK"
+cp asac.vars.yaml.example asac.vars.yaml
+git init -q -b main && git add -A && git commit -qm "init spring-angular"
+asac validate
+asac plan -p feature                             # backend et frontend au même niveau (niveau 2)
 
-| Clé | Ce qui se passe en 0.1 |
+# Terminal 1 : portail local (http://127.0.0.1:8080/)
+asac portal --local --port 8080 --harness fake
+
+# Terminal 2 : lancer un run avec parallélisme activé (ASAC_PARALLEL=2) et demande structurée
+ASAC_PARALLEL=2 asac apply -p feature --harness fake --run-id sap1 \
+  --request "Ajouter l'endpoint /api/v1/invoices et l'écran Angular associé"
+```
+
+Points clés à vérifier :
+1. **Parallélisme** : après validation de `requirements` (`product_owner`) et `database` (`dba`), les étapes `backend` et `frontend` sont planifiées dans la même vague.
+2. **MCP par étape** : seul l'agent `dba` reçoit le serveur MCP PostgreSQL restreint (audité `tools.exposed` dans l'onglet **Audit** du portail).
+3. **Consultation des livrables & reprise** : dans le portail, clique **View** sur les livrables (`SPEC.md`, migrations Flyway `V…`/`U…`, `openapi.yaml`) dans **Deliverables** et la **Decision Room** ; en cas d'étape `failed`/`blocked`, utilise **Resume run** après correction.
+4. **Livraison MR/PR & vérification centrale** : ajoute `deliver: true` + `forge_*` dans `asac.vars.yaml` pour ouvrir automatiquement la MR et sa gate de fusion ; puis lance `asac verify asac/sap1 --protected main` (voir [../PORTAL_E2E.md](../PORTAL_E2E.md)).
+
+## Ce que le moteur applique aujourd'hui (voir [docs/project/status.md](../../docs/project/status.md))
+
+| Clé | Comportement actuel |
 |---|---|
-| `knowledge` | Acceptée, jamais donnée à l'agent. |
-| `pipelines.<p>.specLevel` | Vérifié par `validate` (`ASAC026`), jamais imposé par le moteur. |
-| `pipelines.<p>.trigger` | Lu par le daemon, qui n'est pas supporté en 0.1 : `asac apply` l'ignore. |
-| `gate: { type: automated }` | Acceptée par le modèle, ignorée par le moteur : cet exemple n'en écrit aucune. |
-| `escalation: { raison: human }` | Aucun outil ne rapporte aujourd'hui de raison d'escalade : cet exemple n'en écrit pas. Une politique Rego qui rend `escalate` ouvre bien une gate d'escalade. |
+| `knowledge` | Acceptée par le modèle, non injectée à l'agent (`ASAC027`). |
+| `pipelines.<p>.specLevel` | Vérifié par `validate` (`ASAC026`), non imposé dynamiquement. |
+| `pipelines.<p>.trigger` | Lu par `asac daemon` (`--enqueue` vers `asac worker`) ; ignoré par `asac apply`. |
+| `gate: { type: automated }` | Implémentée dans le moteur (`policy:<nom>` avec escalade vers humain si preuve manquante ou plancher G11) ; cet exemple utilise `human` et `quality`. |
+| `skills` de registre | Registre local signé disponible (`asac registry publish\|search\|install`) ; transport OCI distant absent. |
 
 ## Ce que le réseau du conteneur ne fait pas
 

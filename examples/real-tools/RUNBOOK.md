@@ -46,8 +46,11 @@ has no business touching (see *Limits*).
 ## 3. Run
 
 ```bash
-asac apply -p feature --run-id demo
+asac apply -p feature --run-id demo --request @REQUEST.md
 ```
+
+Passing `--request @REQUEST.md` records the immutable request digest (`request.recorded`), archives
+`REQUEST.md` as a run artifact, and copies it into the worktree so the agent always sees the task.
 
 Expected: exit code 2, `waiting for gate gate_demo_requirements`. ASAC created the worktree
 `$ASAC_STATE/worktrees/demo` on branch `asac/demo`, launched Claude Code there, ran the
@@ -122,6 +125,13 @@ machine, one command, from the project folder:
 ```bash
 asac portal --local            # http://127.0.0.1:8080/
 ```
+
+In the portal you can:
+- Inspect every committed deliverable (`SPEC.md`, `app/*.py`, tests) and stored artifact (`REQUEST.md`,
+  runner logs) inline with the **View** button in **Deliverables**, **Steps → Files**, and
+  **Decision Room → What this step changed**.
+- Click **Resume run** directly on a `failed` or `blocked` run once you fix a configuration or hook
+  issue, without losing already completed steps or approved gates.
 
 `--local` registers the project of `./asac.yaml`, reads the state the CLI writes, and needs no
 sign-in: you pick a role (`po`, `dev`, `auditor`, `admin`) on the
@@ -203,3 +213,46 @@ commit. A rejection in this mode does not relaunch anything (see *Decide*).
 
 `asac evidence bootstrap` is for something else: a fact produced outside ASAC (an imported
 security review). It is marked as bootstrapped, not as the step's work.
+
+## 7. Central verification, signed bundles, and DSSE attestations (V1–V5)
+
+After the run completes, independently replay every hook (including the stateful `step-scope.sh`
+check) against the protected branch rules (`main`, read via `git archive` so branch edits to
+`asac.yaml` or `.asac/` cannot weaken controls):
+
+```bash
+asac verify asac/demo --protected main --json
+```
+
+To enforce an organisation-signed governance bundle (P1) and emit a signed in-toto v1 / DSSE
+attestation (V5) that can be verified at merge time:
+
+```bash
+asac verify asac/demo \
+  --protected main \
+  --bundle /path/to/org-bundle.json --pubkey /path/to/org.pub \
+  --project-id real-tools \
+  --sign-key /path/to/ci-attest.key --key-id org-ci \
+  --attestation-out /tmp/demo.attestation.dsse.json
+
+asac attest verify /tmp/demo.attestation.dsse.json \
+  --pubkey /path/to/ci-attest.pub \
+  --sha "$(git -C "$WORK" rev-parse asac/demo)"
+```
+
+## 8. Automatic MR/PR delivery (optional, Parcours C)
+
+Instead of merging `asac/demo` by hand, enable platform delivery in `asac.vars.yaml` (no extra step
+is needed in `asac.yaml`):
+
+```yaml
+deliver: true
+merge_role: product_owner
+forge_kind: github                # or gitlab, gitea, forgejo, bitbucket, azure_devops
+forge_repo: your-org/your-repo
+forge_token: ${vault.forge/token}
+```
+
+Export `ASAC_VAULT_FORGE_TOKEN="<PAT>"`: once `development` is approved, ASAC pushes `asac/demo`,
+opens the MR/PR, and opens a human merge gate (`gate_demo__merge`) bound to the pushed commit SHA.
+See [../PORTAL_E2E.md](../PORTAL_E2E.md) for the full set of enterprise E2E scenarios.
