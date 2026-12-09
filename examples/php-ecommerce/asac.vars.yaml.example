@@ -20,3 +20,10 @@ state_backend: sqlite
 data_residency: eu
 notify_targets:
   - ${vault.notify/teams-ecommerce}
+
+# Livraison automatique Ticket -> MR/PR -> Gate de fusion (Parcours C)
+deliver: false
+merge_role: security_officer
+# forge_kind: github
+# forge_repo: ecommerce/shop
+# forge_token: ${vault.forge/token}

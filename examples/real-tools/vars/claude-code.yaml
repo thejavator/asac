@@ -1,2 +1,9 @@
 tool: claude-code
 autorun: true   # ASAC launches the tool CLI itself (CLI, portal and daemon alike)
+
+# Optional: enable automatic PR/MR delivery at the end of the pipeline (Parcours C)
+# deliver: true
+# merge_role: product_owner
+# forge_kind: github
+# forge_repo: your-org/your-repo
+# forge_token: ${vault.forge/token}   # export ASAC_VAULT_FORGE_TOKEN="..."

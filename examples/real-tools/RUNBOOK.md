@@ -54,7 +54,7 @@ Passing `--request @REQUEST.md` records the immutable request digest (`request.r
 
 Expected: exit code 2, `waiting for gate gate_demo_requirements`. ASAC created the worktree
 `$ASAC_STATE/worktrees/demo` on branch `asac/demo`, launched Claude Code there, ran the
-hooks, and made a commit. Look at what it produced and at the commit the gate is about:
+hooks, and made a commit. Look at what it produced and at the commit the gate is about:z
 
 ```bash
 asac gates                    # the commit the gate approves is shown as commit=<sha>

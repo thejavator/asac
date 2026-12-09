@@ -200,11 +200,11 @@ Dans `asac.yaml`, l'étape `fix` déclare `scope: { denyWritePaths: ["tests/**"]
 mkdir -p /tmp/asac-demo/evals
 cat > /tmp/asac-demo/evals/smoke.json <<'EOF'
 {
-  "id": "smoke-feature",
+  "id": "smoke-feature-spec-guard",
+  "description": "Vérifie que spec-present bloque tant que SPEC.md est absent",
   "pipeline": "feature",
   "request": "Add healthcheck endpoint",
-  "expect_exit": 2,
-  "expect_gates": ["requirements"]
+  "expected_exit": 3
 }
 EOF
 

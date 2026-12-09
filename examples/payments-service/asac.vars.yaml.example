@@ -16,3 +16,14 @@ qa_harness: claude-code
 
 # Data residency (v0.4)
 data_residency: eu
+
+# Platform delivery (Parcours C: push -> MR/PR -> human merge gate -> merge -> Jira update)
+deliver: false
+merge_role: product_owner
+# forge_kind: gitlab
+# forge_repo: payments/payments-service
+# forge_api: https://gitlab.example.com/api/v4
+# forge_token: ${vault.gitlab/deploy-token}
+# tracker_kind: jira
+# tracker_url: https://jira.example.com
+# tracker_token: ${vault.jira/api-key}

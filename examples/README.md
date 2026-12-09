@@ -14,6 +14,7 @@ Pour savoir exactement ce qui est **Proven** (testé contre le système réel) o
 
 | Fichier / Exemple | Ce qu'il permet de tester de bout en bout |
 |---|---|
+| [enterprise-showcase/README.md](enterprise-showcase/README.md) | **Exemple vitrine complet (Ticket → PR → Fusion)** : `asac.yaml` contenant toutes les nouvelles features (`trigger` GitHub, `scope.denyWritePaths`, `loop`, `gate: automated`, `review` readonly, `bugfix-tdd`, graphe L2 `autofix-graph`, `evals/`, `deliver: true`) |
 | [PORTAL_E2E.md](PORTAL_E2E.md) | **Runbook maître** : portail `--local` et multi-projets, prévisualisation inline des livrables (**View**), reprise d'un run en échec (**Resume run**), livraison MR/PR (`deliver: true`), gouvernance L0/G0 (plancher, `gate.stale`, G12), `bugfix-tdd` (`denyWritePaths`), `asac eval run`, vérification centrale (`asac verify`, bundles signés Ed25519, traces chaînées V4, attestations DSSE V5), `asac registry`, expressivité L1–L2 et concurrence L5 bis |
 | [real-tools/RUNBOOK.md](real-tools/RUNBOOK.md) | Exécution réelle avec Claude Code (`claude -p`), sandbox OS `srt` (macOS), boucles `loop`, rejet + relance, soumission manuelle, portail `--local`, `asac verify` et attestations |
 | [payments-service/README.md](payments-service/README.md) | Parcours C complet : webhook Jira (`Story` + label `asac-enabled`), `asac daemon --enqueue`, `asac worker`, livraison MR/PR, gate `quality` Rego et gouvernance d'organisation (L0/G0) |
@@ -27,7 +28,7 @@ Pour savoir exactement ce qui est **Proven** (testé contre le système réel) o
 |---|---|
 | Parcours A/B (assisté, `claude -p`, `autorun`, sandbox `srt`) | [real-tools/RUNBOOK.md](real-tools/RUNBOOK.md) & [PORTAL_E2E.md](PORTAL_E2E.md) (Scénarios A & H) |
 | Portail web : Decision Room, bouton **View** livrables, **Resume run** | [PORTAL_E2E.md](PORTAL_E2E.md) (Scénario A) |
-| Parcours C : webhook Jira/GitHub/GitLab → daemon `--enqueue` → worker → MR/PR → fusion → ticket | [PORTAL_E2E.md](PORTAL_E2E.md) (Scénarios B & C) & [payments-service/README.md](payments-service/README.md) |
+| Parcours C : webhook Jira/GitHub/GitLab → daemon `--enqueue` → worker → MR/PR → fusion → ticket | [enterprise-showcase/README.md](enterprise-showcase/README.md), [PORTAL_E2E.md](PORTAL_E2E.md) (Scénarios B & C) & [payments-service/README.md](payments-service/README.md) |
 | Gouvernance L0 / G0 : plancher d'organisation, `actionDigest`, `gate.stale`, 4-yeux, refus jeton de service (G12), gate `automated` | [PORTAL_E2E.md](PORTAL_E2E.md) (Scénarios B & C) & [php-ecommerce/README.md](php-ecommerce/README.md) |
 | Confinement `scope.denyWritePaths` & Golden Path `bugfix-tdd` | [PORTAL_E2E.md](PORTAL_E2E.md) (Scénario D) |
 | Évaluations de non-régression `asac eval run` | [PORTAL_E2E.md](PORTAL_E2E.md) (Scénario D) |
