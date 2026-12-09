@@ -33,6 +33,7 @@ from asac.engine.pipeline_edit import (
     validate_text,
 )
 from asac.engine.plan import build_plan, topo_order
+from asac.engine.request import RequestError, RunRequestData, from_text
 from asac.engine.run_state import RunState
 from asac.engine.runtime import recorded_workspace
 from asac.loader.load import load_manifest
@@ -250,11 +251,32 @@ class SpendOut(BaseModel):
     cost_usd: float
 
 
+class RequestOut(BaseModel):
+    source: str
+    key: str
+    sha256: str
+    author: str = ""
+    url: str | None = None
+    title: str = ""
+
+
+class ChangeRequestOut(BaseModel):
+    id: str
+    url: str
+    source_branch: str
+    target_branch: str
+    head_sha: str
+    merged: bool = False
+    merged_sha: str | None = None
+
+
 class RunDetail(BaseModel):
     run: RunOut
     artifacts: list[ArtifactOut] = []
     spend: SpendOut = SpendOut(tokens=0, cost_usd=0.0)
     trigger: TriggerOut | None = None
+    request: RequestOut | None = None
+    change_request: ChangeRequestOut | None = None
     evidence: list[EvidenceOut]
     gates: list[GateOut]
     audit: list[AuditOut]
@@ -298,6 +320,7 @@ class PlanOut(BaseModel):
 
 class StartRun(BaseModel):
     pipeline: str = Field(max_length=100)
+    request: str | None = Field(default=None, max_length=20000)
 
 
 class StartedRun(BaseModel):
@@ -449,8 +472,9 @@ class ApiDeps:
     roles_in: Callable[[Project, Directory, set[str]], set[str]]
     open_store: Callable[[Project], AbstractContextManager[StateStore]]
     resume: Callable[[StateStore, Project, str], str]
-    #: create a run through the engine (worktree, audit): (store, project, pipeline, run id, who)
-    create: Callable[[StateStore, Project, str, str, str], None]
+    #: create a run through the engine (worktree, audit):
+    #: (store, project, pipeline, run id, who, request)
+    create: Callable[[StateStore, Project, str, str, str, RunRequestData | None], None]
     logout: Callable[[str], None]
     decision_allowed: Callable[[str], bool]
     now: Callable[[], str]
@@ -816,11 +840,39 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 raise HTTPException(404, "unknown run") from None
             pipe = manifest.pipelines.get(rec.pipeline)
             audit_rows = store.audit(run_id)
+            run_state = RunState(audit_rows)
+            rec_req = run_state.request
+            rec_cr = run_state.change_request
             return RunDetail(
                 artifacts=artifacts_of(project, run_id),
                 spend=spend_of(audit_rows),
                 run=run_out(store, run_id, topo_order(pipe.steps) if pipe else None),
                 trigger=trigger_out(project, audit_rows),
+                request=(
+                    RequestOut(
+                        source=rec_req.source,
+                        key=rec_req.key,
+                        sha256=rec_req.sha256,
+                        author=rec_req.author,
+                        url=rec_req.url,
+                        title=rec_req.title,
+                    )
+                    if rec_req is not None
+                    else None
+                ),
+                change_request=(
+                    ChangeRequestOut(
+                        id=rec_cr.cr_id,
+                        url=rec_cr.url,
+                        source_branch=rec_cr.source_branch,
+                        target_branch=rec_cr.target_branch,
+                        head_sha=rec_cr.head_sha,
+                        merged=rec_cr.merged,
+                        merged_sha=rec_cr.merged_sha,
+                    )
+                    if rec_cr is not None
+                    else None
+                ),
                 evidence=[
                     EvidenceOut(
                         evidence_id=e.evidence_id,
@@ -993,6 +1045,12 @@ def create_api(deps: ApiDeps) -> FastAPI:
             raise HTTPException(404, "unknown pipeline")
         if build_plan(manifest, body.pipeline).over_budget:
             raise HTTPException(409, "the estimated cost is over the run budget")
+        req_data: RunRequestData | None = None
+        if body.request is not None and body.request.strip():
+            try:
+                req_data = from_text(body.request, source="web", author=who)
+            except RequestError as exc:
+                raise HTTPException(422, str(exc)) from None
         with deps.open_store(project) as store:
             taken = {r.run_id for r in store.list_runs()}
             n = len(taken) + 1
@@ -1002,7 +1060,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
             # Through the engine, like `asac apply`: it creates the run's worktree. Creating the
             # row by hand left the agent working in the main checkout, unisolated.
             try:
-                deps.create(store, project, body.pipeline, run_id, who)
+                deps.create(store, project, body.pipeline, run_id, who, req_data)
             except StateError as exc:
                 raise HTTPException(409, str(exc)) from None
 

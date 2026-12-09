@@ -334,14 +334,25 @@ def _run_engine(
     run_id: str | None,
     harness: str | None,
     only: str | None = None,
+    request_text: str | None = None,
 ) -> None:
     from asac.engine.apply import create_run, execute
+    from asac.engine.request import RequestError, load_request_arg
     from asac.ports.state import StateError
 
+    req_data = None
+    if request_text is not None:
+        try:
+            req_data = load_request_arg(
+                request_text, source="cli", author=os.environ.get("USER", "cli")
+            )
+        except RequestError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
     ctx, name = _ctx_or_exit(manifest_path, pipeline, harness)
     rid = run_id or f"run_{name}_{ctx.store.list_runs().__len__() + 1:04d}"
     try:
-        create_run(ctx, rid)
+        create_run(ctx, rid, request=req_data)
         outcome = execute(ctx, rid, only=only)
     except StateError as exc:
         typer.echo(f"error: {exc}", err=True)
@@ -357,6 +368,13 @@ def apply(
     resume: Annotated[str | None, typer.Option("--resume", help="Run id to continue.")] = None,
     run_id: Annotated[str | None, typer.Option("--run-id", help="Id for a new run.")] = None,
     harness: HarnessOpt = None,
+    request: Annotated[
+        str | None,
+        typer.Option(
+            "--request",
+            help="Request text (or @path to a file) written into the run's worktree as REQUEST.md.",
+        ),
+    ] = None,
     reopen: Annotated[
         bool, typer.Option("--reopen", help="With --resume: reopen the rejected gate first.")
     ] = False,
@@ -380,18 +398,21 @@ def apply(
             typer.echo("error: --enqueue starts a new run: it cannot be combined with "
                        "--watch, --resume or --reopen", err=True)  # fmt: skip
             raise typer.Exit(EXIT_ERROR)
-        _enqueue(file, pipeline, run_id, harness)
+        _enqueue(file, pipeline, run_id, harness, request)
         return
     if watch:
-        _watch(file, pipeline, resume, run_id, harness, reopen, poll)
+        _watch(file, pipeline, resume, run_id, harness, reopen, poll, request)
         return
     if reopen and resume is None:
         typer.echo("error: --reopen needs --resume <run-id>", err=True)
         raise typer.Exit(EXIT_ERROR)
     if resume is not None:
+        if request is not None:
+            typer.echo("error: --request is only for a new run, not --resume", err=True)
+            raise typer.Exit(EXIT_ERROR)
         _resume(file, resume, harness, reopen)
         return
-    _run_engine(file, pipeline, run_id, harness)
+    _run_engine(file, pipeline, run_id, harness, request_text=request)
 
 
 def _jobs_for(manifest_path: Path):  # type: ignore[no-untyped-def]
@@ -406,18 +427,32 @@ def _jobs_for(manifest_path: Path):  # type: ignore[no-untyped-def]
 
 
 def _enqueue(
-    manifest_path: Path, pipeline: str | None, run_id: str | None, harness: str | None
+    manifest_path: Path,
+    pipeline: str | None,
+    run_id: str | None,
+    harness: str | None,
+    request_text: str | None = None,
 ) -> None:
     """Queue a run for a worker. Everything that can be refused now is refused now."""
     import uuid
 
+    from asac.engine.request import RequestError, load_request_arg
     from asac.engine.worker import RunRequest, enqueue_run
 
+    req_data = None
+    if request_text is not None:
+        try:
+            req_data = load_request_arg(
+                request_text, source="cli", author=os.environ.get("USER", "cli")
+            )
+        except RequestError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
     _, name = _ctx_or_exit(manifest_path, pipeline, harness)  # unknown pipeline or harness
     rid = run_id or f"run_{name}_{uuid.uuid4().hex[:8]}"
     queue = _jobs_for(manifest_path)
     try:
-        job_id = enqueue_run(queue, RunRequest(name, rid, harness))
+        job_id = enqueue_run(queue, RunRequest(name, rid, harness, request=req_data))
     finally:
         queue.close()
     typer.echo(f"job {job_id} queued: run {rid} ({name}). Start a worker: asac worker")
@@ -431,19 +466,30 @@ def _watch(
     harness: str | None,
     reopen: bool,
     poll: float,
+    request_text: str | None = None,
 ) -> None:
     """Run, then keep continuing each time a gate is decided or evidence is recorded."""
     import time
 
     from asac.engine.apply import create_run, execute
+    from asac.engine.request import RequestError, load_request_arg
     from asac.engine.runtime import make_context, project_root, store_for
     from asac.ports.state import StateError
 
     if resume is None:
+        req_data = None
+        if request_text is not None:
+            try:
+                req_data = load_request_arg(
+                    request_text, source="cli", author=os.environ.get("USER", "cli")
+                )
+            except RequestError as exc:
+                typer.echo(f"error: {exc}", err=True)
+                raise typer.Exit(EXIT_ERROR) from None
         ctx, name = _ctx_or_exit(manifest_path, pipeline, harness)
         rid = run_id or f"run_{name}_{len(ctx.store.list_runs()) + 1:04d}"
         try:
-            create_run(ctx, rid)
+            create_run(ctx, rid, request=req_data)
         except StateError as exc:
             typer.echo(f"error: {exc}", err=True)
             raise typer.Exit(EXIT_ERROR) from None
@@ -551,18 +597,50 @@ def worker(
     """Run the jobs queued by `asac apply --enqueue`, one at a time."""
     import time
 
+    from asac import clock
+    from asac.adapters import state_dir
+    from asac.adapters.forge_factory import forge_from_vars
+    from asac.adapters.vars_file import FileVarsStore
     from asac.engine.apply import create_run, execute
+    from asac.engine.run_state import RunState
     from asac.engine.runtime import make_context, project_root, store_for
-    from asac.engine.worker import RunRequest, work_once
+    from asac.engine.worker import RunRequest, prepare_checkout, work_once
+    from asac.loader.load import load_manifest
 
     manifest = _load(file)
+    root = project_root(file)
     store = store_for(file)
 
     def execute_request(req: RunRequest):  # type: ignore[no-untyped-def]
-        if req.pipeline not in manifest.pipelines:
+        run_root = root
+        run_manifest = manifest
+        forge = None
+        if req.repo:
+            # Hosted path: obtain code from the forge outside any agent sandbox.
+            sdir = state_dir(root, req.project_id)
+            forge = forge_from_vars(FileVarsStore(root / "asac.vars.yaml"), sdir / "forge-cache")
+            if forge is None:
+                raise ValueError(f"job requests repo '{req.repo}' but no forge is configured")
+            checkout_dir = sdir / "checkouts" / (req.project_id or "default")
+            run_root, _ = prepare_checkout(forge, checkout_dir, req.branch)
+            run_manifest = load_manifest(run_root / "asac.yaml")
+        if req.pipeline not in run_manifest.pipelines:
             raise ValueError(f"unknown pipeline '{req.pipeline}'")
-        ctx = make_context(manifest, req.pipeline, store, project_root(file), req.harness)
-        create_run(ctx, req.run_id)  # a run that already exists is picked up, not recreated
+        ctx = make_context(run_manifest, req.pipeline, store, run_root, req.harness, forge=forge)
+        create_run(ctx, req.run_id, request=req.request)  # picks up existing run if redelivered
+        if (
+            req.request is not None
+            and req.request.source in ("jira", "github", "gitlab")
+            and req.request.key
+            and RunState(store.audit(req.run_id)).trigger is None
+        ):
+            store.append_audit(
+                req.run_id,
+                "worker",
+                "run.triggered",
+                clock.now_iso(),
+                detail=f"{req.request.source}:{req.request.key}:issue_opened",
+            )
         return execute(ctx, req.run_id)
 
     queue = _jobs_for(file)
@@ -1219,6 +1297,12 @@ def daemon(
     host: Annotated[str, typer.Option(help="Bind address.")] = "127.0.0.1",
     port: Annotated[int, typer.Option(help="Listen port.")] = 8090,
     harness: Annotated[str | None, typer.Option(help="Harness for started runs.")] = None,
+    enqueue: Annotated[
+        bool,
+        typer.Option(
+            "--enqueue", help="Enqueue triggered runs into the job queue for `asac worker`."
+        ),
+    ] = False,
 ) -> None:
     """Serve the webhook receiver (POST /webhooks/jira, HMAC via ASAC_WEBHOOK_SECRET)."""
     from asac.daemon.app import create_app
@@ -1226,7 +1310,12 @@ def daemon(
     if not os.environ.get("ASAC_WEBHOOK_SECRET"):
         typer.echo("error: ASAC_WEBHOOK_SECRET is not set", err=True)
         raise typer.Exit(1)
-    _serve(create_app(file, harness), host, port)
+    q = _jobs_for(file) if enqueue else None
+    try:
+        _serve(create_app(file, harness, queue=q), host, port)
+    finally:
+        if q is not None:
+            q.close()
 
 
 @app.command()

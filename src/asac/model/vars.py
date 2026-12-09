@@ -29,6 +29,9 @@ RESERVED_VARS_KEYS: frozenset[str] = frozenset(
         "runner_k8s_namespace",
         "runner_k8s_pvc",
         "runner_k8s_secret",
+        "deliver",
+        "merge_role",
+        "forge_git_remote",
     }
 )
 
