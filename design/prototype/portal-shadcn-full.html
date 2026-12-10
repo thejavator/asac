@@ -1,0 +1,1489 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASAC Governance Portal · Prototype Unifié (Shadcn Design)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* =========================================================
+   Unified ASAC Portal Wireframe in the exact visual language
+   of design/prototype/run-detail-shadcn.html (Tailwind zinc +
+   indigo / red / amber / emerald, Inter + Geist Mono).
+   ========================================================= */
+:root {
+  color-scheme: light;
+
+  /* neutrals: Tailwind zinc */
+  --canvas:        #f4f4f5;
+  --surface:       #ffffff;
+  --sidebar:       #fafafa;
+  --subtle:        #f4f4f5;
+  --border:        #e4e4e7;
+  --border-strong: #d4d4d8;
+  --track:         #e4e4e7;
+  --fill-muted:    #a1a1aa;
+  --ink:           #18181b;
+  --ink-2:         #52525b;
+  --ink-3:         #a1a1aa;
+  --inverse:       #27272a;
+
+  /* semantic: indigo / red / amber / emerald */
+  --primary:       #4f46e5;
+  --primary-btn:   #4f46e5;
+  --primary-wash:  #eef2ff;
+  --danger:        #dc2626;
+  --danger-ink:    #b91c1c;
+  --danger-wash:   #fef2f2;
+  --warn:          #f59e0b;
+  --warn-ink:      #92400e;
+  --warn-wash:     #fffbeb;
+  --ok:            #059669;
+  --ok-wash:       #ecfdf5;
+
+  /* type */
+  --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* shape */
+  --r-shell: 20px;
+  --r-card:  16px;
+  --r-kpi:   14px;
+  --r-node:  12px;
+  --r-btn:   10px;
+  --r-chip:  6px;
+  --shadow-shell: 0 24px 60px -20px rgba(24,24,40,.22), 0 2px 6px rgba(24,24,40,.06);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 400 14px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  padding: 28px;
+}
+a { color: inherit; text-decoration: none; }
+button, select, textarea, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.mono { font-family: var(--mono); }
+.icon { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.icon.sm { width: 14px; height: 14px; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
+
+/* ---------- Shell ---------- */
+.app {
+  display: grid;
+  grid-template-columns: 284px minmax(0, 1fr);
+  max-width: 1480px;
+  margin: 0 auto;
+  background: var(--surface);
+  border-radius: var(--r-shell);
+  box-shadow: var(--shadow-shell);
+  overflow: hidden;
+  min-height: calc(100vh - 56px);
+}
+
+/* ---------- Sidebar ---------- */
+.side {
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  padding: 20px 16px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.ws { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
+.ws .logo {
+  width: 38px; height: 38px; border-radius: 11px; flex: none;
+  background: linear-gradient(145deg, #6366f1, #4f46e5);
+  display: grid; place-items: center; color: #fff;
+  box-shadow: 0 4px 10px -2px rgba(79,70,229,.45);
+}
+.ws .logo .icon { width: 20px; height: 20px; stroke-width: 2; }
+.ws-sel { flex: 1; min-width: 0; }
+.ws-sel select {
+  width: 100%; border: 0; background: transparent; padding: 0;
+  font-weight: 500; font-size: 14.5px; color: var(--ink); cursor: pointer;
+}
+.ws-sel span { display: block; color: var(--ink-2); font-size: 12.5px; }
+
+.search {
+  display: flex; align-items: center; gap: 8px;
+  height: 36px; padding: 0 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-btn);
+  color: var(--ink-3); font-size: 13px;
+}
+.search kbd {
+  margin-left: auto; font: 400 11px var(--mono); color: var(--ink-2);
+  background: var(--subtle); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px;
+}
+
+.eyebrow {
+  display: flex; align-items: center; justify-content: space-between;
+  font: 400 11px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-2);
+  padding: 0 10px; margin: 0 0 6px;
+}
+.eyebrow .aside { text-transform: none; letter-spacing: 0; color: var(--ink-3); }
+
+.nav { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.nav button {
+  width: 100%; text-align: left; background: transparent;
+  display: flex; align-items: center; gap: 10px;
+  height: 35px; padding: 0 10px; border-radius: var(--r-btn);
+  color: var(--ink-2); border: 1px solid transparent; font-size: 13.5px;
+}
+.nav button:hover { color: var(--ink); background: rgba(0,0,0,.03); }
+.nav button[aria-current="page"] {
+  background: var(--surface); border-color: var(--border); color: var(--ink); font-weight: 500;
+  box-shadow: 0 1px 2px rgba(24,24,40,.05);
+}
+.nav .badge {
+  margin-left: auto; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 6px;
+  display: inline-grid; place-items: center;
+  font: 400 11.5px var(--mono); color: var(--ink-2); background: var(--subtle); border: 1px solid var(--border);
+}
+.nav .badge.bad { background: var(--danger-wash); color: var(--danger-ink); border-color: #fecaca; }
+.nav .badge.warn { background: var(--warn-wash); color: var(--warn-ink); border-color: #fde68a; }
+.nav .badge.info { background: var(--primary-wash); color: var(--primary); border-color: #c7d2fe; }
+
+.activity { list-style: none; margin: 0; padding: 0 6px; display: grid; gap: 12px; }
+.activity li { display: grid; grid-template-columns: 24px minmax(0,1fr); gap: 10px; position: relative; font-size: 12.5px; color: var(--ink-2); }
+.activity li:not(:last-child)::before {
+  content: ""; position: absolute; left: 11.5px; top: 26px; bottom: -12px; width: 1px; background: var(--border-strong);
+}
+.activity b { font-weight: 500; color: var(--ink); }
+.activity time { display: block; font: 400 11.5px var(--mono); color: var(--ink-3); margin-top: 1px; }
+
+.avatar {
+  width: 24px; height: 24px; border-radius: 50%; flex: none;
+  display: grid; place-items: center;
+  font: 500 10px var(--sans); color: #fff; background: #6b7280;
+}
+.avatar.agent { background: var(--primary-wash); color: var(--primary); border: 1px solid #c7d2fe; }
+.avatar.lg { width: 32px; height: 32px; font-size: 12px; }
+.avatar.c1 { background: #5b6ee1; } .avatar.c2 { background: #0f9d8a; } .avatar.c3 { background: #b4538a; }
+
+.side-spacer { flex: 1; }
+
+.milestone {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card);
+  padding: 12px;
+}
+.milestone .head { display: flex; align-items: center; justify-content: space-between; color: var(--ink-2); font-size: 12.5px; }
+.milestone b { font-weight: 500; display: block; margin-top: 4px; font-size: 15px; }
+.milestone .meta { font: 400 12px var(--mono); color: var(--ink-2); margin: 2px 0 8px; }
+.milestone .legend { display: flex; justify-content: space-between; font: 400 11px var(--mono); color: var(--ink-3); margin-top: 6px; }
+
+.me {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  border-radius: 12px; border: 1px solid var(--border); background: var(--surface);
+}
+.me-info { flex: 1; min-width: 0; }
+.me-info select { width: 100%; border: 0; background: transparent; font-weight: 500; font-size: 13px; cursor: pointer; }
+.me-info span { display: block; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Main ---------- */
+.main { min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  display: flex; align-items: center; gap: 12px;
+  height: 62px; padding: 0 28px; border-bottom: 1px solid var(--border);
+}
+.crumbs { display: flex; align-items: center; gap: 8px; color: var(--ink-2); min-width: 0; white-space: nowrap; overflow: hidden; font-size: 13.5px; }
+.crumbs button { border: 0; background: transparent; padding: 0; color: var(--ink-2); }
+.crumbs button:hover { color: var(--ink); }
+.crumbs .sep { color: var(--ink-3); }
+.crumbs .cur { color: var(--ink); font-weight: 500; font-family: var(--mono); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.topbar .right { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
+.dot.warn { background: var(--warn); }
+
+.content { padding: 26px 28px 34px; display: grid; gap: 20px; align-content: start; }
+
+/* ---------- Page header ---------- */
+.head-row { display: flex; align-items: flex-start; gap: 20px; justify-content: space-between; flex-wrap: wrap; }
+.title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+h1 { margin: 0; font: 500 28px/1.15 var(--sans); letter-spacing: -.02em; }
+.lede { margin: 6px 0 0; font-size: 14.5px; color: var(--ink-2); max-width: 74ch; }
+.lede b { color: var(--ink); font-weight: 500; }
+
+.facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.facts li {
+  display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+  font-size: 12.5px; color: var(--ink);
+}
+.facts .k { font: 400 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+
+.btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 36px; padding: 0 14px; border-radius: var(--r-btn);
+  background: var(--surface); border: 1px solid var(--border-strong); color: var(--ink);
+  font-weight: 500; font-size: 13.5px; white-space: nowrap; transition: background .12s, border-color .12s;
+}
+.btn:hover:not(:disabled) { background: var(--subtle); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.sm { height: 32px; padding: 0 11px; font-size: 12.5px; }
+.btn.primary { background: var(--primary-btn); border-color: var(--primary-btn); color: #fff; box-shadow: 0 4px 10px -3px rgba(79,70,229,.5); }
+.btn.primary:hover:not(:disabled) { background: #4338ca; }
+.btn.dark { background: var(--inverse); border-color: var(--inverse); color: #fff; }
+.btn.danger { color: var(--danger-ink); border-color: #fecaca; background: var(--surface); }
+.btn.danger:hover:not(:disabled) { background: var(--danger-wash); }
+
+/* ---------- Chips ---------- */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px;
+  border-radius: var(--r-chip); font-size: 12px; font-weight: 500; white-space: nowrap;
+  background: var(--subtle); color: var(--ink-2); border: 1px solid transparent;
+}
+.chip.bad  { background: var(--danger-wash); color: var(--danger-ink); }
+.chip.ok   { background: var(--ok-wash); color: var(--ok); }
+.chip.warn { background: var(--warn-wash); color: var(--warn-ink); }
+.chip.info { background: var(--primary-wash); color: var(--primary); }
+.chip.dot-lead::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.chip.mono { font: 400 11.5px var(--mono); }
+
+/* ---------- Segmented tabs ---------- */
+.seg-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--subtle); border: 1px solid var(--border); border-radius: 12px; flex-wrap: wrap; }
+.seg button {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px;
+  border-radius: 9px; color: var(--ink-2); background: transparent; border: 1px solid transparent; font-size: 13px;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-current="page"] {
+  background: var(--surface); color: var(--ink); font-weight: 500;
+  border-color: var(--border); box-shadow: 0 1px 2px rgba(24,24,40,.05);
+}
+.seg .n { font: 400 11.5px var(--mono); color: var(--ink-3); }
+
+/* ---------- KPI cards ---------- */
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
+.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
+.kpi.clickable { cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+.kpi.clickable:hover { border-color: var(--border-strong); box-shadow: 0 6px 18px -12px rgba(24,24,40,.25); }
+.kpi.warn-border { border-color: #fcd34d; background: #fffdf7; }
+.kpi > .label { display: flex; align-items: center; gap: 8px; padding: 15px 16px 0; color: var(--ink-2); font-size: 13px; }
+.kpi .inner { padding: 6px 16px 15px; }
+.kpi .value { font: 500 30px/1.1 var(--sans); letter-spacing: -.02em; }
+.kpi .value .of { color: var(--ink-3); font-weight: 400; }
+.kpi .value small { font-size: 13.5px; color: var(--ink-2); letter-spacing: 0; margin-left: 4px; font-weight: 400; }
+.kpi .sub { margin: 6px 0 10px; font-size: 12.5px; color: var(--ink-2); }
+.kpi .sub .good { color: var(--ok); }
+.kpi .sub .warn { color: var(--warn-ink); }
+.kpi .barline { display: flex; align-items: center; gap: 10px; }
+.kpi .pct { font: 400 12px var(--mono); color: var(--ink-2); white-space: nowrap; }
+
+.ticks { flex: 1; height: 8px; min-width: 0; border-radius: 999px; background: var(--track); overflow: hidden; }
+.ticks > i { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
+.blocks { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; height: 14px; }
+.blocks i { border-radius: 3px; background: var(--track); display: block; }
+.blocks i.ok { background: var(--primary); }
+.blocks i.wait { background: repeating-linear-gradient(45deg, var(--warn) 0 3px, #fff 3px 5px); }
+
+/* ---------- Cards ---------- */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 22px 0; flex-wrap: wrap; }
+.card-head h2 { margin: 0; font: 500 16.5px/1.3 var(--sans); display: flex; align-items: center; gap: 10px; }
+.card-head p { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; max-width: 72ch; }
+.card-body { padding: 18px 22px 22px; }
+
+/* ---------- Decision banner (inline inside Run Detail!) ---------- */
+.decision-card {
+  background: var(--primary-wash); border: 1.5px solid var(--primary); border-radius: var(--r-card);
+  padding: 20px 22px; display: grid; gap: 14px;
+}
+.decision-card.done { background: var(--ok-wash); border-color: var(--ok); }
+.decision-card.revised { background: var(--warn-wash); border-color: var(--warn); }
+.decision-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.decision-top .kicker { font: 500 11px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--primary); }
+.decision-top h2 { margin: 3px 0 2px; font: 500 18px/1.25 var(--sans); }
+.decision-top p { margin: 0; font-size: 13px; color: var(--ink-2); }
+.decision-card textarea {
+  width: 100%; border: 1px solid #c7d2fe; border-radius: 10px; background: var(--surface);
+  padding: 10px 12px; font-size: 13.5px; resize: vertical;
+}
+.decision-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* ---------- Read-only notice ---------- */
+.notice {
+  display: flex; align-items: center; gap: 10px; padding: 12px 16px;
+  border-radius: 12px; border: 1px solid var(--border); background: var(--sidebar);
+  font-size: 13px; color: var(--ink-2);
+}
+
+/* ---------- Flow graph ---------- */
+.flow-scroll { overflow-x: auto; padding-bottom: 4px; }
+.flow { display: flex; align-items: center; min-width: 720px; padding: 4px 2px; }
+.flow .link { flex: 0 0 18px; height: 2px; border-radius: 2px; background: var(--primary); }
+.flow .link.idle { background: repeating-linear-gradient(90deg, var(--border-strong) 0 4px, transparent 4px 7px); }
+.flow .col { flex: 1 1 0; min-width: 0; display: grid; gap: 6px; }
+.flow .col > .step-no { font: 400 10.5px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); padding-left: 2px; }
+.node {
+  width: 100%; text-align: left; display: flex; align-items: center; gap: 10px; padding: 11px 12px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-node);
+  transition: box-shadow .12s, border-color .12s;
+}
+.node:hover { box-shadow: 0 4px 14px -6px rgba(24,24,40,.22); }
+.node.wait { border: 1.5px solid var(--primary); background: var(--primary-wash); }
+.node.idle { border-style: dashed; background: transparent; }
+.node[aria-current="step"] { box-shadow: 0 0 0 4px rgba(79,70,229,.14); border-color: var(--primary); }
+.node .st {
+  width: 30px; height: 30px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  background: var(--ok-wash); color: var(--ok); font-weight: 600; font-size: 13px;
+}
+.node.wait .st { background: var(--surface); color: var(--primary); border: 1px solid #c7d2fe; }
+.node.idle .st { background: var(--subtle); color: var(--ink-3); }
+.node b { display: block; font-weight: 500; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node small { display: block; font: 400 11.5px var(--mono); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Grids ---------- */
+.proj-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; }
+.proj-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card);
+  padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+  transition: border-color .12s, box-shadow .12s;
+}
+.proj-card:hover { border-color: var(--border-strong); box-shadow: 0 8px 24px -16px rgba(24,24,40,.22); }
+.proj-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.proj-stats > div { background: var(--sidebar); border: 1px solid var(--border); border-radius: 10px; padding: 9px 6px; }
+.proj-stats b { display: block; font: 500 17px/1.1 var(--mono); }
+.proj-stats span { font-size: 11.5px; color: var(--ink-2); }
+.proj-warn { background: var(--warn-wash); border: 1px solid #fde68a; color: var(--warn-ink); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; }
+
+.two { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.two-eq { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
+.three-eq { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; }
+
+/* ---------- Tables ---------- */
+.tbl-wrap { overflow-x: auto; border-top: 1px solid var(--border); margin-top: 16px; }
+.tbl-wrap.flush { margin-top: 0; border-top: 0; }
+table { width: 100%; border-collapse: collapse; min-width: 620px; }
+thead th {
+  text-align: left; font-weight: 400; font-size: 12.5px; color: var(--ink-2);
+  background: var(--sidebar); padding: 11px 16px; border-bottom: 1px solid var(--border); white-space: nowrap;
+}
+thead th:first-child, tbody td:first-child { padding-left: 22px; }
+thead th:last-child, tbody td:last-child { padding-right: 22px; }
+tbody td { padding: 14px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; font-size: 13.5px; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr.clickable { cursor: pointer; }
+tbody tr.clickable:hover td { background: #fafafa; }
+.rowname { display: flex; align-items: center; gap: 12px; }
+.rowname .bar { width: 3px; height: 34px; border-radius: 2px; background: var(--primary); flex: none; }
+.rowname .bar.warn { background: var(--warn); }
+.rowname .bar.bad { background: var(--danger); }
+.rowname .bar.ok { background: var(--ok); }
+.rowname b { font-weight: 500; display: block; line-height: 1.25; }
+.rowname small { font: 400 12px var(--mono); color: var(--ink-2); }
+.tfoot {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 12px 22px; background: var(--sidebar); border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--r-card) var(--r-card); color: var(--ink-2); font-size: 12.5px;
+}
+
+/* ---------- Markdown Prose & Files ---------- */
+.md-box {
+  background: #f8f9ff; border: 1px solid #e0e7ff; border-radius: 12px;
+  padding: 16px 18px; font-size: 13.5px; line-height: 1.6; display: grid; gap: 8px;
+}
+.md-box h3 { margin: 2px 0 0; font: 600 14.5px/1.3 var(--sans); color: var(--ink); }
+.md-box p { margin: 0; }
+.md-box ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.md-box code { font: 400 12px var(--mono); background: rgba(79,70,229,.08); color: #3730a3; padding: 1px 5px; border-radius: 5px; }
+
+.files { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.file {
+  display: grid; grid-template-columns: 34px minmax(0,1fr) auto; gap: 2px 12px; align-items: center;
+  padding: 11px 14px; border: 1px solid var(--border); border-radius: var(--r-node); background: var(--surface);
+}
+.file .ficon { grid-row: span 2; width: 34px; height: 34px; border-radius: 9px; background: var(--subtle); border: 1px solid var(--border); display: grid; place-items: center; color: var(--ink-2); font: 600 13px var(--mono); }
+.file b { font: 500 13px var(--mono); overflow-wrap: anywhere; }
+.file .digest { grid-column: 2 / -1; font: 400 11.5px var(--mono); color: var(--ink-2); }
+
+/* ---------- KV list ---------- */
+.kv { display: grid; gap: 10px; margin: 0; }
+.kv > div { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.kv > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.kv dt { color: var(--ink-2); }
+.kv dd { margin: 0; text-align: right; font-weight: 500; }
+
+/* ---------- Modal & Toast ---------- */
+.modal-bg {
+  position: fixed; inset: 0; background: rgba(24,24,40,.45);
+  display: none; place-items: center; padding: 16px; z-index: 60;
+}
+.modal-bg.open { display: grid; }
+.modal {
+  width: 100%; max-width: 520px; background: var(--surface); border-radius: 18px;
+  border: 1px solid var(--border); box-shadow: var(--shadow-shell); padding: 22px; display: grid; gap: 14px;
+}
+.modal input, .modal select, .modal textarea {
+  width: 100%; border: 1px solid var(--border-strong); border-radius: 10px; padding: 9px 11px; background: var(--surface);
+}
+.toast {
+  position: fixed; bottom: 24px; right: 24px; display: none;
+  background: var(--inverse); color: #fff; padding: 10px 16px; border-radius: 10px;
+  font-size: 13px; font-weight: 500; box-shadow: 0 12px 28px -8px rgba(0,0,0,.35); z-index: 70;
+}
+.toast.show { display: block; }
+
+@media (max-width: 1180px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .proj-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .two, .two-eq, .three-eq { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 900px) {
+  body { padding: 0; }
+  .app { grid-template-columns: minmax(0,1fr); border-radius: 0; }
+  .side { border-right: 0; border-bottom: 1px solid var(--border); }
+  .topbar, .content { padding-left: 16px; padding-right: 16px; }
+  .proj-grid, .kpis { grid-template-columns: minmax(0,1fr); }
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ================= SIDEBAR (exact run-detail-shadcn.html style) ================= -->
+  <aside class="side">
+    <div class="ws">
+      <div class="logo">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 5 3.5 7.5 8 8.5 4.5-1 8-3.5 8-8.5V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg>
+      </div>
+      <div class="ws-sel">
+        <select id="projectSelect" aria-label="Projet actif">
+          <option value="enterprise-showcase">enterprise-showcase</option>
+          <option value="api-billing">api-billing</option>
+          <option value="web-app">web-app</option>
+          <option value="mobile">mobile</option>
+        </select>
+        <span>ASAC · acme-platform</span>
+      </div>
+    </div>
+
+    <div class="search">
+      <svg class="icon sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span>Rechercher…</span>
+      <kbd>⌘K</kbd>
+    </div>
+
+    <!-- PROJECT NAV -->
+    <div>
+      <div class="eyebrow"><span>Projet</span><span class="aside" id="sideProjTag">enterprise</span></div>
+      <ul class="nav">
+        <li><button data-route="runs"><svg class="icon sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>Runs<span class="badge">2</span></button></li>
+        <li><button data-route="project-inbox"><svg class="icon sm" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Inbox<span id="bProjInbox" class="badge info">1</span></button></li>
+        <li><button data-route="errors"><svg class="icon sm" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Errors<span class="badge bad">1</span></button></li>
+        <li><button data-route="project-memory"><svg class="icon sm" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 3 2 5 3 6v3a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-3c1-1 3-3 3-6a7 7 0 0 0-7-7Z"/></svg>Mémoire<span id="bProjMem" class="badge warn">2</span></button></li>
+        <li><button data-route="project-detail"><svg class="icon sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h8"/></svg>Détail &amp; Config</button></li>
+        <li><button data-route="audit"><svg class="icon sm" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Audit trail</button></li>
+      </ul>
+    </div>
+
+    <!-- ORGANISATION NAV -->
+    <div>
+      <div class="eyebrow"><span>Organisation</span><span class="aside">acme</span></div>
+      <ul class="nav">
+        <li><button data-route="overview"><svg class="icon sm" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Overview</button></li>
+        <li><button data-route="projects"><svg class="icon sm" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>Projets (Grid)<span class="badge">4</span></button></li>
+        <li><button data-route="org-inbox"><svg class="icon sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>Inbox globale<span id="bOrgInbox" class="badge info">3</span></button></li>
+        <li><button data-route="costs"><svg class="icon sm" viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>Coûts &amp; budgets<span class="badge">182 $</span></button></li>
+        <li><button data-route="org-memory"><svg class="icon sm" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>Mémoire (org)<span id="bOrgMem" class="badge warn">4</span></button></li>
+        <li><button data-route="admin"><svg class="icon sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>Administration<span class="badge">7</span></button></li>
+      </ul>
+    </div>
+
+    <!-- ACTIVITY TIMELINE (signature touch of run-detail-shadcn.html) -->
+    <div>
+      <div class="eyebrow"><span>Activité récente</span><span class="aside">live</span></div>
+      <ul class="activity">
+        <li>
+          <span class="avatar agent">AI</span>
+          <div><b>reviewer</b> a terminé <span class="mono">run_feature_0002</span><time>il y a 3 min</time></div>
+        </li>
+        <li>
+          <span class="avatar c2">PO</span>
+          <div><b>Product owner</b> a approuvé <span class="mono">requirements</span><time>il y a 14 min</time></div>
+        </li>
+        <li>
+          <span class="avatar c1">AM</span>
+          <div><b>A. Martin</b> a promu 1 note mémoire<time>il y a 2 h</time></div>
+        </li>
+      </ul>
+    </div>
+
+    <div class="side-spacer"></div>
+
+    <!-- SIDEBAR BUDGET CARD (milestone widget from run-detail-shadcn.html) -->
+    <div class="milestone">
+      <div class="head"><span>Budget mensuel</span><span class="mono">61 %</span></div>
+      <b class="mono">182,40 $ <span style="color:var(--ink-3);font-weight:400">/ 300 $</span></b>
+      <div class="meta">64 runs · 3 non mesurés</div>
+      <div class="ticks"><i style="width:61%"></i></div>
+      <div class="legend"><span>Vérifié P8</span><span>30 jours</span></div>
+    </div>
+
+    <!-- PERSONA FOOTER -->
+    <div class="me">
+      <span id="meAvatar" class="avatar lg c1">TL</span>
+      <div class="me-info">
+        <select id="roleSelect" aria-label="Changer de rôle">
+          <option value="tech_lead">Tech Lead</option>
+          <option value="product_owner">Product Owner</option>
+          <option value="admin">Admin</option>
+          <option value="manager">Manager (FinOps)</option>
+        </select>
+        <span id="meSub">tech_lead · enterprise-showcase</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN COLUMN ================= -->
+  <div class="main">
+    <header class="topbar">
+      <nav id="crumbs" class="crumbs" aria-label="Breadcrumb"></nav>
+      <div class="right">
+        <span style="display:inline-flex;align-items:center;gap:6px"><i class="dot"></i>Worker Docker actif</span>
+        <button class="btn primary sm" onclick="openStartModal()">+ Start a run</button>
+      </div>
+    </header>
+
+    <main id="viewRoot" class="content"></main>
+  </div>
+</div>
+
+<!-- Start Run Modal -->
+<div id="startModal" class="modal-bg">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2 style="margin:0;font:500 18px var(--sans)">Démarrer un run</h2>
+      <button class="btn sm" onclick="closeStartModal()">Fermer</button>
+    </div>
+    <label style="display:grid;gap:6px;font-size:13px">
+      <span>Pipeline</span>
+      <select>
+        <option>feature — Ticket → Spec → Dev (loop) → Review (readonly) → PR</option>
+        <option>bugfix-tdd — Reproduce red test → Fix → Verify → PR</option>
+      </select>
+    </label>
+    <label style="display:grid;gap:6px;font-size:13px">
+      <span>Request (écrite dans REQUEST.md)</span>
+      <textarea rows="3" placeholder="Décris la fonctionnalité ou la correction attendue…"></textarea>
+    </label>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn" onclick="closeStartModal()">Annuler</button>
+      <button class="btn primary" onclick="closeStartModal();toast('Run mis en file PostgreSQL — pris en charge par le worker Docker')">Lancer le run</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const state = {
+  route: "run-detail",
+  project: "enterprise-showcase",
+  role: "tech_lead",
+  runId: "run_feature_0002",
+  runTab: "steps",
+  selectedStep: "review",
+  cameFromInbox: false,
+  inboxFilter: "all",
+  projectsLayout: "grid",
+  projectConfigTab: "general",
+  memoryTab: "pending",
+  adminTab: "members",
+  decisions: [
+    {
+      id: "gate_run_feature_0002_review",
+      runId: "run_feature_0002",
+      project: "enterprise-showcase",
+      pipeline: "feature",
+      step: "review",
+      title: "apply_discount(amount_ht, discount_pct) dans app/billing.py",
+      roleRequired: "tech_lead",
+      sla: "expire dans 18h",
+      sha: "05ba5651",
+      tokens: "412 300",
+      cost: "0,64 $",
+      pr: "#3 (open)",
+      trigger: "Web request",
+      created: "2026-12-10T16:40:12Z",
+      status: "pending",
+      steps: [
+        { id: "requirements", label: "requirements", status: "done", gate: "product_owner · approuvé", hooks: ["pre_tool no-secrets (passed)", "post_step spec-present (docs/specs/run_feature_0002/SPEC.md)"], files: [{ path: "docs/specs/run_feature_0002/SPEC.md", size: "2.4 KB", digest: "sha256:81f0…9a2c" }], output: "J'ai mis à jour `docs/specs/run_feature_0002/SPEC.md` suite aux précisions du PO :\n- **Remise avant TVA :** `discounted_ht = round(amount_ht * (1 - discount_pct / 100), 2)` puis `TTC = round(discounted_ht + vat(discounted_ht, rate), 2)`.\n- **`amount_ht < 0` :** lève `ValueError` quelle que soit la remise." },
+        { id: "development", label: "development", status: "done", gate: "automated (auto-dev.rego) · approuvé", hooks: ["pre_tool no-secrets (passed)", "post_step tests-green (Ran 30 tests in 0.001s · OK)"], files: [{ path: "app/billing.py", size: "1.9 KB", digest: "sha256:4c2e…77b1" }, { path: "tests/test_billing.py", size: "4.6 KB", digest: "sha256:b091…e18d" }], output: "### Résumé de l'implémentation\n- Ajout de `apply_discount(amount_ht, discount_pct, rate=0.20) -> float` avec validation amont (`math.isfinite`, bornes `[0, 100]`, montants négatifs).\n- Ajout de 15 tests unitaires dans `ApplyDiscountTest` (30/30 tests verts)." },
+        { id: "review", label: "review", status: "wait", gate: "tech_lead · en attente", hooks: ["pre_tool no-secrets (passed)"], files: [], output: "### Review : `run_feature_0002`, `apply_discount`\n**Verdict : approve.** Aucun défaut bloquant. Les 30 tests passent et le code est conforme à `docs/specs/run_feature_0002/SPEC.md`.\n- **Conformité :** remise sur HT avant TVA, arrondi au centime, `ValueError` sur entrées négatives ou `NaN`.\n- **Point non bloquant :** `rate=inf` accepté (cohérent avec `vat()`).\n- **Sécurité :** fonction pure sans I/O ni secrets." },
+        { id: "__merge", label: "Merge PR #3", status: "idle", gate: "product_owner · après review", hooks: [], files: [], output: "" }
+      ]
+    },
+    {
+      id: "gate_run_billing_0014_requirements",
+      runId: "run_billing_0014",
+      project: "api-billing",
+      pipeline: "feature",
+      step: "requirements",
+      title: "Export CSV mensuel des factures filtré par trimestre",
+      roleRequired: "product_owner",
+      sla: "expire dans 6h",
+      sha: "91c4a210",
+      tokens: "118 400",
+      cost: "0,18 $",
+      pr: null,
+      trigger: "Jira PAY-142",
+      created: "2026-12-10T17:15:04Z",
+      status: "pending",
+      steps: [
+        { id: "requirements", label: "requirements", status: "wait", gate: "product_owner · en attente", hooks: ["pre_tool no-secrets (passed)", "post_step spec-present (passed)"], files: [{ path: "docs/specs/run_billing_0014/SPEC.md", size: "3.1 KB", digest: "sha256:91c4…a210" }], output: "### SPEC · Export CSV trimestriel\n- Endpoint `GET /invoices/export.csv?quarter=2026-Q4` en streaming.\n- 7 critères d'acceptation couvrant UTF-8 BOM Excel et plafond 10 000 lignes." },
+        { id: "development", label: "development", status: "idle", gate: "automated", hooks: [], files: [], output: "" },
+        { id: "review", label: "review", status: "idle", gate: "tech_lead", hooks: [], files: [], output: "" },
+        { id: "__merge", label: "Merge PR", status: "idle", gate: "product_owner", hooks: [], files: [], output: "" }
+      ]
+    },
+    {
+      id: "gate_run_web_0009__merge",
+      runId: "run_web_0009",
+      project: "web-app",
+      pipeline: "bugfix-tdd",
+      step: "__merge",
+      title: "Corriger la double soumission sur le bouton Payer",
+      roleRequired: "product_owner",
+      sla: "expire dans 2h",
+      sha: "77be3f19",
+      tokens: "265 100",
+      cost: "0,42 $",
+      pr: "#41 (CI verte)",
+      trigger: "GitHub #40",
+      created: "2026-12-10T15:02:33Z",
+      status: "pending",
+      steps: [
+        { id: "reproduce", label: "reproduce", status: "done", gate: "none", hooks: ["pre_tool no-secrets (passed)"], files: [{ path: "src/checkout/PayButton.test.tsx", size: "1.4 KB", digest: "sha256:2a11…90ef" }], output: "Test rouge commité reproduisant la double requête `POST /checkout`." },
+        { id: "fix", label: "fix", status: "done", gate: "none", hooks: ["post_step tests-green (passed)"], files: [{ path: "src/checkout/PayButton.tsx", size: "2.1 KB", digest: "sha256:77be…3f19" }], output: "Bouton désactivé durant la mutation (`tests/**` verrouillé par `denyWritePaths`)." },
+        { id: "verify", label: "verify", status: "done", gate: "tech_lead · approuvé", hooks: [], files: [], output: "**Verdict : approve.** Correctif minimal, aucun effet de bord." },
+        { id: "__merge", label: "Merge PR #41", status: "wait", gate: "product_owner · en attente", hooks: [], files: [], output: "PR #41 prête à fusionner (statut `asac/verified` signé DSSE, 4-yeux satisfait)." }
+      ]
+    }
+  ],
+  projects: [
+    { id: "enterprise-showcase", name: "enterprise-showcase", product: "Billing Suite", repo: "github.com/thejavator/asac-enterprise-showcase", branch: "main", forge: "GitHub (api.github.com)", tracker: "GitHub Issues", status: "ok", statusLabel: "Connecté", active: 1, gates: 1, monthCost: "42 $", webhook: "200 OK · il y a 12 min" },
+    { id: "api-billing", name: "api-billing", product: "Billing Suite", repo: "github.com/acme/api-billing", branch: "main", forge: "GitHub Enterprise", tracker: "Jira (PAY-*)", status: "ok", statusLabel: "Connecté", active: 2, gates: 1, monthCost: "104 $", webhook: "200 OK · il y a 4 min" },
+    { id: "web-app", name: "web-app", product: "Billing Suite", repo: "github.com/acme/web-app", branch: "main", forge: "GitHub Enterprise", tracker: "Jira (WEB-*)", status: "ok", statusLabel: "Connecté", active: 0, gates: 1, monthCost: "62 $", webhook: "200 OK · il y a 1 h" },
+    { id: "mobile", name: "mobile", product: "Mobile Apps", repo: "github.com/acme/mobile", branch: "develop", forge: "GitHub Enterprise", tracker: "Jira (MOB-*)", status: "warn", statusLabel: "Droits insuffisants", warning: "Le jeton n'a pas le droit d'ouvrir des PR (pull_requests:write manquant).", active: 0, gates: 0, monthCost: "16 $", webhook: "403 Forbidden" }
+  ],
+  memories: [
+    { id: "m1", project: "enterprise-showcase", scope: "Projet", cat: "Règle métier", status: "pending", source: "run_feature_0002 · review · 05ba5651", title: "Arrondir le HT remisé au centime avant la TVA", body: "Toujours calculer discounted_ht = round(amount_ht * (1 - discount_pct / 100), 2) avant d'appeler vat(). Rejeter NaN et ±inf sur les montants et taux.", review: "Revue dans 90 j" },
+    { id: "m2", project: "enterprise-showcase", scope: "Projet", cat: "Piège connu", status: "pending", source: "run_feature_0001 · development · d9c80cf9", title: "Passer -s tests à unittest discover", body: "Sans -s tests lorsque tests/__init__.py est absent, python3 -m unittest discover exécute 0 tests.", review: "Revue dans 180 j" },
+    { id: "m3", project: "api-billing", scope: "Organisation", cat: "Sécurité", status: "pending", source: "run_web_0009 · review · 77be3f19", title: "Interdire dangerouslySetInnerHTML dans le portail", body: "La CSP stricte bloque les scripts inline ; tout rendu Markdown doit utiliser des éléments React purs et n'autoriser que les liens https://.", review: "Permanent" },
+    { id: "m4", project: "api-billing", scope: "Projet", cat: "Architecture", status: "pending", source: "run_billing_0014 · requirements · 91c4a210", title: "Streamer les exports CSV au-delà de 1 000 lignes", body: "Utiliser StreamingResponse pour les exports comptables afin de respecter la limite mémoire 512 Mo des pods.", review: "Revue dans 90 j" },
+    { id: "m5", project: "enterprise-showcase", scope: "Organisation", cat: "Convention", status: "approved", source: "Approuvé par A. Martin (OIDC) · 2026-12-08", title: "Versionner les specs dans docs/specs/<run_id>/SPEC.md", body: "Évite toute collision entre runs successifs mergés sur main et conserve l'historique complet dans Git.", review: "Valide · revu il y a 2 j" },
+    { id: "m6", project: "enterprise-showcase", scope: "Projet", cat: "Piège connu", status: "dismissed", source: "Écarté par Tech Lead · motif : affaiblit la gouvernance", title: "Ignorer les hooks lents sur les petits correctifs", body: "Proposition écartée : les hooks post_step ne doivent jamais être contournés.", review: "Archivé" }
+  ]
+};
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => el.classList.remove("show"), 2800);
+}
+
+function renderMd(raw) {
+  if (!raw) return `<div style="color:var(--ink-3);font-size:13px">Aucune sortie enregistrée pour cette étape.</div>`;
+  const esc = raw.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const lines = esc.split("\n");
+  let out = [];
+  let inList = false;
+  const inline = (s) => s
+    .replace(/\*\*`([^`]+)`\*\*/g, '<strong><code>$1</code></strong>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+  for (const line of lines) {
+    if (line.startsWith("- ")) {
+      if (!inList) { out.push("<ul>"); inList = true; }
+      out.push(`<li>${inline(line.slice(2))}</li>`);
+    } else {
+      if (inList) { out.push("</ul>"); inList = false; }
+      if (line.startsWith("### ")) out.push(`<h3>${inline(line.slice(4))}</h3>`);
+      else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+    }
+  }
+  if (inList) out.push("</ul>");
+  return `<div class="md-box">${out.join("")}</div>`;
+}
+
+function syncChrome() {
+  const roleMap = {
+    tech_lead: { init: "TL", cls: "c1", sub: `tech_lead · ${state.project}` },
+    product_owner: { init: "PO", cls: "c2", sub: `product_owner · ${state.project}` },
+    admin: { init: "AD", cls: "c3", sub: "admin · Organisation" },
+    manager: { init: "MG", cls: "c2", sub: "manager · FinOps agrégé" }
+  }[state.role];
+  const av = document.getElementById("meAvatar");
+  av.textContent = roleMap.init;
+  av.className = `avatar lg ${roleMap.cls}`;
+  document.getElementById("meSub").textContent = roleMap.sub;
+  document.getElementById("sideProjTag").textContent = state.project.split("-")[0];
+
+  document.getElementById("bProjInbox").textContent = state.decisions.filter((d) => d.status === "pending" && d.project === state.project).length;
+  document.getElementById("bOrgInbox").textContent = state.decisions.filter((d) => d.status === "pending").length;
+  document.getElementById("bProjMem").textContent = state.memories.filter((m) => m.status === "pending" && m.project === state.project).length;
+  document.getElementById("bOrgMem").textContent = state.memories.filter((m) => m.status === "pending").length;
+
+  document.querySelectorAll(".nav button").forEach((b) => {
+    const active = b.dataset.route === state.route || (state.route === "run-detail" && b.dataset.route === (state.cameFromInbox ? "org-inbox" : "runs"));
+    if (active) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+
+  const c = document.getElementById("crumbs");
+  if (state.route === "run-detail") {
+    c.innerHTML = `${state.cameFromInbox ? `<button onclick="go('org-inbox')">Inbox</button><span class="sep">/</span>` : `<button onclick="go('projects')">Projets</button><span class="sep">/</span><button onclick="go('runs')">${state.project}</button><span class="sep">/</span>`}<span class="cur">${state.runId}</span>`;
+  } else {
+    const names = {
+      runs: "Runs", "project-inbox": "Inbox projet", "org-inbox": "Inbox globale",
+      errors: "Errors", "project-memory": "Mémoire projet", "org-memory": "Mémoire organisation",
+      "project-detail": "Détail & Config", audit: "Audit trail",
+      overview: "Overview", projects: "Projets (Grid)", costs: "Coûts & budgets", admin: "Administration"
+    };
+    c.innerHTML = `<button onclick="go('overview')">acme-platform</button><span class="sep">/</span><span class="cur">${names[state.route] || state.route}</span>`;
+  }
+}
+
+/* ==================== 1. INBOX (FULL WIDTH -> NO LEFT LIST) ==================== */
+function viewInbox(scope) {
+  const pending = state.decisions.filter((d) => d.status === "pending" && (scope === "org" || d.project === state.project));
+  const list = state.inboxFilter === "mine" ? pending.filter((d) => d.roleRequired === state.role || state.role === "admin") : pending;
+
+  return `
+    <div class="head-row">
+      <div>
+        <div class="title"><h1>${scope === "org" ? "Inbox décisions" : `Inbox · ${state.project}`}</h1><span class="chip info">${pending.length} en attente</span></div>
+        <p class="lede">Liste pleine largeur. Cliquer sur une décision ouvre <b>directement son écran de Run</b> en pleine page avec la carte de décision intégrée — sans colonne latérale compressée.</p>
+      </div>
+      <div class="seg">
+        <button aria-current="${state.inboxFilter === 'all' ? 'page' : ''}" onclick="setInboxFilter('all')">Toutes <span class="n">${pending.length}</span></button>
+        <button aria-current="${state.inboxFilter === 'mine' ? 'page' : ''}" onclick="setInboxFilter('mine')">Pour mon rôle</button>
+      </div>
+    </div>
+
+    ${state.role === "manager" ? `<div class="notice">Périmètre Manager : vous voyez la file des décisions et les SLA, sans accès aux diffs ni au code source.</div>` : ""}
+
+    <div class="card">
+      <div class="tbl-wrap flush">
+        <table>
+          <thead><tr><th>Décision / Run</th><th>Projet</th><th>Étape</th><th>Rôle requis</th><th>SLA</th><th style="text-align:right">Action</th></tr></thead>
+          <tbody>
+            ${list.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:32px">Aucune décision en attente.</td></tr>` : list.map((d) => {
+              const stepLabel = d.step === "__merge" ? `Merge PR ${d.pr || ""}` : d.step;
+              const canAct = state.role === d.roleRequired || state.role === "admin";
+              return `
+                <tr class="clickable" onclick="openRun('${d.runId}', true)">
+                  <td>
+                    <div class="rowname">
+                      <span class="bar ${d.step === '__merge' ? 'ok' : ''}"></span>
+                      <div><b>${d.title}</b><small>${d.runId} · commit ${d.sha} · ${d.cost}</small></div>
+                    </div>
+                  </td>
+                  <td><span class="chip">${d.project}</span></td>
+                  <td><span class="chip info">${stepLabel}</span></td>
+                  <td><span class="chip mono">${d.roleRequired}</span></td>
+                  <td><span class="chip warn dot-lead">${d.sla}</span></td>
+                  <td style="text-align:right">
+                    <span class="btn sm ${canAct ? 'primary' : ''}">${canAct ? 'Examiner &amp; décider →' : 'Consulter →'}</span>
+                  </td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+      <div class="tfoot">
+        <span>Gouvernance G1/G6/G12 : toute décision est liée au condensé d'action (<span class="mono">actionDigest</span>) et signée OIDC.</span>
+        <span class="mono">Source : Vérifié (Docker worker)</span>
+      </div>
+    </div>
+  `;
+}
+
+/* ==================== 2. RUN DETAIL WITH INLINE DECISION ==================== */
+function viewRunDetail() {
+  const d = state.decisions.find((x) => x.runId === state.runId) || state.decisions[0];
+  const doneCount = d.steps.filter((s) => s.status === "done").length;
+  const cur = d.steps.find((s) => s.id === state.selectedStep) || d.steps[0];
+  const canAct = d.status === "pending" && (state.role === d.roleRequired || state.role === "admin");
+  const stepLabel = d.step === "__merge" ? `Merge PR ${d.pr || ""}` : d.step;
+  const nextPending = state.decisions.find((x) => x.status === "pending" && x.runId !== d.runId);
+
+  return `
+    ${state.cameFromInbox ? `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <button class="btn sm" onclick="go('org-inbox')">← Retour à l'Inbox</button>
+        ${nextPending ? `<button class="btn sm" onclick="openRun('${nextPending.runId}', true)">Décision suivante (${nextPending.runId}) →</button>` : ""}
+      </div>
+    ` : ""}
+
+    <div class="head-row">
+      <div>
+        <div class="title">
+          <h1>${d.pipeline}</h1>
+          ${d.status === "pending" ? `<span class="chip warn dot-lead">Gate waiting · ${stepLabel}</span>` : d.status === "approved" ? `<span class="chip ok dot-lead">Approuvé</span>` : `<span class="chip bad dot-lead">Révision demandée</span>`}
+        </div>
+        <p class="lede">${d.title}</p>
+        <ul class="facts">
+          <li><span class="k">Run</span><span class="mono">${d.runId}</span></li>
+          <li><span class="k">Projet</span>${d.project}</li>
+          <li><span class="k">Trigger</span>${d.trigger}</li>
+          ${d.pr ? `<li><span class="k">PR</span><span class="mono">${d.pr}</span></li>` : ""}
+          <li><span class="k">Created</span><span class="mono">${d.created}</span></li>
+        </ul>
+      </div>
+      <div class="btns">
+        <button class="btn" onclick="toast('Commande CLI copiée : asac checkout ${d.runId}')">Take over CLI</button>
+        <button class="btn danger" onclick="toast('Arrêt du run audité')">Stop run</button>
+      </div>
+    </div>
+
+    <!-- 4 KPI CARDS (exact run-detail-shadcn.html nested KPI style) -->
+    <div class="kpis">
+      <div class="kpi">
+        <div class="label">Steps done</div>
+        <div class="inner">
+          <div class="value">${doneCount}<span class="of">/${d.steps.length}</span></div>
+          <div class="sub">${doneCount} terminées · ${d.status === 'pending' ? '1 gate ouverte' : 'en cours'}</div>
+          <div class="barline">
+            <div class="blocks">${d.steps.map((s) => `<i class="${s.status === 'done' ? 'ok' : s.status === 'wait' ? 'wait' : ''}"></i>`).join("")}</div>
+            <span class="pct">${Math.round((doneCount / d.steps.length) * 100)}%</span>
+          </div>
+        </div>
+      </div>
+      <div class="kpi">
+        <div class="label">Decisions</div>
+        <div class="inner">
+          <div class="value">${doneCount} <small>approuvées</small></div>
+          <div class="sub"><span class="${d.status === 'pending' ? 'warn' : 'good'}">${d.status === 'pending' ? '1 en attente (' + d.roleRequired + ')' : 'Aucune en attente'}</span></div>
+          <div class="barline"><span class="chip mono">4-yeux G6</span><span class="chip ok">OIDC</span></div>
+        </div>
+      </div>
+      <div class="kpi">
+        <div class="label">Evidence</div>
+        <div class="inner">
+          <div class="value">${doneCount}<span class="of">/${d.steps.length}</span></div>
+          <div class="sub"><span class="good">Vérifié</span> · digest ${d.sha}</div>
+          <div class="barline"><span class="chip ok">Hooks verts</span><span class="chip mono">DSSE</span></div>
+        </div>
+      </div>
+      <div class="kpi">
+        <div class="label">Spend</div>
+        <div class="inner">
+          <div class="value">${d.cost}</div>
+          <div class="sub">${d.tokens} tokens · plafond 10,00 $</div>
+          <div class="barline"><div class="ticks"><i style="width:18%"></i></div><span class="pct">6,4%</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- INLINE DECISION CARD (directly on Run Detail — replaces separate Decision Room!) -->
+    <div class="decision-card ${d.status === 'approved' ? 'done' : d.status === 'rejected' ? 'revised' : ''}">
+      <div class="decision-top">
+        <div>
+          <div class="kicker">Décision intégrée au run · Gate ${stepLabel}</div>
+          <h2>${d.status === 'pending' ? `Validation requise (${d.roleRequired})` : d.status === 'approved' ? 'Gate approuvée — worker relancé' : 'Révision demandée — agent relancé'}</h2>
+          <p>En cas de rejet, tes précisions sont réinjectées automatiquement dans le brief de l'agent (<span class="mono">${d.id}</span> · <span class="mono">sha256:${d.sha}…</span>).</p>
+        </div>
+        <div class="btns">
+          <span class="chip warn">${d.sla}</span>
+          <span class="chip mono">role: ${d.roleRequired}</span>
+        </div>
+      </div>
+      ${d.status === "pending" ? `
+        <textarea id="decNote" rows="2" placeholder="Note d'approbation (optionnelle) ou précisions obligatoires si tu demandes une révision…"></textarea>
+        <div class="decision-foot">
+          <span style="font-size:12.5px;color:var(--ink-2)">${canAct ? "Votre rôle autorise cette décision (vérification OIDC + actionDigest côté serveur)." : `Lecture seule : bascule sur "${d.roleRequired}" en bas à gauche pour décider.`}</span>
+          <div class="btns">
+            <button class="btn danger" ${canAct ? "" : "disabled"} onclick="decideRun('${d.runId}', 'rejected')">Rejeter &amp; réviser</button>
+            <button class="btn primary" ${canAct ? "" : "disabled"} onclick="decideRun('${d.runId}', 'approved')">Approuver la gate</button>
+          </div>
+        </div>
+      ` : ""}
+    </div>
+
+    <!-- FLOW GRAPH (exact run-detail-shadcn.html .flow card) -->
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Pipeline execution</h2><p>Clique sur une étape pour inspecter ses hooks, son rapport Markdown et ses livrables.</p></div>
+        <span class="chip mono">mode: delegate · docker</span>
+      </div>
+      <div class="card-body">
+        <div class="flow-scroll">
+          <div class="flow">
+            ${d.steps.map((s, idx) => `
+              ${idx > 0 ? `<div class="link ${s.status === 'idle' ? 'idle' : ''}"></div>` : ""}
+              <div class="col">
+                <div class="step-no">Step ${idx + 1}</div>
+                <button class="node ${s.status}" aria-current="${s.id === cur.id ? 'step' : ''}" onclick="selectStep('${s.id}')">
+                  <span class="st">${s.status === 'done' ? '✓' : s.status === 'wait' ? '⏳' : '○'}</span>
+                  <div class="t"><b>${s.label}</b><small>${s.status === 'done' ? 'Done' : s.status === 'wait' ? 'Decision needed' : 'Pending'}</small></div>
+                </button>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SEGMENTED TABS (existing RunDetail tabs preserved!) -->
+    <div class="seg-row">
+      <div class="seg">
+        ${[
+          ["steps", "Steps"],
+          ["output", `Output (${d.steps.filter((s) => s.output).length})`],
+          ["deliverables", "Deliverables (3)"],
+          ["hooks", "Hooks (5)"],
+          ["evidence", "Evidence (3)"],
+          ["audit", "Audit (42)"]
+        ].map(([id, label]) => `<button aria-current="${state.runTab === id ? 'page' : ''}" onclick="setRunTab('${id}')">${label}</button>`).join("")}
+      </div>
+      <span class="chip mono">asac verify : verified</span>
+    </div>
+
+    ${state.runTab === "steps" ? `
+      <div class="two">
+        <div class="card">
+          <div class="card-head">
+            <div><h2>${cur.label}</h2><p>Gate : <span class="mono">${cur.gate}</span></p></div>
+            <span class="chip ${cur.status === 'done' ? 'ok' : cur.status === 'wait' ? 'warn' : ''}">${cur.status}</span>
+          </div>
+          <div class="card-body" style="display:grid;gap:16px">
+            <div>
+              <div class="eyebrow" style="padding:0"><span>Rapport de l'agent (Markdown)</span></div>
+              ${renderMd(cur.output)}
+            </div>
+            <div>
+              <div class="eyebrow" style="padding:0"><span>Hooks</span></div>
+              ${cur.hooks.length === 0 ? `<div style="color:var(--ink-3);font-size:13px">Aucun hook exécuté sur cette étape.</div>` : `<ul class="files">${cur.hooks.map((h) => `<li class="file"><span class="ficon" style="color:var(--ok)">✓</span><b>${h}</b><span class="chip ok">passed</span><span class="digest">exécuté hors sandbox agent</span></li>`).join("")}</ul>`}
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h2>Livrables &amp; fichiers</h2><p>Lecture inline depuis la forge / le worktree.</p></div></div>
+          <div class="card-body">
+            ${cur.files.length === 0 ? `<div style="color:var(--ink-3);font-size:13px">Aucun fichier modifié (étape lecture seule ou en attente).</div>` : `
+              <ul class="files">
+                ${cur.files.map((f) => `
+                  <li class="file">
+                    <span class="ficon">F</span>
+                    <b>${f.path}</b>
+                    <button class="btn sm" onclick="toast('Aperçu inline de ${f.path}')">View</button>
+                    <span class="digest">${f.size} · ${f.digest}</span>
+                  </li>
+                `).join("")}
+              </ul>
+            `}
+          </div>
+        </div>
+      </div>
+    ` : state.runTab === "output" ? `
+      <div class="card">
+        <div class="card-head"><div><h2>Agent output (Markdown)</h2><p>Résumé humain formaté de chaque étape exécutée automatiquement (autorun ou delegate).</p></div></div>
+        <div class="card-body" style="display:grid;gap:18px">
+          ${d.steps.filter((s) => s.output).map((s) => `<div style="display:grid;gap:8px"><div class="eyebrow" style="padding:0"><span>${s.label}</span></div>${renderMd(s.output)}</div>`).join("")}
+        </div>
+      </div>
+    ` : `
+      <div class="card"><div class="card-body" style="color:var(--ink-2)">Onglet existant <b>${state.runTab}</b> conservé à l'identique du portail ASAC actuel (prévisualisation inline des livrables, moments des hooks, preuves vérifiées et audit chaîné V4).</div></div>
+    `}
+  `;
+}
+
+/* ==================== 3. PROJECTS GRID (+ TABLE TOGGLE) ==================== */
+function viewProjects() {
+  return `
+    <div class="head-row">
+      <div>
+        <div class="title"><h1>Projets</h1><span class="chip">${state.projects.length} dépôts</span></div>
+        <p class="lede">Vue en grille des dépôts connectés au workspace, avec statut de connexion forge, activité temps réel et coût mensuel.</p>
+      </div>
+      <div class="btns">
+        <div class="seg">
+          <button aria-current="${state.projectsLayout === 'grid' ? 'page' : ''}" onclick="setProjLayout('grid')">Grille</button>
+          <button aria-current="${state.projectsLayout === 'list' ? 'page' : ''}" onclick="setProjLayout('list')">Tableau</button>
+        </div>
+        <button class="btn primary" onclick="toast('Wizard Jour 0 : créer sur la forge depuis un Golden Path OCI ou importer un dépôt existant')">+ Nouveau projet</button>
+      </div>
+    </div>
+
+    ${state.projectsLayout === "grid" ? `
+      <div class="proj-grid">
+        ${state.projects.map((p) => `
+          <div class="proj-card">
+            <div style="display:grid;gap:12px">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+                <div style="min-width:0">
+                  <b style="font-size:16px;font-weight:500;display:block">${p.name}</b>
+                  <span class="mono" style="font-size:12px;color:var(--ink-2);word-break:break-all">${p.repo}</span>
+                </div>
+                <span class="chip ${p.status === 'ok' ? 'ok' : 'warn'} dot-lead">${p.statusLabel}</span>
+              </div>
+              <div style="font-size:12.5px;color:var(--ink-2)">Produit : <b style="color:var(--ink);font-weight:500">${p.product}</b> · branche <span class="mono">${p.branch}</span></div>
+              ${p.warning ? `
+                <div class="proj-warn">${p.warning} <button style="border:0;background:transparent;text-decoration:underline;font-weight:600;padding:0;margin-left:4px" onclick="openProject('${p.id}')">Reconnecter</button></div>
+              ` : `
+                <div class="proj-stats">
+                  <div><b>${p.active}</b><span>en cours</span></div>
+                  <div><b>${p.gates}</b><span>gate</span></div>
+                  <div><b>${p.monthCost}</b><span>mois</span></div>
+                </div>
+              `}
+            </div>
+            <div class="btns" style="padding-top:12px;border-top:1px solid var(--border)">
+              <button class="btn sm dark" onclick="pickProj('${p.id}', 'runs')">Runs</button>
+              <button class="btn sm" onclick="openProject('${p.id}')">Détail &amp; Config</button>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    ` : `
+      <div class="card"><div class="tbl-wrap flush">
+        <table>
+          <thead><tr><th>Projet</th><th>Produit</th><th>Statut</th><th>Activité</th><th>Coût / mois</th><th style="text-align:right">Actions</th></tr></thead>
+          <tbody>
+            ${state.projects.map((p) => `
+              <tr>
+                <td><div class="rowname"><span class="bar ${p.status === 'ok' ? 'ok' : 'warn'}"></span><div><b>${p.name}</b><small>${p.repo}</small></div></div></td>
+                <td>${p.product}</td>
+                <td><span class="chip ${p.status === 'ok' ? 'ok' : 'warn'} dot-lead">${p.statusLabel}</span></td>
+                <td class="mono">${p.active} actifs · ${p.gates} gate</td>
+                <td class="mono">${p.monthCost}</td>
+                <td style="text-align:right"><button class="btn sm" onclick="openProject('${p.id}')">Détail &amp; Config</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div></div>
+    `}
+    <div class="notice">Seul un Admin connecte ou archive un dépôt. Les projets hors de votre périmètre n'apparaissent pas (et répondent 404).</div>
+  `;
+}
+
+/* ==================== 4. PROJECT DETAIL (URLs, VARS, PIPELINE, GOV) ==================== */
+function viewProjectDetail() {
+  const p = state.projects.find((x) => x.id === state.project) || state.projects[0];
+  return `
+    <div class="head-row">
+      <div>
+        <div class="title"><h1>${p.name}</h1><span class="chip ${p.status === 'ok' ? 'ok' : 'warn'} dot-lead">${p.statusLabel}</span></div>
+        <p class="lede">Configuration centralisée du projet : URLs forge/tracker, variables <span class="mono">asac.vars.yaml</span>, manifeste <span class="mono">asac.yaml</span> et règles d'accès.</p>
+      </div>
+      <div class="btns">
+        <button class="btn" onclick="toast('Probe Forge + Tracker réussi (175 ms)')">Tester connexions</button>
+        <button class="btn primary" onclick="go('runs')">Voir les runs</button>
+      </div>
+    </div>
+
+    <div class="seg">
+      ${[
+        ["general", "URLs & Connexions"],
+        ["vars", "Variables (asac.vars.yaml)"],
+        ["pipeline", "Pipeline (asac.yaml)"],
+        ["gov", "Gouvernance & Accès"]
+      ].map(([id, label]) => `<button aria-current="${state.projectConfigTab === id ? 'page' : ''}" onclick="setProjTab('${id}')">${label}</button>`).join("")}
+    </div>
+
+    ${state.projectConfigTab === "general" ? `
+      <div class="two-eq">
+        <div class="card">
+          <div class="card-head"><div><h2>Dépôt &amp; Forge</h2><p>Source de vérité du code et livraison PR/MR.</p></div></div>
+          <div class="card-body">
+            <dl class="kv">
+              <div><dt>URL dépôt Git</dt><dd class="mono">${p.repo}</dd></div>
+              <div><dt>Branche protégée</dt><dd class="mono">${p.branch}</dd></div>
+              <div><dt>Adaptateur Forge</dt><dd>${p.forge}</dd></div>
+              <div><dt>Livraison auto</dt><dd><span class="chip ok">deliver: true</span></dd></div>
+            </dl>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h2>Tracker, Webhooks &amp; Produit</h2><p>Déclenchement automatique et rattachement multi-dépôts.</p></div></div>
+          <div class="card-body">
+            <dl class="kv">
+              <div><dt>Tracker</dt><dd>${p.tracker}</dd></div>
+              <div><dt>Webhook daemon</dt><dd>${p.webhook}</dd></div>
+              <div><dt>Endpoint</dt><dd class="mono">POST /webhooks/github</dd></div>
+              <div><dt>Produit parent</dt><dd>${p.product}</dd></div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    ` : state.projectConfigTab === "vars" ? `
+      <div class="card"><div class="tbl-wrap flush">
+        <table>
+          <thead><tr><th>Clé</th><th>Valeur / Référence coffre</th><th>État</th></tr></thead>
+          <tbody class="mono">
+            <tr><td>tool</td><td>claude-code</td><td><span class="chip ok">Valide</span></td></tr>
+            <tr><td>runner_kind</td><td>docker (asac-agent:0.1.0)</td><td><span class="chip ok">En ligne</span></td></tr>
+            <tr><td>forge_token</td><td>\${vault.forge/token}</td><td><span class="chip ok">Résolu · jamais en clair</span></td></tr>
+            <tr><td>merge_role</td><td>product_owner</td><td><span class="chip ok">Plancher OK</span></td></tr>
+          </tbody>
+        </table>
+      </div></div>
+    ` : state.projectConfigTab === "pipeline" ? `
+      <div class="card">
+        <div class="card-head">
+          <div><h2>Manifeste asac.yaml</h2><p>Lu depuis la branche protégée (P4). Toute édition ouvre une PR de configuration.</p></div>
+          <button class="btn sm" onclick="toast('Brouillon ouvert dans l\\'éditeur YAML CodeMirror')">Proposer une PR</button>
+        </div>
+        <div class="card-body">
+          <div class="md-box mono" style="font-size:12.5px">feature:
+  requirements (delegate/docker, denyWritePaths: [app/**, tests/**], gate: product_owner)
+  -&gt; development (delegate/docker, loop tests-green x3, gate: automated)
+  -&gt; review (delegate/docker, readonly, gate: tech_lead)
+  -&gt; Merge PR (plateforme, gate: product_owner)</div>
+        </div>
+      </div>
+    ` : `
+      <div class="three-eq">
+        <div class="card"><div class="card-body"><div class="eyebrow" style="padding:0"><span>4-yeux (G6)</span></div><b style="font-size:18px;font-weight:500">Imposé sur fusion</b><p style="margin:6px 0 0;color:var(--ink-2);font-size:13px">Hérité du plancher d'organisation (G11).</p></div></div>
+        <div class="card"><div class="card-body"><div class="eyebrow" style="padding:0"><span>Expiration gate</span></div><b class="mono" style="font-size:18px;font-weight:500">24 heures</b><p style="margin:6px 0 0;color:var(--ink-2);font-size:13px">Passé ce délai, une nouvelle décision est exigée.</p></div></div>
+        <div class="card"><div class="card-body"><div class="eyebrow" style="padding:0"><span>Jetons de service</span></div><b style="font-size:18px;font-weight:500;color:var(--danger-ink)">Refusés (G12)</b><p style="margin:6px 0 0;color:var(--ink-2);font-size:13px">Seule une identité humaine OIDC approuve.</p></div></div>
+      </div>
+    `}
+  `;
+}
+
+/* ==================== 5. MEMORY GOVERNANCE (L9) ==================== */
+function viewMemory(scope) {
+  const pool = scope === "org" ? state.memories : state.memories.filter((m) => m.project === state.project);
+  const c = {
+    pending: pool.filter((m) => m.status === "pending").length,
+    approved: pool.filter((m) => m.status === "approved").length,
+    dismissed: pool.filter((m) => m.status === "dismissed").length
+  };
+  const items = pool.filter((m) => m.status === state.memoryTab);
+  const canCurate = state.role === "tech_lead" || state.role === "admin";
+
+  return `
+    <div class="head-row">
+      <div>
+        <div class="title"><h1>${scope === "org" ? "Mémoire · Organisation" : `Mémoire · ${state.project}`}</h1><span class="chip warn">${c.pending} propositions</span></div>
+        <p class="lede">Notes proposées par les agents (lot <b>L9</b> / <span class="mono">asac learn</span>). Aucune note n'est injectée dans les futurs runs tant qu'un <b>Tech Lead</b> ou <b>Admin</b> ne l'a pas promue.</p>
+      </div>
+      <div class="seg">
+        <button aria-current="${state.memoryTab === 'pending' ? 'page' : ''}" onclick="setMemTab('pending')">Propositions <span class="n">${c.pending}</span></button>
+        <button aria-current="${state.memoryTab === 'approved' ? 'page' : ''}" onclick="setMemTab('approved')">Approuvées <span class="n">${c.approved}</span></button>
+        <button aria-current="${state.memoryTab === 'dismissed' ? 'page' : ''}" onclick="setMemTab('dismissed')">Écartées <span class="n">${c.dismissed}</span></button>
+      </div>
+    </div>
+
+    ${items.length === 0 ? `<div class="card"><div class="card-body" style="text-align:center;color:var(--ink-3)">Aucune note dans cet onglet.</div></div>` : items.map((m) => `
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+              <span class="chip">${m.scope} · ${m.project}</span>
+              <span class="chip info">${m.cat}</span>
+              <span class="chip mono">${m.source}</span>
+            </div>
+            <h2>${m.title}</h2>
+          </div>
+          <span class="chip">${m.review}</span>
+        </div>
+        <div class="card-body" style="display:grid;gap:14px">
+          <p style="margin:0;line-height:1.6">${m.body}</p>
+          ${m.status === "pending" ? `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border)">
+              <span style="font-size:12.5px;color:var(--ink-2)">${canCurate ? "La promotion écrit dans la mémoire vérifiée (auteur OIDC audité)." : "Lecture seule : bascule sur Tech Lead ou Admin en bas à gauche."}</span>
+              <div class="btns">
+                <button class="btn sm danger" ${canCurate ? "" : "disabled"} onclick="curateMem('${m.id}', 'dismissed')">Écarter</button>
+                <button class="btn sm primary" ${canCurate ? "" : "disabled"} onclick="curateMem('${m.id}', 'approved')">Approuver &amp; promouvoir</button>
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      </div>
+    `).join("")}
+  `;
+}
+
+/* ==================== 6. COSTS & BUDGETS (FINOPS) ==================== */
+function viewCosts() {
+  const days = [14, 26, 19, 34, 28, 11, 38, 22, 31, 18];
+  const max = Math.max(...days);
+  return `
+    <div class="head-row">
+      <div>
+        <div class="title"><h1>Coûts et budgets</h1><span class="chip ok">Vérifié P8</span></div>
+        <p class="lede">Pilotage FinOps du workspace (plafonds <b>G5</b>, distinction stricte entre coûts vérifiés, déclarés et non mesurés).</p>
+      </div>
+      <div class="btns">
+        <select class="btn sm" style="font-weight:400"><option>30 derniers jours</option><option>7 derniers jours</option><option>Trimestre</option></select>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="label">Dépense du mois</div><div class="inner"><div class="value">182,40 $</div><div class="sub">sur 300 $ de plafond</div><div class="barline"><div class="ticks"><i style="width:61%"></i></div><span class="pct">61%</span></div></div></div>
+      <div class="kpi"><div class="label">Runs exécutés</div><div class="inner"><div class="value">64</div><div class="sub"><span class="good">49 réussis</span> · 9 échecs · 6 refusés</div></div></div>
+      <div class="kpi"><div class="label">Coût moyen / PR</div><div class="inner"><div class="value">2,31 $</div><div class="sub"><span class="good">Vérifié</span> (runners Docker)</div></div></div>
+      <div class="kpi warn-border"><div class="label">Coût non mesuré</div><div class="inner"><div class="value" style="color:var(--warn-ink)">3 <small>runs</small></div><div class="sub"><span class="warn">jamais comptés comme 0 $</span></div></div></div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <div class="card-head"><div><h2>Dépense par jour</h2><p>Consommation quotidienne en USD sur les 10 derniers jours.</p></div></div>
+        <div class="card-body">
+          <svg viewBox="0 0 500 155" style="width:100%;height:160px">
+            ${days.map((v, idx) => {
+              const h = Math.round((v / max) * 110);
+              const x = idx * 48 + 12;
+              const y = 128 - h;
+              return `<rect x="${x}" y="${y}" width="34" height="${h}" rx="6" fill="var(--primary)" opacity="${idx === 6 ? '1' : '0.78'}"></rect><text x="${x + 17}" y="148" text-anchor="middle" fill="var(--ink-3)" font-size="11" font-family="Geist Mono,monospace">J-${10 - idx}</text>`;
+            }).join("")}
+          </svg>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Par projet</h2><p>Répartition mensuelle.</p></div></div>
+        <div class="card-body" style="display:grid;gap:14px">
+          ${[["api-billing", "104 $", 57], ["web-app", "62 $", 34], ["enterprise-showcase", "42 $", 23], ["mobile", "16 $", 9]].map(([n, c, pct]) => `
+            <div style="display:grid;gap:5px">
+              <div style="display:flex;justify-content:space-between;font-size:13px"><b style="font-weight:500">${n}</b><span class="mono">${c}</span></div>
+              <div class="ticks"><i style="width:${pct}%"></i></div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><h2>Par workflow</h2></div></div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Pipeline</th><th>Runs</th><th>Coût total</th><th>Moy. / run</th><th>Fiabilité</th></tr></thead>
+          <tbody>
+            <tr><td><b>feature</b> (ticket → PR)</td><td class="mono">48</td><td class="mono">141,00 $</td><td class="mono">2,94 $</td><td><span class="chip ok">Vérifié</span></td></tr>
+            <tr><td><b>bugfix-tdd</b></td><td class="mono">16</td><td class="mono">41,40 $</td><td class="mono">2,56 $</td><td><span class="chip warn">Mixte (3 déclarés)</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="tfoot">
+        <span>Le Manager voit les agrégats et budgets, jamais le contenu des diffs ni des notes.</span>
+        <button class="btn sm" onclick="openAdmin('budgets')">Éditer les plafonds →</button>
+      </div>
+    </div>
+  `;
+}
+
+/* ==================== 7. ADVANCED ADMINISTRATION (7 TABS) ==================== */
+function viewAdmin() {
+  const isAdmin = state.role === "admin";
+  const tabs = [
+    ["members", "Membres & rôles"], ["integrations", "Intégrations"], ["agents", "Agents & LLM"],
+    ["secrets", "Secrets"], ["budgets", "Budgets & Plancher"], ["concurrency", "Concurrence"], ["webhooks", "Webhooks"]
+  ];
+  let content = "";
+  if (state.adminTab === "members") {
+    content = `
+      <div class="card-head">
+        <div><h2>Membres &amp; mappings OIDC</h2><p>Le dernier Admin ne peut pas être retiré ni rétrogradé.</p></div>
+        <button class="btn sm primary" ${isAdmin ? "" : "disabled"} onclick="toast('Invitation envoyée (lien unique)')">+ Inviter</button>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Membre / Claim</th><th>Rôle</th><th>Statut</th><th style="text-align:right">Action</th></tr></thead>
+          <tbody>
+            <tr><td><b>A. Martin</b></td><td class="mono">admin</td><td><span class="chip ok">Actif</span></td><td style="text-align:right;color:var(--ink-3)">Protégé</td></tr>
+            <tr><td><b>M. Diallo</b></td><td class="mono">tech_lead, developer</td><td><span class="chip ok">Actif</span></td><td style="text-align:right"><button class="btn sm" ${isAdmin ? "" : "disabled"}>Modifier</button></td></tr>
+            <tr><td><b>s.leroy@acme.io</b></td><td class="mono">product_owner</td><td><span class="chip warn">Invitation envoyée</span></td><td style="text-align:right"><button class="btn sm" ${isAdmin ? "" : "disabled"}>Copier lien</button></td></tr>
+          </tbody>
+        </table>
+      </div>`;
+  } else if (state.adminTab === "integrations") {
+    content = `<div class="card-body"><div class="three-eq">
+      <div class="proj-card" style="padding:16px"><div><div style="display:flex;justify-content:space-between"><b>GitHub Forge</b><span class="chip ok">Connecté</span></div><p style="margin:6px 0 0;font-size:12.5px;color:var(--ink-2)">4 dépôts · PR + statuts CI</p></div></div>
+      <div class="proj-card" style="padding:16px"><div><div style="display:flex;justify-content:space-between"><b>Jira Tracker</b><span class="chip ok">Connecté</span></div><p style="margin:6px 0 0;font-size:12.5px;color:var(--ink-2)">Commentaires + transitions</p></div></div>
+      <div class="proj-card" style="padding:16px"><div><div style="display:flex;justify-content:space-between"><b>Registre OCI</b><span class="chip info">Ed25519</span></div><p style="margin:6px 0 0;font-size:12.5px;color:var(--ink-2)">harbor.acme.corp/asac</p></div></div>
+    </div></div>`;
+  } else if (state.adminTab === "agents") {
+    content = `<div class="card-body"><div class="two-eq">
+      <div class="proj-card" style="padding:16px"><div><div style="display:flex;justify-content:space-between"><b>Passerelle DSI (IBM / Anthropic)</b><span class="chip ok">Confidential · EU</span></div><div class="mono" style="margin-top:6px;font-size:12px;color:var(--ink-2)">api.servicesessentials.ibm.com</div></div></div>
+      <div class="proj-card" style="padding:16px"><div><div style="display:flex;justify-content:space-between"><b>LiteLLM / OpenAI (Critique G6)</b><span class="chip info">asac-llm-proxy</span></div><div class="mono" style="margin-top:6px;font-size:12px;color:var(--ink-2)">litellm.internal:4000 · zéro clé en agent</div></div></div>
+    </div></div>`;
+  } else if (state.adminTab === "secrets") {
+    content = `<div class="tbl-wrap flush"><table><thead><tr><th>Référence coffre</th><th>Portée</th><th>État</th></tr></thead><tbody class="mono">
+      <tr><td>vault.forge/token</td><td>Organisation</td><td><span class="chip ok">Résolu · rotation 24 j</span></td></tr>
+      <tr><td>vault.jira/token</td><td>Organisation</td><td><span class="chip ok">Résolu · rotation 41 j</span></td></tr>
+      <tr><td>vault.oci/registry-auth</td><td>Registre OCI</td><td><span class="chip ok">Résolu</span></td></tr>
+    </tbody></table></div>`;
+  } else if (state.adminTab === "budgets") {
+    content = `<div class="card-body"><div class="three-eq">
+      <div class="proj-card" style="padding:16px"><div class="eyebrow" style="padding:0"><span>Plafond mensuel</span></div><b class="mono" style="font-size:22px">300,00 $</b></div>
+      <div class="proj-card" style="padding:16px"><div class="eyebrow" style="padding:0"><span>Plancher org (G11)</span></div><b style="font-size:18px">pr_merge : 4-yeux</b></div>
+      <div class="proj-card" style="padding:16px"><div class="eyebrow" style="padding:0"><span>TTL approbation</span></div><b class="mono" style="font-size:22px">24h</b></div>
+    </div></div>`;
+  } else if (state.adminTab === "concurrency") {
+    content = `<div class="card-body"><div class="three-eq">
+      <div class="proj-card" style="padding:16px"><div class="eyebrow" style="padding:0"><span>Max / projet</span></div><b class="mono" style="font-size:22px">4 runs</b></div>
+      <div class="proj-card" style="padding:16px"><div class="eyebrow" style="padding:0"><span>Dédup ticket</span></div><b class="mono" style="font-size:22px">perKey: 1</b></div>
+      <div class="proj-card" style="padding:16px"><div class="eyebrow" style="padding:0"><span>Conflit Git</span></div><b class="mono" style="font-size:18px">gate + rebase</b></div>
+    </div></div>`;
+  } else {
+    content = `<div class="tbl-wrap flush"><table><thead><tr><th>Endpoint daemon</th><th>Sécurité</th><th>Dernier événement</th></tr></thead><tbody class="mono">
+      <tr><td>POST /webhooks/github</td><td>HMAC-SHA256</td><td><span class="chip ok">200 OK · 12 min</span></td></tr>
+      <tr><td>POST /webhooks/jira</td><td>HMAC-SHA256</td><td><span class="chip ok">200 OK · 4 min</span></td></tr>
+    </tbody></table></div>`;
+  }
+
+  return `
+    <div class="head-row">
+      <div>
+        <div class="title"><h1>Paramètres du workspace</h1><span class="chip mono">acme-platform</span></div>
+        <p class="lede">Administration avancée : membres OIDC, intégrations (Forge, Tracker, OCI), gateways LLM, secrets, budgets, concurrence et webhooks.</p>
+      </div>
+    </div>
+    ${!isAdmin ? `<div class="notice">Lecture seule : seuls les Admins modifient les paramètres. Bascule sur le rôle <b>Admin</b> en bas à gauche pour activer l'édition.</div>` : ""}
+    <div class="seg">${tabs.map(([id, label]) => `<button aria-current="${state.adminTab === id ? 'page' : ''}" onclick="openAdmin('${id}')">${label}</button>`).join("")}</div>
+    <div class="card">${content}</div>
+  `;
+}
+
+/* ==================== EXISTING SCREENS COMBINED ==================== */
+function viewRuns() {
+  return `
+    <div class="head-row">
+      <div><h1>Runs · ${state.project}</h1><p class="lede">Clique sur un run pour suivre son graphe, lire ses rapports Markdown et décider les gates en attente directement sur place.</p></div>
+      <button class="btn primary" onclick="openStartModal()">+ Start a run</button>
+    </div>
+    <div class="card"><div class="tbl-wrap flush">
+      <table>
+        <thead><tr><th>Run</th><th>Pipeline</th><th>Statut</th><th>Coût</th><th>Créé</th></tr></thead>
+        <tbody>
+          ${state.decisions.map((d) => `
+            <tr class="clickable" onclick="openRun('${d.runId}', false)">
+              <td><div class="rowname"><span class="bar ${d.status === 'pending' ? 'warn' : 'ok'}"></span><div><b>${d.title}</b><small>${d.runId} · ${d.project}</small></div></div></td>
+              <td><span class="chip mono">${d.pipeline}</span></td>
+              <td>${d.status === 'pending' ? `<span class="chip warn dot-lead">Gate · ${d.step === '__merge' ? 'Merge PR' : d.step}</span>` : `<span class="chip ok dot-lead">Approuvé</span>`}</td>
+              <td class="mono">${d.cost}</td>
+              <td class="mono" style="color:var(--ink-2)">${d.created}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div></div>
+  `;
+}
+
+function viewOverview() {
+  return `
+    <div class="head-row"><div><h1>Overview</h1><p class="lede">Synthèse transverse de l'organisation acme-platform.</p></div></div>
+    <div class="kpis">
+      <div class="kpi clickable" onclick="go('projects')"><div class="label">Projets</div><div class="inner"><div class="value">4</div><div class="sub">3 connectés · 1 alerte droits</div></div></div>
+      <div class="kpi clickable" onclick="go('org-inbox')"><div class="label">Décisions en attente</div><div class="inner"><div class="value" style="color:var(--primary)">${state.decisions.filter((d) => d.status === 'pending').length}</div><div class="sub">Ouvrir l'Inbox →</div></div></div>
+      <div class="kpi clickable" onclick="go('org-memory')"><div class="label">Notes mémoire</div><div class="inner"><div class="value" style="color:var(--warn-ink)">${state.memories.filter((m) => m.status === 'pending').length}</div><div class="sub">À approuver / écarter →</div></div></div>
+      <div class="kpi clickable" onclick="go('costs')"><div class="label">Dépense 30j</div><div class="inner"><div class="value">182,40 $</div><div class="sub">61 % du plafond · 3 non mesurés</div></div></div>
+    </div>
+    ${viewProjects()}
+  `;
+}
+
+function viewErrors() {
+  return `
+    <div class="head-row"><div><h1>Errors · ${state.project}</h1><p class="lede">Runs bloqués ou en échec reprenables en un clic.</p></div></div>
+    <div class="card"><div class="card-body" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+      <div><div style="display:flex;gap:8px;align-items:center"><b class="mono">run_feature_0001</b><span class="chip bad dot-lead">Blocked</span></div><p style="margin:4px 0 0;color:var(--ink-2);font-size:13px">Bloqué sur une ancienne configuration runner — prêt à reprendre sur le worker Docker.</p></div>
+      <button class="btn primary" onclick="toast('run_feature_0001 remis en file pour le worker')">Resume run</button>
+    </div></div>
+  `;
+}
+
+function viewAudit() {
+  return `
+    <div class="head-row">
+      <div><h1>Audit trail · ${state.project}</h1><p class="lede">Journal immuable chaîné par empreinte SHA-256 (V4).</p></div>
+      <button class="btn" onclick="toast('Export audit.csv téléchargé')">Export CSV</button>
+    </div>
+    <div class="card"><div class="tbl-wrap flush">
+      <table>
+        <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
+        <tbody class="mono" style="font-size:12.5px">
+          <tr><td>17:07:09Z</td><td>worker</td><td>branch.pushed</td><td>asac/run_feature_0002 sha=05ba5651</td></tr>
+          <tr><td>17:06:51Z</td><td>worker</td><td>step.completed</td><td>review (readonly · docker)</td></tr>
+          <tr><td>17:04:22Z</td><td>policy:auto-dev</td><td>gate.approved</td><td>development · 30 tests green</td></tr>
+        </tbody>
+      </table>
+    </div></div>
+  `;
+}
+
+function render() {
+  syncChrome();
+  const root = document.getElementById("viewRoot");
+  const views = {
+    "run-detail": viewRunDetail,
+    runs: viewRuns,
+    "project-inbox": () => viewInbox("project"),
+    "org-inbox": () => viewInbox("org"),
+    projects: viewProjects,
+    "project-detail": viewProjectDetail,
+    "project-memory": () => viewMemory("project"),
+    "org-memory": () => viewMemory("org"),
+    costs: viewCosts,
+    admin: viewAdmin,
+    overview: viewOverview,
+    errors: viewErrors,
+    audit: viewAudit
+  };
+  root.innerHTML = (views[state.route] || viewRunDetail)();
+}
+
+window.go = (r) => { state.route = r; state.cameFromInbox = false; render(); };
+window.setInboxFilter = (f) => { state.inboxFilter = f; render(); };
+window.openRun = (runId, fromInbox) => {
+  const d = state.decisions.find((x) => x.runId === runId);
+  state.runId = runId;
+  if (d) { state.project = d.project; state.selectedStep = d.step; document.getElementById("projectSelect").value = d.project; }
+  state.cameFromInbox = fromInbox;
+  state.runTab = "steps";
+  state.route = "run-detail";
+  render();
+};
+window.selectStep = (sid) => { state.selectedStep = sid; render(); };
+window.setRunTab = (t) => { state.runTab = t; render(); };
+window.decideRun = (runId, status) => {
+  const d = state.decisions.find((x) => x.runId === runId);
+  const note = document.getElementById("decNote")?.value.trim() || "";
+  if (status === "rejected" && !note) { toast("Ajoute des précisions avant de demander une révision."); return; }
+  d.status = status;
+  if (status === "approved") {
+    const st = d.steps.find((s) => s.id === d.step);
+    if (st) st.status = "done";
+  }
+  toast(status === "approved" ? "Gate approuvée — job mis en file pour le worker" : "Révision demandée — conteneur agent relancé avec ton feedback");
+  render();
+};
+window.setProjLayout = (l) => { state.projectsLayout = l; render(); };
+window.pickProj = (pid, r) => { state.project = pid; document.getElementById("projectSelect").value = pid; state.route = r; render(); };
+window.openProject = (pid) => { state.project = pid; document.getElementById("projectSelect").value = pid; state.route = "project-detail"; render(); };
+window.setProjTab = (t) => { state.projectConfigTab = t; render(); };
+window.setMemTab = (t) => { state.memoryTab = t; render(); };
+window.curateMem = (id, status) => {
+  const m = state.memories.find((x) => x.id === id);
+  if (m) m.status = status;
+  toast(status === "approved" ? "Note approuvée et promue dans la mémoire vérifiée" : "Proposition écartée");
+  render();
+};
+window.openAdmin = (t) => { state.adminTab = t; state.route = "admin"; render(); };
+window.openStartModal = () => document.getElementById("startModal").classList.add("open");
+window.closeStartModal = () => document.getElementById("startModal").classList.remove("open");
+
+document.querySelectorAll(".nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.route)));
+document.getElementById("projectSelect").addEventListener("change", (e) => { state.project = e.target.value; render(); });
+document.getElementById("roleSelect").addEventListener("change", (e) => { state.role = e.target.value; render(); });
+
+render();
+</script>
+</body>
+</html>

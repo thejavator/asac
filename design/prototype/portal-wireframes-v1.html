@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASAC Portal — Wireframes interactifs</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .tab-active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .nav-active {
+      background: var(--accent);
+      color: var(--foreground);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 text-sm">
+  <div class="min-h-screen flex flex-col lg:flex-row">
+    <!-- Sidebar -->
+    <aside class="w-full lg:w-60 shrink-0 bg-[var(--sidebar)] border-b lg:border-b-0 lg:border-r border-[var(--border)] flex flex-col">
+      <div class="p-4 border-b border-[var(--border)] flex items-center justify-between gap-2">
+        <div>
+          <div class="font-semibold tracking-tight text-[var(--foreground)]">ASAC Portal</div>
+          <div class="text-xs text-[var(--muted-foreground)] font-mono">workspace: acme-platform</div>
+        </div>
+        <button id="mobileNavBtn" class="lg:hidden px-2.5 py-1 rounded border border-[var(--border)] text-xs text-[var(--foreground)]">Menu</button>
+      </div>
+
+      <nav id="sidebarNav" class="hidden lg:flex flex-col gap-5 p-3 flex-1 text-xs">
+        <div class="space-y-1">
+          <div class="px-2.5 text-[var(--muted-foreground)] uppercase tracking-wider font-medium">Travail</div>
+          <button data-view="inbox" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-left hover:bg-[var(--accent)] transition">
+            <span>Inbox décisions</span>
+            <span id="badgeInbox" class="px-1.5 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] font-mono text-xs">3</span>
+          </button>
+          <button data-view="run" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-left hover:bg-[var(--accent)] transition">
+            <span>Runs (avec décision)</span>
+            <span class="font-mono text-[var(--muted-foreground)]">2 actifs</span>
+          </button>
+          <button data-view="projects" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-left hover:bg-[var(--accent)] transition">
+            <span>Projets (Grid)</span>
+            <span class="font-mono text-[var(--muted-foreground)]">4</span>
+          </button>
+        </div>
+
+        <div class="space-y-1">
+          <div class="px-2.5 text-[var(--muted-foreground)] uppercase tracking-wider font-medium">Connaissance</div>
+          <button data-view="memory" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-left hover:bg-[var(--accent)] transition">
+            <span>Mémoire agents</span>
+            <span id="badgeMemory" class="px-1.5 py-0.5 rounded-full bg-[var(--warning)] text-[var(--primary-foreground)] font-mono text-xs">4</span>
+          </button>
+          <button data-view="project-detail" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-left hover:bg-[var(--accent)] transition">
+            <span>Détail projet</span>
+            <span class="font-mono text-[var(--muted-foreground)]">config</span>
+          </button>
+        </div>
+
+        <div class="space-y-1">
+          <div class="px-2.5 text-[var(--muted-foreground)] uppercase tracking-wider font-medium">Pilotage</div>
+          <button data-view="costs" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-left hover:bg-[var(--accent)] transition">
+            <span>Coûts et budgets</span>
+            <span class="font-mono text-[var(--muted-foreground)]">182 $</span>
+          </button>
+        </div>
+
+        <div class="space-y-1">
+          <div class="px-2.5 text-[var(--muted-foreground)] uppercase tracking-wider font-medium">Workspace</div>
+          <button data-view="admin" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-left hover:bg-[var(--accent)] transition">
+            <span>Administration</span>
+            <span class="font-mono text-[var(--muted-foreground)]">7 onglets</span>
+          </button>
+        </div>
+
+        <div class="mt-auto pt-4 border-t border-[var(--border)] px-2 text-[var(--muted-foreground)] leading-relaxed">
+          Wireframe interactif ASAC · données de démonstration. Clique sur chaque écran et change de rôle en haut à droite.
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Main column -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- Top bar -->
+      <header class="px-4 sm:px-6 py-3 border-b border-[var(--border)] bg-[var(--card)] flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[var(--border)] text-xs font-medium">
+            <span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>
+            Temps réel
+          </span>
+          <span id="roleBanner" class="text-xs text-[var(--muted-foreground)] truncate">Connecté en tant que Tech Lead · peut approuver review &amp; mémoire</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <label for="roleSelect" class="text-[var(--muted-foreground)]">Simuler rôle :</label>
+          <select id="roleSelect" class="px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-xs">
+            <option value="tech_lead">Tech Lead</option>
+            <option value="product_owner">Product Owner</option>
+            <option value="admin">Admin</option>
+            <option value="manager">Manager (lecture agrégats)</option>
+          </select>
+        </div>
+      </header>
+
+      <!-- Dynamic view container -->
+      <main id="appMain" class="p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6"></main>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-4 right-4 hidden px-4 py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium shadow-lg z-50"></div>
+
+  <script>
+    const state = {
+      view: "inbox",
+      role: "tech_lead",
+      projectsLayout: "grid",
+      selectedProject: "enterprise-showcase",
+      selectedDecisionId: "gate_run_feature_0002_review",
+      cameFromInbox: false,
+      inboxFilter: "all",
+      memoryTab: "pending",
+      projectDetailTab: "general",
+      adminTab: "members",
+      decisions: [
+        {
+          id: "gate_run_feature_0002_review",
+          runId: "run_feature_0002",
+          project: "enterprise-showcase",
+          pipeline: "feature",
+          step: "review",
+          title: "Revue technique : apply_discount(amount_ht, discount_pct)",
+          roleRequired: "tech_lead",
+          sla: "expire dans 18h",
+          sha: "05ba5651",
+          cost: "0,64 $",
+          status: "pending",
+          pr: "#3 (open)",
+          request: "Ajouter apply_discount(amount_ht, discount_pct) dans app/billing.py avec remise HT avant TVA, validation des bornes et tests unitaires.",
+          report: {
+            verdict: "approve",
+            summary: "Aucun défaut bloquant. Les 30 tests passent (15 nouveaux cas dans ApplyDiscountTest). Conformité stricte à docs/specs/run_feature_0002/SPEC.md.",
+            points: [
+              "Signature conforme : apply_discount(amount_ht, discount_pct, rate=0.20) -> float",
+              "Remise appliquée sur HT avant TVA ; arrondi au centime vérifié (100,0 / 10 % -> 108,0)",
+              "Validation en amont : ValueError pour amount_ht < 0, discount_pct hors [0, 100], NaN/inf",
+              "Observation non bloquante : rate=inf accepté (cohérent avec vat() existant)"
+            ]
+          },
+          files: [
+            { path: "docs/specs/run_feature_0002/SPEC.md", change: "+", lines: "+48" },
+            { path: "app/billing.py", change: "~", lines: "+24 -0" },
+            { path: "tests/test_billing.py", change: "~", lines: "+62 -1" }
+          ]
+        },
+        {
+          id: "gate_run_billing_0014_requirements",
+          runId: "run_billing_0014",
+          project: "api-billing",
+          pipeline: "feature",
+          step: "requirements",
+          title: "Validation SPEC : export CSV des factures mensuelles",
+          roleRequired: "product_owner",
+          sla: "expire dans 6h",
+          sha: "91c4a210",
+          cost: "0,18 $",
+          status: "pending",
+          pr: null,
+          request: "Permettre l'export CSV filtré par trimestre des factures émises avec colonnes HT, TVA, TTC.",
+          report: {
+            verdict: "ready",
+            summary: "SPEC rédigée dans docs/specs/run_billing_0014/SPEC.md avec 7 critères d'acceptation et 2 points de vigilance (encodage UTF-8 BOM Excel, limite 10k lignes).",
+            points: [
+              "Endpoint GET /invoices/export.csv?quarter=2026-Q4",
+              "Streaming chunked pour éviter la saturation mémoire",
+              "Aucun fichier app/ ou tests/ modifié (denyWritePaths vérifié)"
+            ]
+          },
+          files: [{ path: "docs/specs/run_billing_0014/SPEC.md", change: "+", lines: "+61" }]
+        },
+        {
+          id: "gate_run_web_0009__merge",
+          runId: "run_web_0009",
+          project: "web-app",
+          pipeline: "bugfix-tdd",
+          step: "Merge PR #41",
+          title: "Fusion PR #41 : correction double soumission paiement",
+          roleRequired: "product_owner",
+          sla: "expire dans 2h",
+          sha: "77be3f19",
+          cost: "0,42 $",
+          status: "pending",
+          pr: "#41 (checks verts)",
+          request: "Désactiver le bouton Payer pendant la requête POST /checkout et ajouter un test de non-régression.",
+          report: {
+            verdict: "approve",
+            summary: "Test de régression reproduit le bug puis passe au vert. CI GitHub verte, statut asac/verified signé (DSSE).",
+            points: [
+              "Scope respecté : tests/** verrouillé durant l'étape fix",
+              "actionDigest vérifié sur commit 77be3f19 (4-yeux satisfait)"
+            ]
+          },
+          files: [
+            { path: "src/checkout/PayButton.tsx", change: "~", lines: "+12 -3" },
+            { path: "src/checkout/PayButton.test.tsx", change: "+", lines: "+38" }
+          ]
+        }
+      ],
+      projects: [
+        {
+          id: "enterprise-showcase",
+          name: "enterprise-showcase",
+          repo: "github.com/thejavator/asac-enterprise-showcase",
+          product: "Billing Suite",
+          status: "ok",
+          statusLabel: "Connecté",
+          running: 1,
+          gates: 1,
+          monthCost: "42 $",
+          branch: "main",
+          forge: "GitHub (api.github.com)",
+          tracker: "GitHub Issues",
+          webhook: "Actif (dernier evt il y a 12 min)",
+          fourEyes: true,
+          deliver: true
+        },
+        {
+          id: "api-billing",
+          name: "api-billing",
+          repo: "github.com/acme/api-billing",
+          product: "Billing Suite",
+          status: "ok",
+          statusLabel: "Connecté",
+          running: 2,
+          gates: 1,
+          monthCost: "104 $",
+          branch: "main",
+          forge: "GitHub Enterprise",
+          tracker: "Jira (PAY-*)",
+          webhook: "Actif (dernier evt il y a 4 min)",
+          fourEyes: true,
+          deliver: true
+        },
+        {
+          id: "web-app",
+          name: "web-app",
+          repo: "github.com/acme/web-app",
+          product: "Billing Suite",
+          status: "ok",
+          statusLabel: "Connecté",
+          running: 0,
+          gates: 1,
+          monthCost: "62 $",
+          branch: "main",
+          forge: "GitHub Enterprise",
+          tracker: "Jira (WEB-*)",
+          webhook: "Actif (dernier evt il y a 1h)",
+          fourEyes: false,
+          deliver: true
+        },
+        {
+          id: "mobile",
+          name: "mobile",
+          repo: "github.com/acme/mobile",
+          product: "Mobile Apps",
+          status: "warn",
+          statusLabel: "Droits insuffisants",
+          warningText: "Le jeton n'a pas le droit d'ouvrir des PR (pull_requests:write manquant).",
+          running: 0,
+          gates: 0,
+          monthCost: "16 $",
+          branch: "develop",
+          forge: "GitHub Enterprise",
+          tracker: "Jira (MOB-*)",
+          webhook: "En erreur (403)",
+          fourEyes: true,
+          deliver: true
+        }
+      ],
+      memories: [
+        {
+          id: "mem-1",
+          status: "pending",
+          scope: "Projet · enterprise-showcase",
+          category: "Règle métier",
+          source: "run_feature_0002 · review · 05ba5651",
+          title: "Arrondi au centime avant TVA sur toute remise",
+          body: "Toujours calculer discounted_ht = round(ht * (1 - pct/100), 2) avant d'appeler vat(). Rejeter NaN et ±inf sur amount_ht, discount_pct et rate.",
+          expires: "Revue dans 90 j"
+        },
+        {
+          id: "mem-2",
+          status: "pending",
+          scope: "Projet · api-billing",
+          category: "Piège connu",
+          source: "run_billing_0012 · development · 88ac109f",
+          title: "Unittest discovery nécessite -s tests",
+          body: "Ne pas lancer python3 -m unittest discover sans -s tests quand tests/__init__.py est absent, sinon 0 tests sont exécutés.",
+          expires: "Revue dans 180 j"
+        },
+        {
+          id: "mem-3",
+          status: "pending",
+          scope: "Organisation · acme-platform",
+          category: "Sécurité",
+          source: "run_web_0009 · review · 77be3f19",
+          title: "Interdire dangerouslySetInnerHTML dans le portail",
+          body: "La CSP stricte bloque les scripts inline ; tout rendu Markdown ou prévisualisation doit utiliser des éléments React purs et filtrer les URLs vers https:// uniquement.",
+          expires: "Permanent (validé Sécurité)"
+        },
+        {
+          id: "mem-4",
+          status: "pending",
+          scope: "Projet · api-billing",
+          category: "Architecture",
+          source: "run_billing_0014 · requirements · 91c4a210",
+          title: "Exports CSV > 1 000 lignes en streaming",
+          body: "Utiliser StreamingResponse pour les exports comptables afin de respecter la limite mémoire 512 Mo des pods API.",
+          expires: "Revue dans 90 j"
+        },
+        {
+          id: "mem-5",
+          status: "approved",
+          scope: "Organisation · acme-platform",
+          category: "Convention",
+          source: "Approuvé par A. Martin (OIDC) · 2026-12-08",
+          title: "Specs versionnées dans docs/specs/<run_id>/SPEC.md",
+          body: "Chaque run écrit sa spécification dans son propre dossier pour préserver l'historique et éviter les collisions entre PR successives.",
+          expires: "Valide · revu il y a 2 j"
+        },
+        {
+          id: "mem-6",
+          status: "rejected",
+          scope: "Projet · enterprise-showcase",
+          category: "Piège connu",
+          source: "Écarté par Tech Lead · motif : contournement inacceptable",
+          title: "Ignorer les tests lents lors du hook pre-commit",
+          body: "Proposition écartée : les hooks de gouvernance ne doivent jamais être affaiblis.",
+          expires: "Archivé"
+        }
+      ]
+    };
+
+    const roleLabels = {
+      tech_lead: "Connecté en tant que Tech Lead · approuve review & mémoire, paramètres en lecture seule",
+      product_owner: "Connecté en tant que Product Owner · approuve specs & merges, paramètres en lecture seule",
+      admin: "Connecté en tant qu'Admin · accès complet aux paramètres du workspace et intégrations",
+      manager: "Connecté en tant que Manager · vue agrégée Coûts & Budgets (pas d'accès aux diffs)"
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add("hidden"), 3000);
+    }
+
+    function updateBadges() {
+      const pendingDec = state.decisions.filter((d) => d.status === "pending").length;
+      const pendingMem = state.memories.filter((m) => m.status === "pending").length;
+      document.getElementById("badgeInbox").textContent = pendingDec;
+      document.getElementById("badgeMemory").textContent = pendingMem;
+      document.getElementById("roleBanner").textContent = roleLabels[state.role];
+      document.querySelectorAll(".nav-btn").forEach((btn) => {
+        btn.classList.toggle("nav-active", btn.dataset.view === state.view);
+      });
+    }
+
+    function badge(text, tone = "neutral") {
+      const map = {
+        ok: "border-[var(--success)] text-[var(--success)]",
+        warn: "border-[var(--warning)] text-[var(--warning)]",
+        err: "border-[var(--error)] text-[var(--error)]",
+        primary: "border-[var(--primary)] text-[var(--primary)]",
+        neutral: "border-[var(--border)] text-[var(--muted-foreground)]"
+      };
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-medium ${map[tone]}">${text}</span>`;
+    }
+
+    function renderInbox() {
+      const pending = state.decisions.filter((d) => d.status === "pending");
+      const filtered = state.inboxFilter === "mine"
+        ? pending.filter((d) => d.roleRequired === state.role || state.role === "admin")
+        : pending;
+
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 class="text-xl font-semibold tracking-tight">Inbox décisions</h1>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">Liste pleine largeur. Cliquer sur une décision ouvre directement son run en pleine page (sans panneau latéral compressé).</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <button onclick="setInboxFilter('all')" class="px-3 py-1.5 rounded-md border border-[var(--border)] ${state.inboxFilter === 'all' ? 'tab-active' : 'bg-[var(--card)]'}">Toutes (${pending.length})</button>
+              <button onclick="setInboxFilter('mine')" class="px-3 py-1.5 rounded-md border border-[var(--border)] ${state.inboxFilter === 'mine' ? 'tab-active' : 'bg-[var(--card)]'}">Pour mon rôle</button>
+            </div>
+          </div>
+
+          ${state.role === "manager" ? `
+            <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--muted-foreground)]">
+              Périmètre Manager : vous voyez la file des décisions en attente (SLA &amp; volume), sans accès au code ni aux diffs.
+            </div>
+          ` : ""}
+
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] divide-y divide-[var(--border)]">
+            ${filtered.length === 0 ? `
+              <div class="p-8 text-center text-xs text-[var(--muted-foreground)]">Aucune décision en attente pour ce filtre.</div>
+            ` : filtered.map((d) => {
+              const canAct = state.role === d.roleRequired || state.role === "admin";
+              return `
+                <button onclick="openDecision('${d.id}')" class="w-full text-left p-4 hover:bg-[var(--accent)] transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div class="space-y-1 min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      ${badge(d.project, "neutral")}
+                      ${badge(d.step, "primary")}
+                      <span class="font-mono text-xs text-[var(--muted-foreground)]">${d.runId}</span>
+                      ${d.pr ? badge("PR " + d.pr, "ok") : ""}
+                    </div>
+                    <div class="font-medium text-[var(--foreground)]">${d.title}</div>
+                    <div class="text-xs text-[var(--muted-foreground)]">Rôle requis : <span class="font-mono text-[var(--foreground)]">${d.roleRequired}</span> · Commit <span class="font-mono">${d.sha}</span> · Coût ${d.cost}</div>
+                  </div>
+                  <div class="flex items-center gap-3 shrink-0">
+                    <span class="text-xs text-[var(--warning)] font-medium">${d.sla}</span>
+                    <span class="px-3 py-1.5 rounded-md text-xs font-medium ${canAct ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'border border-[var(--border)] text-[var(--muted-foreground)]'}">
+                      ${canAct ? 'Examiner →' : 'Consulter →'}
+                    </span>
+                  </div>
+                </button>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRun() {
+      const d = state.decisions.find((x) => x.id === state.selectedDecisionId) || state.decisions[0];
+      const canAct = d.status === "pending" && (state.role === d.roleRequired || state.role === "admin");
+      const remaining = state.decisions.filter((x) => x.status === "pending" && x.id !== d.id).length;
+
+      return `
+        <div class="space-y-5">
+          <!-- Breadcrumb -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+            <div class="flex items-center gap-2">
+              ${state.cameFromInbox ? `<button onclick="goView('inbox')" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--accent)]">← Retour à l'Inbox</button>` : ""}
+              <span>${d.project} / <span class="font-mono text-[var(--foreground)]">${d.runId}</span></span>
+            </div>
+            <div class="font-mono">actionDigest: sha256:${d.sha}… · Source : Vérifié (Docker worker)</div>
+          </div>
+
+          <!-- Header -->
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h1 class="text-lg font-semibold tracking-tight">${d.title}</h1>
+                  ${d.status === "pending" ? badge("En attente · " + d.step, "warn") : d.status === "approved" ? badge("Approuvé", "ok") : badge("Révision demandée", "err")}
+                </div>
+                <p class="text-xs text-[var(--muted-foreground)]">${d.request}</p>
+              </div>
+              <div class="flex items-center gap-2 text-xs">
+                ${d.pr ? badge("PR " + d.pr, "ok") : ""}
+                ${badge("Coût " + d.cost, "neutral")}
+              </div>
+            </div>
+
+            <!-- Pipeline stepper -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-[var(--border)] text-xs">
+              <div class="p-2.5 rounded-md border border-[var(--success)]/40 bg-[var(--background)]">
+                <div class="font-medium">1. requirements</div>
+                <div class="text-[var(--success)]">Validé (PO)</div>
+              </div>
+              <div class="p-2.5 rounded-md border border-[var(--success)]/40 bg-[var(--background)]">
+                <div class="font-medium">2. development</div>
+                <div class="text-[var(--success)]">30 tests verts · Auto</div>
+              </div>
+              <div class="p-2.5 rounded-md border ${d.status === 'pending' ? 'border-[var(--primary)]' : 'border-[var(--success)]/40'} bg-[var(--background)]">
+                <div class="font-medium">3. review (readonly)</div>
+                <div class="${d.status === 'pending' ? 'text-[var(--primary)] font-medium' : 'text-[var(--success)]'}">${d.status === 'pending' ? 'Décision requise' : d.status === 'approved' ? 'Approuvé' : 'Relancé'}</div>
+              </div>
+              <div class="p-2.5 rounded-md border border-[var(--border)] bg-[var(--background)] opacity-75">
+                <div class="font-medium">4. Merge PR #3</div>
+                <div class="text-[var(--muted-foreground)]">Après review</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Inline Decision Banner (replaces separate Decision Room screen!) -->
+          <div class="rounded-lg border-2 ${d.status === 'pending' ? 'border-[var(--primary)]' : 'border-[var(--border)]'} bg-[var(--card)] p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-semibold">Décision intégrée au run — Gate <span class="font-mono">${d.step}</span></div>
+                <div class="text-xs text-[var(--muted-foreground)]">Rôle requis : <span class="font-mono text-[var(--foreground)]">${d.roleRequired}</span> · ${d.sla} · En cas de rejet, ton commentaire est réinjecté automatiquement à l'agent.</div>
+              </div>
+              ${remaining > 0 ? `<button onclick="openNextDecision('${d.id}')" class="text-xs underline text-[var(--link)]">Décision suivante (${remaining} restante${remaining > 1 ? 's' : ''}) →</button>` : ""}
+            </div>
+
+            ${d.status !== "pending" ? `
+              <div class="p-3 rounded-md bg-[var(--background)] border border-[var(--border)] text-xs">
+                Statut enregistré : <strong>${d.status === 'approved' ? 'Approuvé — worker relancé automatiquement' : 'Rejeté avec précisions — conteneur asac-agent relancé'}</strong>.
+              </div>
+            ` : `
+              <textarea id="decisionComment" rows="2" placeholder="Note d'approbation (optionnelle) ou précisions obligatoires en cas de rejet…" class="w-full rounded-md border border-[var(--border)] bg-[var(--background)] p-2.5 text-xs text-[var(--foreground)]"></textarea>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="text-xs text-[var(--muted-foreground)]">
+                  ${canAct ? "Votre rôle autorise cette décision (identité OIDC + 4-yeux vérifiés côté serveur)." : `Lecture seule : basculez sur le rôle "${d.roleRequired}" en haut à droite pour décider.`}
+                </div>
+                <div class="flex items-center gap-2">
+                  <button ${canAct ? "" : "disabled"} onclick="decideCurrent('rejected')" class="px-3.5 py-2 rounded-md border border-[var(--error)] text-[var(--error)] text-xs font-medium disabled:opacity-40 hover:bg-[var(--accent)]">
+                    Demander révision (Rejeter)
+                  </button>
+                  <button ${canAct ? "" : "disabled"} onclick="decideCurrent('approved')" class="px-4 py-2 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium disabled:opacity-40">
+                    Approuver et continuer
+                  </button>
+                </div>
+              </div>
+            `}
+          </div>
+
+          <!-- Full-width Agent Markdown Report + Changed Files -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div class="lg:col-span-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+              <div class="flex items-center justify-between">
+                <h2 class="font-semibold">Rapport de l'agent (Markdown rendu)</h2>
+                ${badge("Verdict : " + d.report.verdict, "ok")}
+              </div>
+              ${state.role === "manager" ? `
+                <p class="text-xs text-[var(--muted-foreground)]">Contenu détaillé masqué pour le profil Manager.</p>
+              ` : `
+                <p class="text-sm leading-relaxed">${d.report.summary}</p>
+                <ul class="list-disc pl-5 space-y-1.5 text-xs leading-relaxed text-[var(--foreground)]">
+                  ${d.report.points.map((p) => `<li>${p}</li>`).join("")}
+                </ul>
+              `}
+            </div>
+
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+              <h2 class="font-semibold">Livrables &amp; fichiers (${d.files.length})</h2>
+              <div class="space-y-2">
+                ${d.files.map((f) => `
+                  <div class="p-2.5 rounded-md border border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                      <span class="font-mono font-semibold text-[var(--primary)] mr-1.5">${f.change}</span>
+                      <span class="font-mono break-all">${f.path}</span>
+                    </div>
+                    <span class="font-mono text-[var(--muted-foreground)] shrink-0">${f.lines}</span>
+                  </div>
+                `).join("")}
+              </div>
+              <div class="pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+                Issue de secours CLI : <code class="font-mono text-[var(--foreground)]">asac checkout ${d.runId}</code>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderProjects() {
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 class="text-xl font-semibold tracking-tight">Projets</h1>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">Dépôts connectés au workspace, regroupables par Produit multi-dépôts.</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <button onclick="setProjectsLayout('grid')" class="px-3 py-1.5 rounded-md border border-[var(--border)] ${state.projectsLayout === 'grid' ? 'tab-active' : 'bg-[var(--card)]'}">Grille</button>
+              <button onclick="setProjectsLayout('list')" class="px-3 py-1.5 rounded-md border border-[var(--border)] ${state.projectsLayout === 'list' ? 'tab-active' : 'bg-[var(--card)]'}">Liste</button>
+              <button onclick="showToast('Wizard Jour 0 : créer un dépôt ou importer une URL Git (Phase 2)')" class="px-3 py-1.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">+ Nouveau projet</button>
+            </div>
+          </div>
+
+          ${state.projectsLayout === "grid" ? `
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              ${state.projects.map((p) => `
+                <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 flex flex-col justify-between gap-4">
+                  <div class="space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <div class="font-semibold text-base">${p.name}</div>
+                        <div class="font-mono text-xs text-[var(--muted-foreground)] break-all">${p.repo}</div>
+                      </div>
+                      ${badge(p.statusLabel, p.status === "ok" ? "ok" : "warn")}
+                    </div>
+                    <div class="text-xs text-[var(--muted-foreground)]">Produit : <span class="text-[var(--foreground)]">${p.product}</span></div>
+                    ${p.warningText ? `
+                      <div class="p-2.5 rounded-md border border-[var(--warning)]/40 bg-[var(--background)] text-xs text-[var(--warning)]">
+                        ${p.warningText} <button onclick="openProject('${p.id}')" class="underline font-medium ml-1">Reconnecter</button>
+                      </div>
+                    ` : `
+                      <div class="grid grid-cols-3 gap-2 pt-2 text-center">
+                        <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]">
+                          <div class="text-base font-semibold font-mono">${p.running}</div>
+                          <div class="text-xs text-[var(--muted-foreground)]">en cours</div>
+                        </div>
+                        <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]">
+                          <div class="text-base font-semibold font-mono">${p.gates}</div>
+                          <div class="text-xs text-[var(--muted-foreground)]">gate${p.gates > 1 ? "s" : ""}</div>
+                        </div>
+                        <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]">
+                          <div class="text-base font-semibold font-mono">${p.monthCost}</div>
+                          <div class="text-xs text-[var(--muted-foreground)]">mois</div>
+                        </div>
+                      </div>
+                    `}
+                  </div>
+                  <div class="flex items-center gap-2 pt-2 border-t border-[var(--border)] text-xs">
+                    <button onclick="goView('run')" class="px-3 py-1.5 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)] font-medium">Runs</button>
+                    <button onclick="openProject('${p.id}')" class="px-3 py-1.5 rounded-md border border-[var(--border)] hover:bg-[var(--accent)]">Détail &amp; Config</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          ` : `
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                  <tr>
+                    <th class="p-3">Projet</th><th class="p-3">Produit</th><th class="p-3">Statut</th><th class="p-3">Runs</th><th class="p-3">Coût / mois</th><th class="p-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--border)]">
+                  ${state.projects.map((p) => `
+                    <tr>
+                      <td class="p-3"><div class="font-medium">${p.name}</div><div class="font-mono text-[var(--muted-foreground)]">${p.repo}</div></td>
+                      <td class="p-3">${p.product}</td>
+                      <td class="p-3">${badge(p.statusLabel, p.status === "ok" ? "ok" : "warn")}</td>
+                      <td class="p-3 font-mono">${p.running} actifs · ${p.gates} gates</td>
+                      <td class="p-3 font-mono">${p.monthCost}</td>
+                      <td class="p-3 text-right"><button onclick="openProject('${p.id}')" class="underline text-[var(--link)]">Détail</button></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          `}
+
+          <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--muted-foreground)]">
+            Seul un Admin connecte ou archive un dépôt. Les projets hors de votre périmètre n'apparaissent pas (et répondent 404).
+          </div>
+        </div>
+      `;
+    }
+
+    function renderProjectDetail() {
+      const p = state.projects.find((x) => x.id === state.selectedProject) || state.projects[0];
+      const tabs = [
+        ["general", "URLs & Connexions"],
+        ["vars", "Variables (asac.vars.yaml)"],
+        ["gov", "Gouvernance & Accès"],
+        ["pipeline", "Pipeline (asac.yaml)"]
+      ];
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs text-[var(--muted-foreground)]">
+                <button onclick="goView('projects')" class="underline">Projets</button> / <span class="font-mono text-[var(--foreground)]">${p.id}</span>
+              </div>
+              <div class="flex items-center gap-2 mt-1">
+                <h1 class="text-xl font-semibold tracking-tight">${p.name}</h1>
+                ${badge(p.statusLabel, p.status === "ok" ? "ok" : "warn")}
+              </div>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <button onclick="showToast('Test de connexion Forge + Tracker OK (210 ms)')" class="px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)]">Tester les connexions</button>
+              <button onclick="goView('run')" class="px-3 py-1.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">Voir les runs</button>
+            </div>
+          </div>
+
+          <div class="flex gap-1.5 overflow-x-auto pb-1 text-xs">
+            ${tabs.map(([id, label]) => `
+              <button onclick="setProjectDetailTab('${id}')" class="px-3 py-1.5 rounded-md border border-[var(--border)] whitespace-nowrap ${state.projectDetailTab === id ? 'tab-active' : 'bg-[var(--card)]'}">${label}</button>
+            `).join("")}
+          </div>
+
+          ${state.projectDetailTab === "general" ? `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-xs">
+                <h2 class="font-semibold text-sm">Dépôt &amp; Forge</h2>
+                <dl class="space-y-2">
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">URL Git</dt><dd class="font-mono">${p.repo}</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Branche protégée</dt><dd class="font-mono">${p.branch}</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Adaptateur Forge</dt><dd>${p.forge}</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Livraison auto PR</dt><dd>${p.deliver ? badge("deliver: true", "ok") : badge("désactivée", "neutral")}</dd></div>
+                </dl>
+              </div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-xs">
+                <h2 class="font-semibold text-sm">Tracker &amp; Webhooks</h2>
+                <dl class="space-y-2">
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Tracker</dt><dd>${p.tracker}</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Webhook daemon</dt><dd>${p.webhook}</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Endpoint</dt><dd class="font-mono">POST /webhooks/github</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Produit parent</dt><dd>${p.product}</dd></div>
+                </dl>
+              </div>
+            </div>
+          ` : state.projectDetailTab === "vars" ? `
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                  <tr><th class="p-3">Clé</th><th class="p-3">Valeur / Référence</th><th class="p-3">État</th></tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--border)] font-mono">
+                  <tr><td class="p-3">tool</td><td class="p-3">claude-code</td><td class="p-3">${badge("Valide", "ok")}</td></tr>
+                  <tr><td class="p-3">runner_kind</td><td class="p-3">docker (asac-agent:0.1.0)</td><td class="p-3">${badge("Actif", "ok")}</td></tr>
+                  <tr><td class="p-3">forge_token</td><td class="p-3">\${vault.forge/token}</td><td class="p-3">${badge("Résolu (jamais en clair)", "ok")}</td></tr>
+                  <tr><td class="p-3">merge_role</td><td class="p-3">product_owner</td><td class="p-3">${badge("Plancher respecté", "ok")}</td></tr>
+                  <tr><td class="p-3">routing.review</td><td class="p-3">openai / gpt-5 (distinct: provider)</td><td class="p-3">${badge("L4 cible", "neutral")}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          ` : state.projectDetailTab === "gov" ? `
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-xs">
+              <h2 class="font-semibold text-sm">Profil de gouvernance (G0 / G11)</h2>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="p-3 rounded border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">4-yeux sur fusion</div><div class="font-semibold mt-1">${p.fourEyes ? "Activé (imposé par org)" : "Optionnel"}</div></div>
+                <div class="p-3 rounded border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">TTL approbation</div><div class="font-semibold mt-1">24 heures</div></div>
+                <div class="p-3 rounded border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Jetons de service</div><div class="font-semibold mt-1 text-[var(--error)]">Refusés (G12)</div></div>
+              </div>
+            </div>
+          ` : `
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-xs">
+              <div class="flex items-center justify-between">
+                <h2 class="font-semibold text-sm">Manifeste asac.yaml (lecture depuis la branche protégée)</h2>
+                <button onclick="showToast('Ouverture de l\\'éditeur visuel (modifications soumises par PR)')" class="px-3 py-1.5 rounded border border-[var(--border)] hover:bg-[var(--accent)]">Proposer une modification (PR)</button>
+              </div>
+              <pre class="p-3 rounded bg-[var(--background)] border border-[var(--border)] font-mono overflow-x-auto">pipelines:
+  feature:
+    requirements (delegate/docker, denyWritePaths: [app/**, tests/**], gate: product_owner)
+    -> development (delegate/docker, loop tests-green x3, gate: automated)
+    -> review (delegate/docker, readonly, gate: tech_lead)
+    -> Merge PR (plateforme, gate: product_owner)</pre>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderMemory() {
+      const counts = {
+        pending: state.memories.filter((m) => m.status === "pending").length,
+        approved: state.memories.filter((m) => m.status === "approved").length,
+        rejected: state.memories.filter((m) => m.status === "rejected").length
+      };
+      const list = state.memories.filter((m) => m.status === state.memoryTab);
+      const canCurate = state.role === "tech_lead" || state.role === "admin";
+
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 class="text-xl font-semibold tracking-tight">Mémoire des agents (L9 · Promotion humaine)</h1>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">Les agents proposent des notes ; aucune n'est injectée dans les futurs runs tant qu'un Tech Lead ou Admin ne l'a pas approuvée.</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <button onclick="setMemoryTab('pending')" class="px-3 py-1.5 rounded-md border border-[var(--border)] ${state.memoryTab === 'pending' ? 'tab-active' : 'bg-[var(--card)]'}">Propositions (${counts.pending})</button>
+              <button onclick="setMemoryTab('approved')" class="px-3 py-1.5 rounded-md border border-[var(--border)] ${state.memoryTab === 'approved' ? 'tab-active' : 'bg-[var(--card)]'}">Approuvées (${counts.approved})</button>
+              <button onclick="setMemoryTab('rejected')" class="px-3 py-1.5 rounded-md border border-[var(--border)] ${state.memoryTab === 'rejected' ? 'tab-active' : 'bg-[var(--card)]'}">Écartées (${counts.rejected})</button>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            ${list.length === 0 ? `
+              <div class="p-8 rounded-lg border border-[var(--border)] bg-[var(--card)] text-center text-xs text-[var(--muted-foreground)]">Aucune note dans cet onglet.</div>
+            ` : list.map((m) => `
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      ${badge(m.scope, "neutral")}
+                      ${badge(m.category, "primary")}
+                      <span class="text-xs text-[var(--muted-foreground)] font-mono">${m.source}</span>
+                    </div>
+                    <h2 class="font-semibold text-base">${m.title}</h2>
+                  </div>
+                  <span class="text-xs text-[var(--muted-foreground)]">${m.expires}</span>
+                </div>
+                <p class="text-sm leading-relaxed text-[var(--foreground)]">${m.body}</p>
+                ${m.status === "pending" ? `
+                  <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border)] text-xs">
+                    <span class="text-[var(--muted-foreground)]">${canCurate ? "La promotion écrit dans la mémoire vérifiée (auteur OIDC audité)." : "Lecture seule : seul un Tech Lead ou Admin promeut une note."}</span>
+                    <div class="flex items-center gap-2">
+                      <button ${canCurate ? "" : "disabled"} onclick="curateMemory('${m.id}', 'rejected')" class="px-3 py-1.5 rounded-md border border-[var(--error)] text-[var(--error)] disabled:opacity-40 hover:bg-[var(--accent)]">Écarter</button>
+                      <button ${canCurate ? "" : "disabled"} onclick="curateMemory('${m.id}', 'approved')" class="px-3.5 py-1.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-40">Approuver &amp; promouvoir</button>
+                    </div>
+                  </div>
+                ` : ""}
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCosts() {
+      const days = [14, 26, 19, 34, 28, 11, 38, 22, 31, 18];
+      const maxVal = Math.max(...days);
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 class="text-xl font-semibold tracking-tight">Coûts et budgets</h1>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">Vue consolidée FinOps du workspace (distinction Déclaré vs Vérifié P8).</p>
+            </div>
+            <select class="px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] text-xs">
+              <option>30 derniers jours</option>
+              <option>7 derniers jours</option>
+              <option>Trimestre en cours</option>
+            </select>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Dépense du mois</div>
+              <div class="text-2xl font-semibold font-mono">182,40 $</div>
+              <div class="text-xs text-[var(--muted-foreground)]">sur 300 $ de plafond (61 %)</div>
+            </div>
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Runs exécutés</div>
+              <div class="text-2xl font-semibold font-mono">64</div>
+              <div class="text-xs text-[var(--muted-foreground)]">49 réussis · 9 échecs · 6 refusés</div>
+            </div>
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Coût moyen / PR mergée</div>
+              <div class="text-2xl font-semibold font-mono">2,31 $</div>
+              <div class="text-xs text-[var(--success)]">Vérifié (runners hébergés)</div>
+            </div>
+            <div class="rounded-lg border border-[var(--warning)]/60 bg-[var(--card)] p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Coût non mesuré</div>
+              <div class="text-2xl font-semibold font-mono text-[var(--warning)]">3 runs</div>
+              <div class="text-xs text-[var(--muted-foreground)]">jamais comptés comme 0 $</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+              <div class="font-semibold">Dépense par jour (USD)</div>
+              <svg viewBox="0 0 500 150" class="w-full h-40">
+                ${days.map((v, idx) => {
+                  const h = Math.round((v / maxVal) * 110);
+                  const x = idx * 48 + 12;
+                  const y = 128 - h;
+                  return `
+                    <rect x="${x}" y="${y}" width="34" height="${h}" rx="4" fill="var(--chart-1)" opacity="0.88"></rect>
+                    <text x="${x + 17}" y="145" text-anchor="middle" fill="var(--muted-foreground)" font-size="11">J-${10 - idx}</text>
+                  `;
+                }).join("")}
+              </svg>
+            </div>
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-4">
+              <div class="font-semibold">Par projet</div>
+              ${[
+                ["api-billing", 104, 57],
+                ["web-app", 62, 34],
+                ["enterprise-showcase", 42, 23],
+                ["mobile", 16, 9]
+              ].map(([name, usd, pct]) => `
+                <div class="space-y-1 text-xs">
+                  <div class="flex justify-between"><span class="font-medium">${name}</span><span class="font-mono">${usd} $</span></div>
+                  <div class="h-2 rounded-full bg-[var(--background)] overflow-hidden">
+                    <div class="h-full rounded-full bg-[var(--chart-2)]" style="width:${pct}%"></div>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] overflow-x-auto">
+            <div class="p-4 border-b border-[var(--border)] font-semibold">Par workflow</div>
+            <table class="w-full text-left text-xs">
+              <thead class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <tr><th class="p-3">Pipeline</th><th class="p-3">Runs</th><th class="p-3">Coût total</th><th class="p-3">Moy. / run</th><th class="p-3">Source</th></tr>
+              </thead>
+              <tbody class="divide-y divide-[var(--border)]">
+                <tr><td class="p-3 font-medium">feature (ticket → PR)</td><td class="p-3 font-mono">48</td><td class="p-3 font-mono">141,00 $</td><td class="p-3 font-mono">2,94 $</td><td class="p-3">${badge("Vérifié", "ok")}</td></tr>
+                <tr><td class="p-3 font-medium">bugfix-tdd</td><td class="p-3 font-mono">16</td><td class="p-3 font-mono">41,40 $</td><td class="p-3 font-mono">2,56 $</td><td class="p-3">${badge("Mixte (3 déclarés)", "warn")}</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--muted-foreground)]">
+            Le Manager voit les agrégats et budgets, jamais le contenu des diffs ni des notes (périmètre réduit). Plafonds éditables dans
+            <button onclick="openAdminTab('budgets')" class="underline text-[var(--link)]">Administration → Budgets</button>.
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdmin() {
+      const isAdmin = state.role === "admin";
+      const tabs = [
+        ["members", "Membres & rôles"],
+        ["integrations", "Intégrations"],
+        ["agents", "Agents & LLM"],
+        ["secrets", "Secrets"],
+        ["budgets", "Budgets & Plancher"],
+        ["concurrency", "Concurrence (L5 bis)"],
+        ["webhooks", "Webhooks"]
+      ];
+
+      let panel = "";
+      if (state.adminTab === "members") {
+        panel = `
+          <div class="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
+            <div>
+              <div class="font-semibold">Membres &amp; mappings OIDC</div>
+              <div class="text-xs text-[var(--muted-foreground)]">Rôles globaux et mappings de groupes OIDC par projet. Le dernier Admin ne peut pas être retiré.</div>
+            </div>
+            <button ${isAdmin ? "" : "disabled"} onclick="showToast('Invitation envoyée (lien à usage unique)')" class="px-3 py-1.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium disabled:opacity-40">Inviter</button>
+          </div>
+          <table class="w-full text-left text-xs mt-2">
+            <thead class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+              <tr><th class="py-2">Membre / Claim OIDC</th><th class="py-2">Rôle</th><th class="py-2">Statut</th><th class="py-2 text-right">Action</th></tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border)]">
+              <tr><td class="py-3 font-medium">A. Martin</td><td class="py-3 font-mono">admin</td><td class="py-3">${badge("Actif", "ok")}</td><td class="py-3 text-right text-[var(--muted-foreground)]">Protégé</td></tr>
+              <tr><td class="py-3 font-medium">M. Diallo</td><td class="py-3 font-mono">tech_lead, developer</td><td class="py-3">${badge("Actif", "ok")}</td><td class="py-3 text-right"><button ${isAdmin ? "" : "disabled"} class="underline disabled:opacity-40">Modifier</button></td></tr>
+              <tr><td class="py-3 font-medium">s.leroy@acme.io</td><td class="py-3 font-mono">product_owner</td><td class="py-3">${badge("Invitation envoyée", "warn")}</td><td class="py-3 text-right"><button ${isAdmin ? "" : "disabled"} class="underline disabled:opacity-40">Copier lien</button></td></tr>
+            </tbody>
+          </table>
+        `;
+      } else if (state.adminTab === "integrations") {
+        panel = `
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)] space-y-2">
+              <div class="flex justify-between"><span class="font-semibold">Forge GitHub</span>${badge("Connecté", "ok")}</div>
+              <div class="text-[var(--muted-foreground)]">api.github.com · 4 dépôts · PR + commit statuses</div>
+            </div>
+            <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)] space-y-2">
+              <div class="flex justify-between"><span class="font-semibold">Tracker Jira</span>${badge("Connecté", "ok")}</div>
+              <div class="text-[var(--muted-foreground)]">acme.atlassian.net · écriture statuts + commentaires</div>
+            </div>
+            <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)] space-y-2">
+              <div class="flex justify-between"><span class="font-semibold">Registre OCI</span>${badge("Signé Ed25519", "ok")}</div>
+              <div class="text-[var(--muted-foreground)]">harbor.acme.corp/asac · Golden Paths + skills</div>
+            </div>
+          </div>
+        `;
+      } else if (state.adminTab === "agents") {
+        panel = `
+          <div class="space-y-3 text-xs">
+            <div class="font-semibold">Gateways LLM (Port ModelGateway · L4) &amp; Sidecar asac-llm-proxy</div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)] space-y-1">
+                <div class="flex justify-between"><span class="font-semibold">Passerelle DSI (Anthropic / IBM)</span>${badge("Confidential OK · EU", "ok")}</div>
+                <div class="font-mono text-[var(--muted-foreground)]">api.servicesessentials.ibm.com</div>
+              </div>
+              <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)] space-y-1">
+                <div class="flex justify-between"><span class="font-semibold">LiteLLM / OpenAI (Critique distinct)</span>${badge("Internal · G6", "primary")}</div>
+                <div class="font-mono text-[var(--muted-foreground)]">litellm.internal:4000 · critic.distinct: provider</div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.adminTab === "secrets") {
+        panel = `
+          <div class="space-y-2 text-xs">
+            <div class="font-semibold">Références coffre (jamais affichées en clair · injectées hors conteneur agent)</div>
+            <div class="divide-y divide-[var(--border)] border border-[var(--border)] rounded bg-[var(--background)] font-mono">
+              <div class="p-3 flex justify-between"><span>vault.forge/token</span>${badge("Résolu · rotation 24 j", "ok")}</div>
+              <div class="p-3 flex justify-between"><span>vault.jira/token</span>${badge("Résolu · rotation 41 j", "ok")}</div>
+              <div class="p-3 flex justify-between"><span>vault.oci/registry-auth</span>${badge("Résolu", "ok")}</div>
+            </div>
+          </div>
+        `;
+      } else if (state.adminTab === "budgets") {
+        panel = `
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Plafond mensuel workspace</div><div class="text-lg font-semibold font-mono mt-1">300,00 $</div></div>
+            <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Plancher org (G11)</div><div class="text-lg font-semibold mt-1">pr_merge : 4-yeux</div></div>
+            <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Expiration gate (TTL)</div><div class="text-lg font-semibold font-mono mt-1">24h</div></div>
+          </div>
+        `;
+      } else if (state.adminTab === "concurrency") {
+        panel = `
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Max runs / projet</div><div class="text-lg font-semibold font-mono mt-1">4</div></div>
+            <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Dédup par ticket (perKey)</div><div class="text-lg font-semibold font-mono mt-1">1</div></div>
+            <div class="p-4 rounded border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Politique chevauchement Git</div><div class="text-lg font-semibold font-mono mt-1">gate (rebase + retest)</div></div>
+          </div>
+        `;
+      } else {
+        panel = `
+          <div class="space-y-2 text-xs">
+            <div class="font-semibold">Webhooks entrants (daemon --enqueue · signature HMAC vérifiée)</div>
+            <div class="p-3 rounded border border-[var(--border)] bg-[var(--background)] font-mono flex flex-wrap justify-between gap-2">
+              <span>POST https://asac.acme.corp/webhooks/github</span>
+              ${badge("200 OK · il y a 12 min", "ok")}
+            </div>
+            <div class="p-3 rounded border border-[var(--border)] bg-[var(--background)] font-mono flex flex-wrap justify-between gap-2">
+              <span>POST https://asac.acme.corp/webhooks/jira</span>
+              ${badge("200 OK · il y a 4 min", "ok")}
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="space-y-4">
+          <div>
+            <h1 class="text-xl font-semibold tracking-tight">Paramètres du workspace</h1>
+            <p class="text-xs text-[var(--muted-foreground)] mt-1">acme-platform · gouvernance globale, intégrations, budgets et concurrence.</p>
+          </div>
+
+          ${!isAdmin ? `
+            <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--muted-foreground)]">
+              Lecture seule : seuls les Admins modifient les paramètres. Basculez sur le rôle <strong>Admin</strong> en haut à droite pour activer l'édition.
+            </div>
+          ` : ""}
+
+          <div class="flex gap-1.5 overflow-x-auto pb-1 text-xs">
+            ${tabs.map(([id, label]) => `
+              <button onclick="openAdminTab('${id}')" class="px-3 py-1.5 rounded-md border border-[var(--border)] whitespace-nowrap ${state.adminTab === id ? 'tab-active' : 'bg-[var(--card)]'}">${label}</button>
+            `).join("")}
+          </div>
+
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5">
+            ${panel}
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      updateBadges();
+      const main = document.getElementById("appMain");
+      if (state.view === "inbox") main.innerHTML = renderInbox();
+      else if (state.view === "run") main.innerHTML = renderRun();
+      else if (state.view === "projects") main.innerHTML = renderProjects();
+      else if (state.view === "project-detail") main.innerHTML = renderProjectDetail();
+      else if (state.view === "memory") main.innerHTML = renderMemory();
+      else if (state.view === "costs") main.innerHTML = renderCosts();
+      else if (state.view === "admin") main.innerHTML = renderAdmin();
+    }
+
+    window.goView = (v) => { state.view = v; state.cameFromInbox = false; render(); };
+    window.setInboxFilter = (f) => { state.inboxFilter = f; render(); };
+    window.openDecision = (id) => { state.selectedDecisionId = id; state.cameFromInbox = true; state.view = "run"; render(); };
+    window.openNextDecision = (curId) => {
+      const next = state.decisions.find((d) => d.status === "pending" && d.id !== curId);
+      if (next) { state.selectedDecisionId = next.id; render(); }
+    };
+    window.decideCurrent = (decision) => {
+      const d = state.decisions.find((x) => x.id === state.selectedDecisionId);
+      if (!d) return;
+      const note = document.getElementById("decisionComment")?.value.trim() || "";
+      if (decision === "rejected" && !note) {
+        showToast("Un rejet exige des précisions pour guider l'agent.");
+        return;
+      }
+      d.status = decision;
+      showToast(decision === "approved" ? "Gate approuvée — job mis en file pour le worker" : "Rejet enregistré — agent relancé avec vos précisions");
+      render();
+    };
+    window.setProjectsLayout = (l) => { state.projectsLayout = l; render(); };
+    window.openProject = (id) => { state.selectedProject = id; state.view = "project-detail"; render(); };
+    window.setProjectDetailTab = (t) => { state.projectDetailTab = t; render(); };
+    window.setMemoryTab = (t) => { state.memoryTab = t; render(); };
+    window.curateMemory = (id, status) => {
+      const m = state.memories.find((x) => x.id === id);
+      if (!m) return;
+      m.status = status;
+      showToast(status === "approved" ? "Note approuvée et promue dans la mémoire vérifiée" : "Proposition écartée et archivée");
+      render();
+    };
+    window.openAdminTab = (t) => { state.adminTab = t; state.view = "admin"; render(); };
+
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.view = btn.dataset.view;
+        state.cameFromInbox = false;
+        render();
+      });
+    });
+    document.getElementById("roleSelect").addEventListener("change", (e) => {
+      state.role = e.target.value;
+      render();
+    });
+    document.getElementById("mobileNavBtn").addEventListener("click", () => {
+      document.getElementById("sidebarNav").classList.toggle("hidden");
+    });
+
+    render();
+  </script>
+</body>
+</html>

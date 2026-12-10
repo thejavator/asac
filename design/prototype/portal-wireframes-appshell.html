@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASAC Governance — Unified Portal Wireframe</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .nav-active {
+      background: var(--accent);
+      color: var(--foreground);
+      font-weight: 500;
+    }
+    .pill-tab-active {
+      background: var(--background);
+      color: var(--foreground);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+      font-weight: 500;
+    }
+    .step-selected {
+      border-color: var(--foreground);
+      box-shadow: 0 0 0 1px var(--foreground);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 text-sm">
+  <div class="min-h-screen flex flex-col lg:flex-row">
+
+    <!-- ASAC AppShell Sidebar (exact structure of current portal, enriched) -->
+    <aside class="w-full lg:w-64 shrink-0 bg-[var(--sidebar)] border-b lg:border-b-0 lg:border-r border-[var(--border)] flex flex-col">
+      <!-- Header: ASAC governance + current project card -->
+      <div class="p-3.5 space-y-3">
+        <div class="flex items-center justify-between px-1.5">
+          <div class="flex items-baseline gap-2">
+            <span class="text-lg font-semibold tracking-tight">ASAC</span>
+            <span class="text-xs text-[var(--muted-foreground)]">governance</span>
+          </div>
+          <button id="mobileMenuBtn" class="lg:hidden px-2.5 py-1 rounded-md border border-[var(--border)] text-xs">Menu</button>
+        </div>
+
+        <!-- Project selector box (matches current AppShell) -->
+        <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <select id="projectSwitcher" class="w-full bg-transparent text-sm font-medium text-[var(--foreground)] outline-none cursor-pointer truncate">
+              <option value="enterprise-showcase">enterprise-showcase</option>
+              <option value="api-billing">api-billing</option>
+              <option value="web-app">web-app</option>
+              <option value="mobile">mobile</option>
+            </select>
+            <div class="text-xs text-[var(--muted-foreground)] truncate">Organization · acme</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation groups -->
+      <nav id="sidebarNav" class="hidden lg:flex flex-col flex-1 px-2.5 pb-3 gap-5 overflow-y-auto text-xs">
+        <!-- Project-scoped group (existing + new) -->
+        <div class="space-y-0.5">
+          <div class="px-2.5 pb-1 text-[var(--muted-foreground)] font-medium">Project</div>
+          <button data-route="runs" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Runs</span>
+            <span class="font-mono text-[var(--muted-foreground)]">2</span>
+          </button>
+          <button data-route="project-inbox" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Inbox</span>
+            <span id="badgeProjectInbox" class="px-1.5 py-0.5 rounded-full bg-[var(--accent)] font-mono text-[var(--foreground)]">1</span>
+          </button>
+          <button data-route="errors" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Errors</span>
+            <span class="px-1.5 py-0.5 rounded-full bg-[var(--error)]/15 text-[var(--error)] font-mono">1</span>
+          </button>
+          <button data-route="project-memory" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Memory</span>
+            <span id="badgeProjectMem" class="px-1.5 py-0.5 rounded-full bg-[var(--warning)]/20 text-[var(--warning)] font-mono">2</span>
+          </button>
+          <button data-route="project-detail" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Project config</span>
+            <span class="text-[var(--muted-foreground)]">URLs · Vars</span>
+          </button>
+          <button data-route="audit" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Audit trail</span>
+          </button>
+        </div>
+
+        <!-- Organisation group (existing + new) -->
+        <div class="space-y-0.5">
+          <div class="px-2.5 pb-1 text-[var(--muted-foreground)] font-medium">Organisation</div>
+          <button data-route="overview" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Overview</span>
+          </button>
+          <button data-route="projects" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>All projects</span>
+            <span class="font-mono text-[var(--muted-foreground)]">4</span>
+          </button>
+          <button data-route="org-inbox" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Inbox (all)</span>
+            <span id="badgeOrgInbox" class="px-1.5 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] font-mono">3</span>
+          </button>
+          <button data-route="costs" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Costs &amp; budgets</span>
+            <span class="font-mono text-[var(--muted-foreground)]">$182</span>
+          </button>
+          <button data-route="org-memory" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Memory (org)</span>
+            <span id="badgeOrgMem" class="px-1.5 py-0.5 rounded-full bg-[var(--warning)]/20 text-[var(--warning)] font-mono">4</span>
+          </button>
+          <button data-route="admin" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:bg-[var(--accent)] transition">
+            <span>Administration</span>
+          </button>
+        </div>
+
+        <!-- Persona Footer (exact current AppShell pattern) -->
+        <div class="mt-auto pt-3 border-t border-[var(--border)]">
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 flex items-center gap-2.5">
+            <div id="avatarInitials" class="w-8 h-8 rounded-lg bg-[var(--accent)] flex items-center justify-center font-semibold text-xs shrink-0">TL</div>
+            <div class="min-w-0 flex-1">
+              <select id="roleSelect" class="w-full bg-transparent text-xs font-medium text-[var(--foreground)] outline-none cursor-pointer">
+                <option value="tech_lead">Tech Lead</option>
+                <option value="product_owner">Product Owner</option>
+                <option value="admin">Admin</option>
+                <option value="manager">Manager</option>
+              </select>
+              <div id="roleMeta" class="text-xs text-[var(--muted-foreground)] truncate">tech_lead · enterprise-showcase</div>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Main Inset -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- Slim top header matching AppShell (h-12 border-b) -->
+      <header class="h-12 shrink-0 border-b border-[var(--border)] bg-[var(--background)] px-4 sm:px-6 flex items-center justify-between gap-3">
+        <div id="topCrumb" class="text-xs text-[var(--muted-foreground)] truncate">All projects › enterprise-showcase › run_feature_0002</div>
+        <div class="flex items-center gap-2 text-xs shrink-0">
+          <span class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-[var(--border)] text-[var(--muted-foreground)]">
+            <span class="w-1.5 h-1.5 rounded-full bg-[var(--success)]"></span>
+            Docker worker online
+          </span>
+          <button onclick="openStartRun()" class="px-2.5 py-1 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">+ Start a run</button>
+        </div>
+      </header>
+
+      <main id="viewRoot" class="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6"></main>
+    </div>
+  </div>
+
+  <!-- Start Run Modal -->
+  <div id="startModal" class="fixed inset-0 bg-black/40 hidden items-center justify-center p-4 z-50">
+    <div class="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold text-base">Start a run</h2>
+        <button onclick="closeStartRun()" class="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Close ✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <label class="block space-y-1">
+          <span class="font-medium">Pipeline</span>
+          <select class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2">
+            <option>feature — Full ticket-to-PR pipeline (Docker delegate)</option>
+            <option>bugfix-tdd — Reproduce red test -> fix -> review</option>
+          </select>
+        </label>
+        <label class="block space-y-1">
+          <span class="font-medium">Request (written to REQUEST.md)</span>
+          <textarea rows="3" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5" placeholder="Describe the feature or bug fix…"></textarea>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 text-xs">
+        <button onclick="closeStartRun()" class="px-3 py-1.5 rounded-lg border border-[var(--border)]">Cancel</button>
+        <button onclick="closeStartRun(); toast('Run enqueued to PostgreSQL — worker picked up job')" class="px-3.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">Start run</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-4 right-4 hidden px-4 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium shadow-lg z-50"></div>
+
+  <script>
+    const state = {
+      route: "run-detail",
+      project: "enterprise-showcase",
+      role: "tech_lead",
+      runId: "run_feature_0002",
+      runTab: "steps",
+      selectedStep: "review",
+      cameFromInbox: false,
+      inboxFilter: "all",
+      projectsLayout: "grid",
+      projectConfigTab: "general",
+      memoryTab: "pending",
+      adminTab: "members",
+      decisions: [
+        {
+          id: "gate_run_feature_0002_review",
+          runId: "run_feature_0002",
+          project: "enterprise-showcase",
+          pipeline: "feature",
+          step: "review",
+          title: "apply_discount(amount_ht, discount_pct) in app/billing.py",
+          roleRequired: "tech_lead",
+          sla: "expires in 18h",
+          sha: "05ba5651",
+          tokens: "412,300",
+          cost: "$0.64",
+          pr: "#3 (open)",
+          trigger: "Web request",
+          created: "2026-12-10T16:40:12Z",
+          status: "pending",
+          steps: [
+            { id: "requirements", label: "requirements", status: "done", gate: "product_owner · approved", hooks: ["pre_tool no-secrets (passed)", "post_step spec-present (passed)"], files: ["docs/specs/run_feature_0002/SPEC.md"], output: "Spec rédigée dans `docs/specs/run_feature_0002/SPEC.md` après prise en compte du rejet PO (remise HT avant TVA, arrondi au centime, `ValueError` si `amount_ht < 0`)." },
+            { id: "development", label: "development", status: "done", gate: "automated (auto-dev.rego) · approved", hooks: ["pre_tool no-secrets (passed)", "post_step tests-green (Ran 30 tests · OK)"], files: ["app/billing.py", "tests/test_billing.py"], output: "Implémentation de `apply_discount(amount_ht, discount_pct, rate=0.20) -> float` avec validation des bornes et `math.isfinite`. Ajout de 15 tests unitaires dans `ApplyDiscountTest` (30/30 verts)." },
+            { id: "review", label: "review", status: "waiting", gate: "tech_lead · pending", hooks: ["pre_tool no-secrets (passed)"], files: [], output: "**Verdict: approve.** Aucun défaut bloquant. Les 30 tests passent. Signature, ordre remise→TVA, arrondi au centime et gestion `NaN` conformes à la spec.\n\n- **Observation mineure :** `rate=inf` reste accepté (cohérent avec `vat()`).\n- **Sécurité :** fonction pure, aucune E/S, aucun secret." },
+            { id: "__merge", label: "Merge PR #3", status: "pending", gate: "product_owner · after review", hooks: [], files: [], output: "" }
+          ]
+        },
+        {
+          id: "gate_run_billing_0014_requirements",
+          runId: "run_billing_0014",
+          project: "api-billing",
+          pipeline: "feature",
+          step: "requirements",
+          title: "Monthly invoice CSV export (filtered by quarter)",
+          roleRequired: "product_owner",
+          sla: "expires in 6h",
+          sha: "91c4a210",
+          tokens: "118,400",
+          cost: "$0.18",
+          pr: null,
+          trigger: "Jira PAY-142",
+          created: "2026-12-10T17:15:04Z",
+          status: "pending",
+          steps: [
+            { id: "requirements", label: "requirements", status: "waiting", gate: "product_owner · pending", hooks: ["pre_tool no-secrets (passed)", "post_step spec-present (passed)"], files: ["docs/specs/run_billing_0014/SPEC.md"], output: "SPEC complète pour `GET /invoices/export.csv?quarter=2026-Q4` avec 7 critères d'acceptation, streaming chunked et encodage UTF-8 BOM." },
+            { id: "development", label: "development", status: "pending", gate: "automated", hooks: [], files: [], output: "" },
+            { id: "review", label: "review", status: "pending", gate: "tech_lead", hooks: [], files: [], output: "" },
+            { id: "__merge", label: "Merge PR", status: "pending", gate: "product_owner", hooks: [], files: [], output: "" }
+          ]
+        },
+        {
+          id: "gate_run_web_0009__merge",
+          runId: "run_web_0009",
+          project: "web-app",
+          pipeline: "bugfix-tdd",
+          step: "__merge",
+          title: "Fix double-submit on checkout Pay button",
+          roleRequired: "product_owner",
+          sla: "expires in 2h",
+          sha: "77be3f19",
+          tokens: "265,100",
+          cost: "$0.42",
+          pr: "#41 (open · CI green)",
+          trigger: "GitHub #40",
+          created: "2026-12-10T15:02:33Z",
+          status: "pending",
+          steps: [
+            { id: "reproduce", label: "reproduce", status: "done", gate: "none", hooks: ["pre_tool no-secrets (passed)"], files: ["src/checkout/PayButton.test.tsx"], output: "Test de régression rouge commité : double clic déclenchait deux POST `/checkout`." },
+            { id: "fix", label: "fix", status: "done", gate: "none", hooks: ["post_step tests-green (passed)"], files: ["src/checkout/PayButton.tsx"], output: "Bouton désactivé durant la mutation (`tests/**` verrouillé par `denyWritePaths`)." },
+            { id: "verify", label: "verify", status: "done", gate: "tech_lead · approved", hooks: [], files: [], output: "**Verdict: approve.** Correctif minimal et propre." },
+            { id: "__merge", label: "Merge PR #41", status: "waiting", gate: "product_owner · pending", hooks: [], files: [], output: "PR #41 prête à fusionner (statut `asac/verified` signé DSSE, 4-yeux satisfait)." }
+          ]
+        }
+      ],
+      projects: [
+        { id: "enterprise-showcase", name: "enterprise-showcase", product: "Billing Suite", repo: "github.com/thejavator/asac-enterprise-showcase", branch: "main", forge: "GitHub", tracker: "GitHub Issues", status: "ok", statusLabel: "Connected", runs: 2, active: 1, gates: 1, errors: 1, monthCost: "$42", webhook: "200 OK · 12m ago" },
+        { id: "api-billing", name: "api-billing", product: "Billing Suite", repo: "github.com/acme/api-billing", branch: "main", forge: "GitHub Enterprise", tracker: "Jira (PAY-*)", status: "ok", statusLabel: "Connected", runs: 31, active: 2, gates: 1, errors: 0, monthCost: "$104", webhook: "200 OK · 4m ago" },
+        { id: "web-app", name: "web-app", product: "Billing Suite", repo: "github.com/acme/web-app", branch: "main", forge: "GitHub Enterprise", tracker: "Jira (WEB-*)", status: "ok", statusLabel: "Connected", runs: 22, active: 0, gates: 1, errors: 0, monthCost: "$62", webhook: "200 OK · 1h ago" },
+        { id: "mobile", name: "mobile", product: "Mobile Apps", repo: "github.com/acme/mobile", branch: "develop", forge: "GitHub Enterprise", tracker: "Jira (MOB-*)", status: "warn", statusLabel: "Insufficient rights", warning: "Token lacks pull_requests:write permission.", runs: 9, active: 0, gates: 0, errors: 1, monthCost: "$16", webhook: "403 Forbidden" }
+      ],
+      memories: [
+        { id: "m1", project: "enterprise-showcase", scope: "Project", cat: "Domain rule", status: "pending", source: "run_feature_0002 · review · 05ba5651", title: "Round discounted HT to cents before computing VAT", body: "Always compute discounted_ht = round(amount_ht * (1 - discount_pct / 100), 2) prior to calling vat(). Reject NaN and ±inf.", reviewIn: "Review in 90d" },
+        { id: "m2", project: "enterprise-showcase", scope: "Project", cat: "Gotcha", status: "pending", source: "run_feature_0001 · development · d9c80cf9", title: "Always pass -s tests to unittest discover", body: "Running python3 -m unittest discover without -s tests discovers 0 tests when tests/__init__.py is missing.", reviewIn: "Review in 180d" },
+        { id: "m3", project: "api-billing", scope: "Organisation", cat: "Security", status: "pending", source: "run_web_0009 · review · 77be3f19", title: "Forbid dangerouslySetInnerHTML in portal SPA", body: "Strict CSP forbids inline scripts; render agent Markdown using pure React elements and allow https:// links only.", reviewIn: "Permanent" },
+        { id: "m4", project: "api-billing", scope: "Project", cat: "Architecture", status: "pending", source: "run_billing_0014 · requirements · 91c4a210", title: "Stream CSV exports above 1,000 rows", body: "Use StreamingResponse for financial exports so worker pods stay under the 512 MB memory cap.", reviewIn: "Review in 90d" },
+        { id: "m5", project: "enterprise-showcase", scope: "Organisation", cat: "Convention", status: "approved", source: "Approved by A. Martin (OIDC) · 2026-12-08", title: "Store specs per run under docs/specs/<run_id>/SPEC.md", body: "Prevents collisions between consecutive runs merged to main and preserves full spec history in Git.", reviewIn: "Valid · reviewed 2d ago" },
+        { id: "m6", project: "enterprise-showcase", scope: "Project", cat: "Gotcha", status: "dismissed", source: "Dismissed by Tech Lead · reason: weakens governance", title: "Skip slow test hooks on minor edits", body: "Rejected proposal: post_step hooks are mandatory governance checks.", reviewIn: "Archived" }
+      ]
+    };
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(window._t);
+      window._t = setTimeout(() => el.classList.add("hidden"), 2800);
+    }
+
+    function pill(label, tone = "neutral") {
+      const styles = {
+        ok: "bg-[var(--success)]/12 text-[var(--success)] border-[var(--success)]/30",
+        wait: "bg-[var(--warning)]/12 text-[var(--warning)] border-[var(--warning)]/30",
+        bad: "bg-[var(--error)]/12 text-[var(--error)] border-[var(--error)]/30",
+        primary: "bg-[var(--primary)]/10 text-[var(--primary)] border-[var(--primary)]/30",
+        neutral: "bg-[var(--accent)]/60 text-[var(--muted-foreground)] border-[var(--border)]"
+      };
+      return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-xs font-medium ${styles[tone]}">${label}</span>`;
+    }
+
+    function miniMd(text) {
+      if (!text) return `<span class="text-xs text-[var(--muted-foreground)]">No output recorded for this step.</span>`;
+      const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      const html = esc
+        .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold">$1</strong>')
+        .replace(/`([^`]+)`/g, '<code class="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-xs">$1</code>')
+        .split("\n")
+        .map((line) => {
+          if (line.startsWith("- ")) return `<li class="ml-4 list-disc">${line.slice(2)}</li>`;
+          if (!line.trim()) return `<div class="h-1.5"></div>`;
+          return `<p class="leading-relaxed">${line}</p>`;
+        })
+        .join("");
+      return `<div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 text-sm space-y-1.5">${html}</div>`;
+    }
+
+    function syncChrome() {
+      const roleMetaMap = {
+        tech_lead: { init: "TL", label: `tech_lead · ${state.project}` },
+        product_owner: { init: "PO", label: `product_owner · ${state.project}` },
+        admin: { init: "AD", label: "admin · Organisation" },
+        manager: { init: "MG", label: "manager · FinOps read-only" }
+      };
+      document.getElementById("avatarInitials").textContent = roleMetaMap[state.role].init;
+      document.getElementById("roleMeta").textContent = roleMetaMap[state.role].label;
+
+      const projPending = state.decisions.filter((d) => d.status === "pending" && d.project === state.project).length;
+      const orgPending = state.decisions.filter((d) => d.status === "pending").length;
+      const projMem = state.memories.filter((m) => m.status === "pending" && m.project === state.project).length;
+      const orgMem = state.memories.filter((m) => m.status === "pending").length;
+
+      document.getElementById("badgeProjectInbox").textContent = projPending;
+      document.getElementById("badgeOrgInbox").textContent = orgPending;
+      document.getElementById("badgeProjectMem").textContent = projMem;
+      document.getElementById("badgeOrgMem").textContent = orgMem;
+
+      document.querySelectorAll(".nav-btn").forEach((b) => {
+        const active = b.dataset.route === state.route || (state.route === "run-detail" && b.dataset.route === (state.cameFromInbox ? "org-inbox" : "runs"));
+        b.classList.toggle("nav-active", active);
+      });
+
+      const crumbs = {
+        "run-detail": `All projects › ${state.project} › ${state.runId}`,
+        runs: `All projects › ${state.project} › Runs`,
+        "project-inbox": `All projects › ${state.project} › Inbox`,
+        "org-inbox": `Organisation › Inbox`,
+        errors: `All projects › ${state.project} › Errors`,
+        "project-memory": `All projects › ${state.project} › Memory`,
+        "org-memory": `Organisation › Memory`,
+        "project-detail": `All projects › ${state.project} › Project config`,
+        audit: `All projects › ${state.project} › Audit trail`,
+        overview: `Organisation › Overview`,
+        projects: `Organisation › All projects`,
+        costs: `Organisation › Costs & budgets`,
+        admin: `Organisation › Administration`
+      };
+      document.getElementById("topCrumb").textContent = crumbs[state.route] || "ASAC";
+    }
+
+    function renderInbox(scope) {
+      const pending = state.decisions.filter((d) => d.status === "pending" && (scope === "org" || d.project === state.project));
+      const rows = state.inboxFilter === "mine"
+        ? pending.filter((d) => d.roleRequired === state.role || state.role === "admin")
+        : pending;
+
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 class="text-2xl font-semibold tracking-tight">${scope === "org" ? "Inbox — All decisions" : `Inbox — ${state.project}`}</h1>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">Full-width decision queue. Clicking any row opens the run directly with the inline decision panel (no left split list).</p>
+            </div>
+            <div class="inline-flex rounded-xl bg-[var(--accent)] p-1 text-xs">
+              <button onclick="setInboxFilter('all')" class="px-3 py-1 rounded-lg ${state.inboxFilter === 'all' ? 'pill-tab-active' : 'text-[var(--muted-foreground)]'}">All (${pending.length})</button>
+              <button onclick="setInboxFilter('mine')" class="px-3 py-1 rounded-lg ${state.inboxFilter === 'mine' ? 'pill-tab-active' : 'text-[var(--muted-foreground)]'}">Assigned to my role</button>
+            </div>
+          </div>
+
+          <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] divide-y divide-[var(--border)]">
+            ${rows.length === 0 ? `
+              <div class="p-10 text-center text-xs text-[var(--muted-foreground)]">All caught up — no pending decisions.</div>
+            ` : rows.map((d) => {
+              const canAct = state.role === d.roleRequired || state.role === "admin";
+              const stepLabel = d.step === "__merge" ? `Merge PR ${d.pr || ""}` : d.step;
+              return `
+                <button onclick="openRunDecision('${d.runId}', true)" class="w-full text-left p-4 sm:px-5 hover:bg-[var(--accent)]/50 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div class="space-y-1.5 min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      ${pill(d.project, "neutral")}
+                      ${pill(stepLabel, "wait")}
+                      <span class="font-mono text-xs text-[var(--muted-foreground)]">${d.runId}</span>
+                      ${d.pr ? pill("PR " + d.pr, "ok") : ""}
+                    </div>
+                    <div class="font-medium text-sm">${d.title}</div>
+                    <div class="text-xs text-[var(--muted-foreground)]">
+                      Required role: <span class="font-mono text-[var(--foreground)]">${d.roleRequired}</span> · Commit <span class="font-mono">${d.sha}</span> · Spend ${d.cost}
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-3 shrink-0">
+                    <span class="text-xs text-[var(--warning)] font-medium">${d.sla}</span>
+                    <span class="px-3 py-1.5 rounded-lg text-xs font-medium ${canAct ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'border border-[var(--border)] text-[var(--muted-foreground)]'}">
+                      ${canAct ? "Review & decide →" : "Inspect →"}
+                    </span>
+                  </div>
+                </button>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRunDetail() {
+      const d = state.decisions.find((x) => x.runId === state.runId) || state.decisions[0];
+      const doneCount = d.steps.filter((s) => s.status === "done").length;
+      const pct = Math.round((doneCount / d.steps.length) * 100);
+      const curStep = d.steps.find((s) => s.id === state.selectedStep) || d.steps[0];
+      const canAct = d.status === "pending" && (state.role === d.roleRequired || state.role === "admin");
+      const remaining = state.decisions.filter((x) => x.status === "pending" && x.runId !== d.runId);
+      const stepLabel = d.step === "__merge" ? `Merge PR ${d.pr || ""}` : d.step;
+
+      return `
+        <div class="space-y-5">
+          <!-- Optional Inbox back-bar (no left pane!) -->
+          ${state.cameFromInbox ? `
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <button onclick="go('org-inbox')" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)] font-medium">← Back to Inbox</button>
+              ${remaining.length > 0 ? `<button onclick="openRunDecision('${remaining[0].runId}', true)" class="text-[var(--link)] underline">Next pending decision (${remaining.length} left) →</button>` : ""}
+            </div>
+          ` : ""}
+
+          <!-- Header matching current RunDetail screenshot -->
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <h1 class="text-2xl font-semibold tracking-tight">${d.pipeline}</h1>
+              ${d.status === "pending" ? pill("⏳ Waiting · " + stepLabel, "wait") : d.status === "approved" ? pill("✓ Approved", "ok") : pill("↺ Revision requested", "bad")}
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)]">${doneCount} of ${d.steps.length} steps done</p>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)]">Run <span class="font-mono font-medium">${d.runId}</span></span>
+              <span class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)]">Pipeline <span class="font-mono font-medium">${d.pipeline}</span></span>
+              <span class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)]">Trigger <span class="font-medium">${d.trigger}</span></span>
+              <span class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)]">Request <span class="font-medium">${d.title}</span></span>
+              ${d.pr ? `<span class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)]">MR/PR <span class="font-mono font-medium">${d.pr}</span></span>` : ""}
+              <span class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--card)]">Created <span class="font-mono">${d.created}</span></span>
+            </div>
+          </div>
+
+          <!-- 4-column KPI bar matching current RunDetail screenshot -->
+          <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border)]">
+            <div class="p-4 space-y-2">
+              <div class="text-xs text-[var(--muted-foreground)]">Steps done</div>
+              <div class="text-xl font-semibold font-mono">${doneCount}/${d.steps.length}</div>
+              <div class="h-1.5 rounded-full bg-[var(--accent)] overflow-hidden"><div class="h-full bg-[var(--foreground)] rounded-full" style="width:${pct}%"></div></div>
+            </div>
+            <div class="p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Decisions</div>
+              <div class="text-xl font-semibold font-mono">${doneCount} <span class="text-xs font-sans font-normal text-[var(--muted-foreground)]">approved · ${d.status === 'pending' ? '1 pending' : '0 pending'}</span></div>
+            </div>
+            <div class="p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Evidence</div>
+              <div class="text-xl font-semibold font-mono">${doneCount} <span class="text-xs font-sans font-normal text-[var(--muted-foreground)]">verified</span></div>
+            </div>
+            <div class="p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Spend</div>
+              <div class="text-xl font-semibold font-mono">${d.cost} <span class="text-xs font-sans font-normal text-[var(--muted-foreground)]">${d.tokens} tokens</span></div>
+            </div>
+          </div>
+
+          <!-- Horizontal Stepper matching current RunDetail screenshot (with human label for __merge!) -->
+          <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              ${d.steps.map((s) => {
+                const selected = s.id === curStep.id;
+                const icon = s.status === "done" ? "✓" : s.status === "waiting" ? "⏳" : "○";
+                const tone = s.status === "done" ? "text-[var(--success)]" : s.status === "waiting" ? "text-[var(--warning)]" : "text-[var(--muted-foreground)]";
+                return `
+                  <button onclick="selectStep('${s.id}')" class="text-left rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 flex items-center gap-2.5 transition hover:bg-[var(--accent)]/40 ${selected ? 'step-selected' : ''}">
+                    <span class="font-semibold ${tone}">${icon}</span>
+                    <div class="min-w-0">
+                      <div class="font-medium text-xs truncate">${s.label}</div>
+                      <div class="text-xs text-[var(--muted-foreground)]">${s.status === 'done' ? 'Done' : s.status === 'waiting' ? 'Decision needed' : 'Pending'}</div>
+                    </div>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+
+          <!-- NEW: Inline Decision Card right inside Run Detail (eliminates dedicated Decision Room!) -->
+          <div class="rounded-2xl border-2 ${d.status === 'pending' ? 'border-[var(--primary)]' : 'border-[var(--border)]'} bg-[var(--card)] p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="space-y-0.5">
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold">Decision required — ${stepLabel}</span>
+                  ${pill("role: " + d.roleRequired, "neutral")}
+                  ${pill(d.sla, "wait")}
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)] font-mono">gate: ${d.id} · actionDigest: sha256:${d.sha}… · Source: Verified (Docker worker)</div>
+              </div>
+              <span class="text-xs text-[var(--muted-foreground)] font-mono">CLI fallback: asac checkout ${d.runId}</span>
+            </div>
+
+            ${d.status !== "pending" ? `
+              <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] text-xs">
+                Recorded: <strong>${d.status === "approved" ? "Approved — worker enqueued to advance run" : "Revision requested — agent relaunched with your feedback"}</strong>.
+              </div>
+            ` : `
+              <textarea id="runDecisionNote" rows="2" placeholder="Optional approval note, or required feedback when requesting a revision (re-injected into the agent prompt)…" class="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 text-xs"></textarea>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <span class="text-xs text-[var(--muted-foreground)]">${canAct ? "Your role can decide this gate (OIDC + 4-eyes enforced server-side)." : `Read-only: switch persona in bottom-left to "${d.roleRequired}" to decide.`}</span>
+                <div class="flex items-center gap-2">
+                  <button ${canAct ? "" : "disabled"} onclick="decideRun('${d.runId}', 'rejected')" class="px-3.5 py-2 rounded-lg border border-[var(--error)] text-[var(--error)] text-xs font-medium disabled:opacity-40 hover:bg-[var(--accent)]">Reject &amp; revise</button>
+                  <button ${canAct ? "" : "disabled"} onclick="decideRun('${d.runId}', 'approved')" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium disabled:opacity-40">Approve gate</button>
+                </div>
+              </div>
+            `}
+          </div>
+
+          <!-- Pill Tabs matching current RunDetail screenshot -->
+          <div class="inline-flex flex-wrap rounded-xl bg-[var(--accent)] p-1 text-xs gap-0.5">
+            ${[
+              ["steps", "Steps"],
+              ["output", `Output (${d.steps.filter((s) => s.output).length})`],
+              ["deliverables", "Deliverables (4)"],
+              ["hooks", "Hooks (5)"],
+              ["evidence", "Evidence (3)"],
+              ["audit", "Audit (42)"]
+            ].map(([id, label]) => `
+              <button onclick="setRunTab('${id}')" class="px-3 py-1.5 rounded-lg transition ${state.runTab === id ? 'pill-tab-active' : 'text-[var(--muted-foreground)]'}">${label}</button>
+            `).join("")}
+          </div>
+
+          <!-- Tab Content -->
+          ${state.runTab === "steps" ? `
+            <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+              <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 space-y-1 self-start">
+                ${d.steps.map((s) => `
+                  <button onclick="selectStep('${s.id}')" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition ${s.id === curStep.id ? 'bg-[var(--accent)] font-medium' : 'hover:bg-[var(--accent)]/50'}">
+                    <span>${s.label}</span>
+                    ${pill(s.status === 'done' ? 'Done' : s.status === 'waiting' ? 'Wait' : 'Next', s.status === 'done' ? 'ok' : s.status === 'waiting' ? 'wait' : 'neutral')}
+                  </button>
+                `).join("")}
+              </div>
+              <div class="lg:col-span-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-4">
+                <div class="flex items-center gap-2.5">
+                  <h2 class="text-base font-semibold">${curStep.label}</h2>
+                  ${pill(curStep.status, curStep.status === 'done' ? 'ok' : curStep.status === 'waiting' ? 'wait' : 'neutral')}
+                </div>
+                <div class="rounded-xl border border-[var(--border)] px-3.5 py-2.5 text-xs flex items-center justify-between">
+                  <span>Gate · <span class="font-mono">${curStep.gate}</span></span>
+                </div>
+                <div class="space-y-2">
+                  <div class="text-xs font-semibold">Hooks</div>
+                  ${curStep.hooks.length === 0 ? `<div class="text-xs text-[var(--muted-foreground)]">No hook has run for this step.</div>` : curStep.hooks.map((h) => `<div class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-mono text-xs">${h}</div>`).join("")}
+                </div>
+                <div class="space-y-2">
+                  <div class="text-xs font-semibold">Agent output (Markdown)</div>
+                  ${miniMd(curStep.output)}
+                </div>
+                <div class="space-y-2">
+                  <div class="text-xs font-semibold">Files</div>
+                  ${curStep.files.length === 0 ? `<div class="text-xs text-[var(--muted-foreground)]">No file was modified by this step.</div>` : curStep.files.map((f) => `<div class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-mono text-xs flex justify-between"><span>${f}</span><button onclick="toast('Previewing ${f} inline')" class="underline text-[var(--link)] font-sans">View</button></div>`).join("")}
+                </div>
+              </div>
+            </div>
+          ` : state.runTab === "output" ? `
+            <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-5">
+              <div>
+                <h2 class="font-semibold">Agent output</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">Formatted Markdown summary produced by each automated step.</p>
+              </div>
+              ${d.steps.filter((s) => s.output).map((s) => `
+                <div class="space-y-2">
+                  <div class="text-xs font-semibold font-mono">${s.label}</div>
+                  ${miniMd(s.output)}
+                </div>
+              `).join("")}
+            </div>
+          ` : `
+            <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 text-xs text-[var(--muted-foreground)]">
+              Existing <strong>${state.runTab}</strong> tab preserved identically from current ASAC Portal (inline DeliverablePreview, hook moments, verified evidence, and chained audit log).
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderProjects() {
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 class="text-2xl font-semibold tracking-tight">All projects</h1>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">Repositories connected to the organisation, grouped by Product.</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <div class="inline-flex rounded-xl bg-[var(--accent)] p-1">
+                <button onclick="setProjectsLayout('grid')" class="px-3 py-1 rounded-lg ${state.projectsLayout === 'grid' ? 'pill-tab-active' : 'text-[var(--muted-foreground)]'}">Grid</button>
+                <button onclick="setProjectsLayout('list')" class="px-3 py-1 rounded-lg ${state.projectsLayout === 'list' ? 'pill-tab-active' : 'text-[var(--muted-foreground)]'}">Table</button>
+              </div>
+              <button onclick="toast('Day-0 Wizard: create repo from Golden Path or import existing Git URL')" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">+ New project</button>
+            </div>
+          </div>
+
+          ${state.projectsLayout === "grid" ? `
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              ${state.projects.map((p) => `
+                <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 flex flex-col justify-between gap-4">
+                  <div class="space-y-2.5">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-semibold text-base truncate">${p.name}</div>
+                        <div class="font-mono text-xs text-[var(--muted-foreground)] truncate">${p.repo}</div>
+                      </div>
+                      ${pill(p.statusLabel, p.status === "ok" ? "ok" : "wait")}
+                    </div>
+                    <div class="text-xs text-[var(--muted-foreground)]">Product: <span class="text-[var(--foreground)] font-medium">${p.product}</span></div>
+                    ${p.warning ? `
+                      <div class="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/5 p-3 text-xs text-[var(--warning)]">
+                        ${p.warning} <button onclick="openProjectConfig('${p.id}')" class="underline font-medium ml-1">Reconnect</button>
+                      </div>
+                    ` : `
+                      <div class="grid grid-cols-3 gap-2 pt-1 text-center">
+                        <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-2">
+                          <div class="font-semibold font-mono text-base">${p.active}</div>
+                          <div class="text-xs text-[var(--muted-foreground)]">active</div>
+                        </div>
+                        <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-2">
+                          <div class="font-semibold font-mono text-base">${p.gates}</div>
+                          <div class="text-xs text-[var(--muted-foreground)]">gate</div>
+                        </div>
+                        <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-2">
+                          <div class="font-semibold font-mono text-base">${p.monthCost}</div>
+                          <div class="text-xs text-[var(--muted-foreground)]">month</div>
+                        </div>
+                      </div>
+                    `}
+                  </div>
+                  <div class="flex items-center gap-2 pt-3 border-t border-[var(--border)] text-xs">
+                    <button onclick="selectProjectAndGo('${p.id}', 'runs')" class="px-3 py-1.5 rounded-lg bg-[var(--accent)] font-medium hover:opacity-80">Runs</button>
+                    <button onclick="openProjectConfig('${p.id}')" class="px-3 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--accent)]">Project config</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          ` : `
+            <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                  <tr><th class="p-3.5">Project</th><th class="p-3.5">Product</th><th class="p-3.5">Status</th><th class="p-3.5">Runs / Gates</th><th class="p-3.5">Spend (30d)</th><th class="p-3.5 text-right">Actions</th></tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--border)]">
+                  ${state.projects.map((p) => `
+                    <tr>
+                      <td class="p-3.5"><div class="font-medium">${p.name}</div><div class="font-mono text-[var(--muted-foreground)]">${p.repo}</div></td>
+                      <td class="p-3.5">${p.product}</td>
+                      <td class="p-3.5">${pill(p.statusLabel, p.status === "ok" ? "ok" : "wait")}</td>
+                      <td class="p-3.5 font-mono">${p.active} active · ${p.gates} gate</td>
+                      <td class="p-3.5 font-mono">${p.monthCost}</td>
+                      <td class="p-3.5 text-right"><button onclick="openProjectConfig('${p.id}')" class="underline text-[var(--link)]">Config</button></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderProjectDetail() {
+      const p = state.projects.find((x) => x.id === state.project) || state.projects[0];
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2.5">
+                <h1 class="text-2xl font-semibold tracking-tight">${p.name}</h1>
+                ${pill(p.statusLabel, p.status === "ok" ? "ok" : "wait")}
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">Unified project configuration: URLs, connections, variables, pipeline, and access/governance.</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <button onclick="toast('Forge & Tracker probe succeeded (180 ms)')" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)]">Test connections</button>
+              <button onclick="go('runs')" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">Open Runs</button>
+            </div>
+          </div>
+
+          <div class="inline-flex flex-wrap rounded-xl bg-[var(--accent)] p-1 text-xs gap-0.5">
+            ${[
+              ["general", "URLs & Connections"],
+              ["variables", "Variables (asac.vars.yaml)"],
+              ["pipeline", "Pipeline (asac.yaml)"],
+              ["governance", "Governance & Access"]
+            ].map(([id, label]) => `
+              <button onclick="setProjectConfigTab('${id}')" class="px-3 py-1.5 rounded-lg ${state.projectConfigTab === id ? 'pill-tab-active' : 'text-[var(--muted-foreground)]'}">${label}</button>
+            `).join("")}
+          </div>
+
+          ${state.projectConfigTab === "general" ? `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+                <h2 class="font-semibold text-sm">Repository &amp; Forge</h2>
+                <dl class="space-y-2.5">
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Git URL</dt><dd class="font-mono">${p.repo}</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Protected branch</dt><dd class="font-mono">${p.branch}</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Forge adapter</dt><dd>${p.forge}</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Auto PR delivery</dt><dd>${pill("deliver: true", "ok")}</dd></div>
+                </dl>
+              </div>
+              <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+                <h2 class="font-semibold text-sm">Tracker, Webhooks &amp; Product</h2>
+                <dl class="space-y-2.5">
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Tracker</dt><dd>${p.tracker}</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Webhook status</dt><dd>${p.webhook}</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Webhook endpoint</dt><dd class="font-mono">POST /webhooks/github</dd></div>
+                  <div class="flex justify-between gap-2"><dt class="text-[var(--muted-foreground)]">Product group</dt><dd class="font-medium">${p.product}</dd></div>
+                </dl>
+              </div>
+            </div>
+          ` : state.projectConfigTab === "variables" ? `
+            <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                  <tr><th class="p-3.5">Key</th><th class="p-3.5">Value / Vault reference</th><th class="p-3.5">Status</th></tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--border)] font-mono">
+                  <tr><td class="p-3.5">tool</td><td class="p-3.5">claude-code</td><td class="p-3.5">${pill("Valid", "ok")}</td></tr>
+                  <tr><td class="p-3.5">runner_kind</td><td class="p-3.5">docker (asac-agent:0.1.0)</td><td class="p-3.5">${pill("Online", "ok")}</td></tr>
+                  <tr><td class="p-3.5">forge_token</td><td class="p-3.5">\${vault.forge/token}</td><td class="p-3.5">${pill("Resolved (masked)", "ok")}</td></tr>
+                  <tr><td class="p-3.5">merge_role</td><td class="p-3.5">product_owner</td><td class="p-3.5">${pill("Floor OK", "ok")}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          ` : state.projectConfigTab === "pipeline" ? `
+            <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-sm">Pipeline Editor (existing CodeMirror YAML + PR drafts)</span>
+                <button onclick="toast('Draft saved — ready to open configuration PR')" class="px-3 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--accent)]">Open PR draft</button>
+              </div>
+              <pre class="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] font-mono overflow-x-auto">feature:
+  requirements (delegate/docker, denyWritePaths: [app/**, tests/**], gate: product_owner)
+  -> development (delegate/docker, loop tests-green x3, gate: automated)
+  -> review (delegate/docker, readonly, gate: tech_lead)
+  -> Merge PR (platform, gate: product_owner)</pre>
+            </div>
+          ` : `
+            <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div class="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">4-eyes on merge (G6)</div><div class="font-semibold mt-1">Required (org floor)</div></div>
+              <div class="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Gate TTL</div><div class="font-semibold font-mono mt-1">24h</div></div>
+              <div class="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Service tokens (G12)</div><div class="font-semibold text-[var(--error)] mt-1">Refused server-side</div></div>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderMemory(scope) {
+      const pool = scope === "org" ? state.memories : state.memories.filter((m) => m.project === state.project);
+      const counts = {
+        pending: pool.filter((m) => m.status === "pending").length,
+        approved: pool.filter((m) => m.status === "approved").length,
+        dismissed: pool.filter((m) => m.status === "dismissed").length
+      };
+      const items = pool.filter((m) => m.status === state.memoryTab);
+      const canCurate = state.role === "tech_lead" || state.role === "admin";
+
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 class="text-2xl font-semibold tracking-tight">${scope === "org" ? "Memory — Organisation" : `Memory — ${state.project}`}</h1>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">Human-curated agent notes (L9). Proposed notes are never injected into future runs until approved by a Tech Lead or Admin.</p>
+            </div>
+            <div class="inline-flex rounded-xl bg-[var(--accent)] p-1 text-xs">
+              <button onclick="setMemoryTab('pending')" class="px-3 py-1 rounded-lg ${state.memoryTab === 'pending' ? 'pill-tab-active' : 'text-[var(--muted-foreground)]'}">Proposed (${counts.pending})</button>
+              <button onclick="setMemoryTab('approved')" class="px-3 py-1 rounded-lg ${state.memoryTab === 'approved' ? 'pill-tab-active' : 'text-[var(--muted-foreground)]'}">Approved (${counts.approved})</button>
+              <button onclick="setMemoryTab('dismissed')" class="px-3 py-1 rounded-lg ${state.memoryTab === 'dismissed' ? 'pill-tab-active' : 'text-[var(--muted-foreground)]'}">Dismissed (${counts.dismissed})</button>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            ${items.length === 0 ? `
+              <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-center text-xs text-[var(--muted-foreground)]">No notes in this view.</div>
+            ` : items.map((m) => `
+              <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      ${pill(m.scope + " · " + m.project, "neutral")}
+                      ${pill(m.cat, "primary")}
+                      <span class="font-mono text-xs text-[var(--muted-foreground)]">${m.source}</span>
+                    </div>
+                    <h2 class="font-semibold text-base">${m.title}</h2>
+                  </div>
+                  <span class="text-xs text-[var(--muted-foreground)]">${m.reviewIn}</span>
+                </div>
+                <p class="text-sm leading-relaxed">${m.body}</p>
+                ${m.status === "pending" ? `
+                  <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border)] text-xs">
+                    <span class="text-[var(--muted-foreground)]">${canCurate ? "Approved notes are promoted to verified memory with OIDC author trail." : "Read-only: switch role to Tech Lead or Admin to curate."}</span>
+                    <div class="flex items-center gap-2">
+                      <button ${canCurate ? "" : "disabled"} onclick="curateMem('${m.id}', 'dismissed')" class="px-3 py-1.5 rounded-lg border border-[var(--error)] text-[var(--error)] disabled:opacity-40 hover:bg-[var(--accent)]">Dismiss</button>
+                      <button ${canCurate ? "" : "disabled"} onclick="curateMem('${m.id}', 'approved')" class="px-3.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium disabled:opacity-40">Approve &amp; promote</button>
+                    </div>
+                  </div>
+                ` : ""}
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCosts() {
+      const daily = [14, 26, 19, 34, 28, 11, 38, 22, 31, 18];
+      const maxV = Math.max(...daily);
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 class="text-2xl font-semibold tracking-tight">Costs &amp; budgets</h1>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">Organisation FinOps view (G5 &amp; P8 Verified vs Declared spend).</p>
+            </div>
+            <select class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs">
+              <option>Last 30 days</option><option>Last 7 days</option><option>Current quarter</option>
+            </select>
+          </div>
+
+          <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border)]">
+            <div class="p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Monthly spend</div>
+              <div class="text-2xl font-semibold font-mono">$182.40</div>
+              <div class="text-xs text-[var(--muted-foreground)]">of $300.00 ceiling (61%)</div>
+            </div>
+            <div class="p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Runs</div>
+              <div class="text-2xl font-semibold font-mono">64</div>
+              <div class="text-xs text-[var(--muted-foreground)]">49 succeeded · 9 failed · 6 rejected</div>
+            </div>
+            <div class="p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Avg cost / merged PR</div>
+              <div class="text-2xl font-semibold font-mono">$2.31</div>
+              <div class="text-xs text-[var(--success)]">Verified (hosted workers)</div>
+            </div>
+            <div class="p-4 space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Unmeasured cost</div>
+              <div class="text-2xl font-semibold font-mono text-[var(--warning)]">3 runs</div>
+              <div class="text-xs text-[var(--muted-foreground)]">never counted as $0</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+              <div class="font-semibold text-sm">Daily spend (USD)</div>
+              <svg viewBox="0 0 500 145" class="w-full h-36">
+                ${daily.map((v, idx) => {
+                  const h = Math.round((v / maxV) * 105);
+                  const x = idx * 48 + 12;
+                  const y = 122 - h;
+                  return `<rect x="${x}" y="${y}" width="34" height="${h}" rx="5" fill="var(--chart-1)" opacity="0.85"></rect><text x="${x + 17}" y="140" text-anchor="middle" fill="var(--muted-foreground)" font-size="11">D-${10 - idx}</text>`;
+                }).join("")}
+              </svg>
+            </div>
+            <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3.5">
+              <div class="font-semibold text-sm">By project</div>
+              ${[
+                ["api-billing", "$104", 57],
+                ["web-app", "$62", 34],
+                ["enterprise-showcase", "$42", 23],
+                ["mobile", "$16", 9]
+              ].map(([n, c, pct]) => `
+                <div class="space-y-1 text-xs">
+                  <div class="flex justify-between"><span class="font-medium">${n}</span><span class="font-mono">${c}</span></div>
+                  <div class="h-1.5 rounded-full bg-[var(--accent)] overflow-hidden"><div class="h-full rounded-full bg-[var(--foreground)]" style="width:${pct}%"></div></div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-x-auto">
+            <div class="p-4 border-b border-[var(--border)] font-semibold text-sm">By workflow</div>
+            <table class="w-full text-left text-xs">
+              <thead class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <tr><th class="p-3.5">Pipeline</th><th class="p-3.5">Runs</th><th class="p-3.5">Total cost</th><th class="p-3.5">Avg / run</th><th class="p-3.5">Trust level</th></tr>
+              </thead>
+              <tbody class="divide-y divide-[var(--border)]">
+                <tr><td class="p-3.5 font-medium">feature</td><td class="p-3.5 font-mono">48</td><td class="p-3.5 font-mono">$141.00</td><td class="p-3.5 font-mono">$2.94</td><td class="p-3.5">${pill("Verified", "ok")}</td></tr>
+                <tr><td class="p-3.5 font-medium">bugfix-tdd</td><td class="p-3.5 font-mono">16</td><td class="p-3.5 font-mono">$41.40</td><td class="p-3.5 font-mono">$2.56</td><td class="p-3.5">${pill("Mixed (3 declared)", "wait")}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdmin() {
+      const isAdmin = state.role === "admin";
+      const tabs = [
+        ["members", "Members & roles"],
+        ["integrations", "Integrations"],
+        ["agents", "Agents & LLM"],
+        ["secrets", "Secrets"],
+        ["budgets", "Budgets & Org floor"],
+        ["concurrency", "Concurrency"],
+        ["webhooks", "Webhooks"]
+      ];
+      let body = "";
+      if (state.adminTab === "members") {
+        body = `
+          <div class="flex items-center justify-between pb-3 border-b border-[var(--border)]">
+            <div><div class="font-semibold">Members &amp; OIDC role mappings</div><div class="text-xs text-[var(--muted-foreground)]">Last Admin cannot be removed or downgraded.</div></div>
+            <button ${isAdmin ? "" : "disabled"} onclick="toast('Invitation link generated')" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium disabled:opacity-40">Invite</button>
+          </div>
+          <table class="w-full text-left text-xs mt-2">
+            <thead class="border-b border-[var(--border)] text-[var(--muted-foreground)]"><tr><th class="py-2">User</th><th class="py-2">Roles</th><th class="py-2">Status</th></tr></thead>
+            <tbody class="divide-y divide-[var(--border)]">
+              <tr><td class="py-2.5 font-medium">A. Martin</td><td class="py-2.5 font-mono">admin</td><td class="py-2.5">${pill("Active", "ok")}</td></tr>
+              <tr><td class="py-2.5 font-medium">M. Diallo</td><td class="py-2.5 font-mono">tech_lead, developer</td><td class="py-2.5">${pill("Active", "ok")}</td></tr>
+              <tr><td class="py-2.5 font-medium">s.leroy@acme.io</td><td class="py-2.5 font-mono">product_owner</td><td class="py-2.5">${pill("Invited", "wait")}</td></tr>
+            </tbody>
+          </table>`;
+      } else if (state.adminTab === "integrations") {
+        body = `<div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5"><div class="flex justify-between font-semibold"><span>GitHub Forge</span>${pill("Connected", "ok")}</div><div class="text-[var(--muted-foreground)]">4 repos · PR + status checks</div></div>
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5"><div class="flex justify-between font-semibold"><span>Jira Tracker</span>${pill("Connected", "ok")}</div><div class="text-[var(--muted-foreground)]">Comments &amp; transitions</div></div>
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5"><div class="flex justify-between font-semibold"><span>OCI Registry</span>${pill("Ed25519", "ok")}</div><div class="text-[var(--muted-foreground)]">harbor.acme.corp/asac</div></div>
+        </div>`;
+      } else if (state.adminTab === "agents") {
+        body = `<div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1"><div class="flex justify-between font-semibold"><span>Enterprise Gateway (IBM / Anthropic)</span>${pill("Confidential · EU", "ok")}</div><div class="font-mono text-[var(--muted-foreground)]">api.servicesessentials.ibm.com</div></div>
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1"><div class="flex justify-between font-semibold"><span>LiteLLM / OpenAI (Critic distinct)</span>${pill("G6 distinct", "primary")}</div><div class="font-mono text-[var(--muted-foreground)]">litellm.internal:4000 · asac-llm-proxy active</div></div>
+        </div>`;
+      } else if (state.adminTab === "secrets") {
+        body = `<div class="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--background)] font-mono text-xs">
+          <div class="p-3 flex justify-between"><span>vault.forge/token</span>${pill("Resolved · never in agent container", "ok")}</div>
+          <div class="p-3 flex justify-between"><span>vault.jira/token</span>${pill("Resolved", "ok")}</div>
+          <div class="p-3 flex justify-between"><span>vault.oci/auth</span>${pill("Resolved", "ok")}</div>
+        </div>`;
+      } else if (state.adminTab === "budgets") {
+        body = `<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Workspace monthly cap</div><div class="text-lg font-semibold font-mono mt-1">$300.00</div></div>
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Org Floor (G11)</div><div class="text-lg font-semibold mt-1">pr_merge: 4-eyes</div></div>
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Approval TTL</div><div class="text-lg font-semibold font-mono mt-1">24h</div></div>
+        </div>`;
+      } else if (state.adminTab === "concurrency") {
+        body = `<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Max concurrent / project</div><div class="text-lg font-semibold font-mono mt-1">4</div></div>
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Per-ticket dedup (perKey)</div><div class="text-lg font-semibold font-mono mt-1">1</div></div>
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]"><div class="text-[var(--muted-foreground)]">Overlap policy</div><div class="text-lg font-semibold font-mono mt-1">gate (rebase + retest)</div></div>
+        </div>`;
+      } else {
+        body = `<div class="space-y-2 text-xs font-mono">
+          <div class="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] flex justify-between"><span>POST /webhooks/github (HMAC verified)</span>${pill("200 OK · 12m ago", "ok")}</div>
+          <div class="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] flex justify-between"><span>POST /webhooks/jira (HMAC verified)</span>${pill("200 OK · 4m ago", "ok")}</div>
+        </div>`;
+      }
+
+      return `
+        <div class="space-y-5">
+          <div>
+            <h1 class="text-2xl font-semibold tracking-tight">Workspace administration</h1>
+            <p class="text-xs text-[var(--muted-foreground)] mt-1">Organisation governance, integrations, LLM gateways, budgets, concurrency, and webhooks.</p>
+          </div>
+          ${!isAdmin ? `<div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-xs text-[var(--muted-foreground)]">Read-only mode: only Admins can modify settings. Switch persona in bottom-left to <strong>Admin</strong> to edit.</div>` : ""}
+          <div class="inline-flex flex-wrap rounded-xl bg-[var(--accent)] p-1 text-xs gap-0.5">
+            ${tabs.map(([id, label]) => `<button onclick="setAdminTab('${id}')" class="px-3 py-1.5 rounded-lg ${state.adminTab === id ? 'pill-tab-active' : 'text-[var(--muted-foreground)]'}">${label}</button>`).join("")}
+          </div>
+          <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">${body}</div>
+        </div>
+      `;
+    }
+
+    function renderRunsList() {
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 class="text-2xl font-semibold tracking-tight">Runs — ${state.project}</h1>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">Click a run to inspect progress, rendered Markdown output, deliverables, and decide pending gates inline.</p>
+            </div>
+            <button onclick="openStartRun()" class="px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium">+ Start a run</button>
+          </div>
+          <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] divide-y divide-[var(--border)]">
+            ${state.decisions.map((d) => `
+              <button onclick="openRunDecision('${d.runId}', false)" class="w-full text-left p-4 sm:px-5 hover:bg-[var(--accent)]/50 transition flex flex-wrap items-center justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono font-medium text-sm">${d.runId}</span>
+                    ${pill(d.pipeline, "neutral")}
+                    ${d.status === "pending" ? pill("Gate waiting", "wait") : pill("Approved", "ok")}
+                  </div>
+                  <div class="text-xs text-[var(--muted-foreground)]">${d.title}</div>
+                </div>
+                <div class="text-xs font-mono text-[var(--muted-foreground)]">${d.cost} · ${d.created}</div>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderOverview() {
+      return `
+        <div class="space-y-5">
+          <div>
+            <h1 class="text-2xl font-semibold tracking-tight">Organisation overview</h1>
+            <p class="text-xs text-[var(--muted-foreground)] mt-1">Existing ASAC Overview combined with quick links to Projects Grid, Inbox, Memory, and Costs.</p>
+          </div>
+          <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border)]">
+            <button onclick="go('projects')" class="p-4 text-left hover:bg-[var(--accent)]/40 transition"><div class="text-xs text-[var(--muted-foreground)]">Projects</div><div class="text-2xl font-semibold font-mono mt-1">4</div></button>
+            <button onclick="go('org-inbox')" class="p-4 text-left hover:bg-[var(--accent)]/40 transition"><div class="text-xs text-[var(--muted-foreground)]">Pending decisions</div><div class="text-2xl font-semibold font-mono text-[var(--warning)] mt-1">${state.decisions.filter((d) => d.status === 'pending').length}</div></button>
+            <button onclick="go('org-memory')" class="p-4 text-left hover:bg-[var(--accent)]/40 transition"><div class="text-xs text-[var(--muted-foreground)]">Memory proposals</div><div class="text-2xl font-semibold font-mono mt-1">${state.memories.filter((m) => m.status === 'pending').length}</div></button>
+            <button onclick="go('costs')" class="p-4 text-left hover:bg-[var(--accent)]/40 transition"><div class="text-xs text-[var(--muted-foreground)]">30d spend</div><div class="text-2xl font-semibold font-mono mt-1">$182.40</div></button>
+          </div>
+          ${renderProjects()}
+        </div>
+      `;
+    }
+
+    function renderErrors() {
+      return `
+        <div class="space-y-4">
+          <h1 class="text-2xl font-semibold tracking-tight">Errors — ${state.project}</h1>
+          <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2"><span class="font-mono font-medium">run_feature_0001</span>${pill("Blocked", "bad")}</div>
+              <div class="text-xs text-[var(--muted-foreground)]">Previously blocked on stale runner config — ready to resume in Docker worker.</div>
+            </div>
+            <button onclick="toast('Run run_feature_0001 re-enqueued to worker')" class="px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium">Resume run</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAudit() {
+      return `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h1 class="text-2xl font-semibold tracking-tight">Audit trail — ${state.project}</h1>
+            <button onclick="toast('Exported audit.csv (hash-chained V4)')" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs">Export CSV</button>
+          </div>
+          <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-x-auto">
+            <table class="w-full text-left text-xs font-mono">
+              <thead class="border-b border-[var(--border)] text-[var(--muted-foreground)] font-sans"><tr><th class="p-3">When</th><th class="p-3">Who</th><th class="p-3">Action</th><th class="p-3">Detail</th></tr></thead>
+              <tbody class="divide-y divide-[var(--border)]">
+                <tr><td class="p-3">17:07:09Z</td><td class="p-3">worker</td><td class="p-3">branch.pushed</td><td class="p-3">asac/run_feature_0002 sha=05ba5651</td></tr>
+                <tr><td class="p-3">17:06:51Z</td><td class="p-3">worker</td><td class="p-3">step.completed</td><td class="p-3">review (readonly · docker)</td></tr>
+                <tr><td class="p-3">17:04:22Z</td><td class="p-3">policy:auto-dev</td><td class="p-3">gate.approved</td><td class="p-3">development (30 tests green)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      syncChrome();
+      const root = document.getElementById("viewRoot");
+      switch (state.route) {
+        case "run-detail": root.innerHTML = renderRunDetail(); break;
+        case "runs": root.innerHTML = renderRunsList(); break;
+        case "project-inbox": root.innerHTML = renderInbox("project"); break;
+        case "org-inbox": root.innerHTML = renderInbox("org"); break;
+        case "projects": root.innerHTML = renderProjects(); break;
+        case "project-detail": root.innerHTML = renderProjectDetail(); break;
+        case "project-memory": root.innerHTML = renderMemory("project"); break;
+        case "org-memory": root.innerHTML = renderMemory("org"); break;
+        case "costs": root.innerHTML = renderCosts(); break;
+        case "admin": root.innerHTML = renderAdmin(); break;
+        case "overview": root.innerHTML = renderOverview(); break;
+        case "errors": root.innerHTML = renderErrors(); break;
+        case "audit": root.innerHTML = renderAudit(); break;
+        default: root.innerHTML = renderRunDetail();
+      }
+    }
+
+    window.go = (r) => { state.route = r; state.cameFromInbox = false; render(); };
+    window.setInboxFilter = (f) => { state.inboxFilter = f; render(); };
+    window.openRunDecision = (runId, fromInbox) => {
+      const d = state.decisions.find((x) => x.runId === runId);
+      state.runId = runId;
+      if (d) { state.project = d.project; state.selectedStep = d.step; document.getElementById("projectSwitcher").value = d.project; }
+      state.cameFromInbox = fromInbox;
+      state.runTab = "steps";
+      state.route = "run-detail";
+      render();
+    };
+    window.selectStep = (sid) => { state.selectedStep = sid; render(); };
+    window.setRunTab = (t) => { state.runTab = t; render(); };
+    window.decideRun = (runId, decision) => {
+      const d = state.decisions.find((x) => x.runId === runId);
+      const note = document.getElementById("runDecisionNote")?.value.trim() || "";
+      if (decision === "rejected" && !note) { toast("Please add revision details before rejecting."); return; }
+      d.status = decision;
+      const st = d.steps.find((s) => s.id === d.step);
+      if (st && decision === "approved") st.status = "done";
+      toast(decision === "approved" ? "Gate approved — worker enqueued to continue run" : "Revision requested — agent relaunched with your feedback");
+      render();
+    };
+    window.setProjectsLayout = (l) => { state.projectsLayout = l; render(); };
+    window.selectProjectAndGo = (pid, r) => { state.project = pid; document.getElementById("projectSwitcher").value = pid; state.route = r; render(); };
+    window.openProjectConfig = (pid) => { state.project = pid; document.getElementById("projectSwitcher").value = pid; state.route = "project-detail"; render(); };
+    window.setProjectConfigTab = (t) => { state.projectConfigTab = t; render(); };
+    window.setMemoryTab = (t) => { state.memoryTab = t; render(); };
+    window.curateMem = (id, s) => {
+      const m = state.memories.find((x) => x.id === id);
+      if (m) m.status = s;
+      toast(s === "approved" ? "Note approved & promoted to verified memory" : "Proposal dismissed");
+      render();
+    };
+    window.setAdminTab = (t) => { state.adminTab = t; render(); };
+    window.openStartRun = () => { const m = document.getElementById("startModal"); m.classList.remove("hidden"); m.classList.add("flex"); };
+    window.closeStartRun = () => { const m = document.getElementById("startModal"); m.classList.add("hidden"); m.classList.remove("flex"); };
+
+    document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => go(b.dataset.route)));
+    document.getElementById("projectSwitcher").addEventListener("change", (e) => { state.project = e.target.value; render(); });
+    document.getElementById("roleSelect").addEventListener("change", (e) => { state.role = e.target.value; render(); });
+    document.getElementById("mobileMenuBtn").addEventListener("click", () => document.getElementById("sidebarNav").classList.toggle("hidden"));
+
+    render();
+  </script>
+</body>
+</html>
