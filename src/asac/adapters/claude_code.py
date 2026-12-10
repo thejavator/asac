@@ -121,17 +121,20 @@ class ClaudeCodeHarness:
             lines.extend(["", "## Request", "", req_section])
         text = "\n".join(lines) + "\n"
         path = write_brief(self._ctx, run_id, task["step"], text)
-        if self._mode == "delegate":
+        if self._mode == "delegate" or task.get("mode") == "delegate":
             # The runner executes the command; the engine captures and audits the output.
             # The brief file, not ``text``: it also carries what a loop turn or a reviewer sent
             # back (the feedback is appended when the brief is written). Without it a relaunched
             # agent would not know why it was relaunched.
+            readonly = self._mode == "readonly"
             prompt = (
                 f"You are the '{task['agent']}' agent of an ASAC pipeline, running unattended. "
-                f"Do the work of the step '{task['step']}' only.\n\n"
+                f"Read the mounted skill ({self.mounted_path(task['skill'])}), then "
+                f"do the work of the step '{task['step']}' only. Do not do the work of any other "
+                f"step.\n\n"
                 f"{path.read_text(encoding='utf-8').strip()}"
             )
-            argv = self.command(prompt, False)
+            argv = self.command(prompt, readonly)
             if argv is None:
                 raise HarnessError(
                     f"{self.tool_name} has no headless command: use mode: assist for this step"

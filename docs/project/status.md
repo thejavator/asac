@@ -47,7 +47,7 @@ Version: CLI and engine 0.1.0, language specification v0.4 (frozen).
 | End-to-end delivery (Parcours C: ticket → `REQUEST.md` → forge checkout/push → MR → human merge gate → merge → tracker write-back) | Works | `tests/test_parcours_c.py`, `tests/test_request.py` (real bare git remote, SQLite queue/state and portal API; simulated forge/tracker REST and stand-in runner) |
 | Merge governance (L0 / G0: `actionDigest`, expiry & `gate.stale`, org floor & project profile G11, `automated` gates, server-side service-account refusal & four-eyes G12/G6) | Works | `tests/test_governance_l0_g0.py` (SQLite state/admin stores, engine, portal API; default `sod.rego` shipped in package) |
 | Forges (git, GitHub, GitLab, Gitea, Bitbucket, Azure DevOps: read, commit, checkout, push, open/merge MR, commit statuses + source verification), tracker (read, comment, status), wiki | Works | `tests/conformance/test_forge.py`, `tests/conformance/test_tracker_wiki.py` (real bare git remote; simulated REST servers) |
-| Docker image, Compose and Kubernetes manifests | Works | `tests/test_deploy.py` checks the files; the manifests were never applied to a cluster |
+| Docker image, Compose (`compose.yaml`, `compose.docker-e2e.yaml` zero-CLI queue stack) and Kubernetes manifests | Works | `tests/test_deploy.py`, `tests/test_docker_e2e_stack.py` (queue handoff, DooD path translation, non-root runner, real git repo with fake harness; not yet run on a cluster) |
 
 ## Absent
 
@@ -63,4 +63,4 @@ Version: CLI and engine 0.1.0, language specification v0.4 (frozen).
 - **Container network.** Off by default. A network you name is open as a whole: there is no filtering by domain, and refusals are not audited.
 - **Rego input.** Policies read fields that the Claude Code harness does not produce today (`findings_count`, `coverage`, `sast_high_count`).
 - **Rate limiting** by client address is unreliable behind a reverse proxy.
-- **Runs started from the portal in Docker.** The image has no `git`, and a run needs it for its worktree: the run is refused. Start runs from a machine with git, on the same database.
+- **Runs started from the portal in Docker.** Supported via `portal --enqueue` + the isolated `worker` service (`compose.docker-e2e.yaml`), which holds `git` and spawns ephemeral `asac-agent` containers while keeping `portal` read-only with no `docker.sock`. The minimal 3-service `compose.yaml` (without a worker) still keeps `/project:ro`.

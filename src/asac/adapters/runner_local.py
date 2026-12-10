@@ -74,14 +74,33 @@ class DockerRunner:
         network: str = "none",
         env: dict[str, str] | None = None,
         worktree_for: Callable[[str], Path | None] | None = None,
+        *,
+        user: str = "65534:65534",
+        container_state_dir: Path | None = None,
+        host_state_dir: Path | None = None,
     ) -> None:
+        if user.strip().split(":")[0] in ("", "0", "root"):
+            raise ValueError("DockerRunner refuses to run agent containers as root")
         self.root, self.image, self.cpus, self.memory = root, image, cpus, memory
         self.network = network  # "none", or a Docker network the operator prepared
         self.env = dict(env or {})  # names only on the command line; values come from the process
         self.docker = docker or shutil.which("docker")
+        self.user = user
+        self.container_state_dir = container_state_dir
+        self.host_state_dir = host_state_dir
         # The folder given to the container for a run: the run's worktree. The engine sets it.
         # Without it the container gets ``root`` as is (a caller that picks the folder itself).
         self.worktree_for = worktree_for
+
+    def _mount_source(self, mounted: Path) -> Path:
+        """Translate container-internal state paths to host paths when running worker in Docker."""
+        if self.host_state_dir is not None and self.container_state_dir is not None:
+            try:
+                rel = mounted.resolve().relative_to(self.container_state_dir.resolve())
+                return self.host_state_dir / rel
+            except ValueError:
+                pass
+        return mounted
 
     def command(self, run_id: str, step_id: str) -> list[str]:
         """The exact ``docker run`` line. Pure, so it is unit-tested without a daemon."""
@@ -89,20 +108,23 @@ class DockerRunner:
         if mounted is None:
             # Never fall back to the main checkout: it holds the rules the agent must not touch.
             raise RuntimeError(f"run '{run_id}' has no worktree to give the container")
+        source = self._mount_source(mounted)
+        uid = self.user.split(":")[0]
+        gid = self.user.split(":")[1] if ":" in self.user else uid
         return [
             self.docker or "docker",
             "run", "--detach", "--rm",
             "--name", container_name(run_id, step_id),
             "--network", self.network,
             "--read-only",
-            "--user", "65534:65534",
+            "--user", self.user,
             "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges",
             "--pids-limit", "128",
             "--cpus", self.cpus,
             "--memory", self.memory,
-            "--tmpfs", "/tmp:rw,size=64m,uid=65534,gid=65534",
-            "--mount", f"type=bind,source={mounted},target={WORKTREE_MOUNT}",
+            "--tmpfs", f"/tmp:rw,size=64m,uid={uid},gid={gid}",
+            "--mount", f"type=bind,source={source},target={WORKTREE_MOUNT}",
             "--env", f"ASAC_RUN_ID={run_id}",
             "--env", f"ASAC_STEP={step_id}",
             *[a for name in sorted(self.env) for a in ("--env", name)],
@@ -125,7 +147,12 @@ class DockerRunner:
 
     def start(self, run_id: str, step_id: str) -> str:
         proc = subprocess.run(
-            self.command(run_id, step_id), capture_output=True, text=True, timeout=120, check=False
+            self.command(run_id, step_id),
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+            env={**os.environ, **self.env},
         )
         if proc.returncode != 0:
             raise RuntimeError(f"docker run failed: {proc.stderr.strip()}")
@@ -156,6 +183,12 @@ class DockerRunner:
             )
 
 
+def _env_names(raw: object) -> list[str]:
+    if isinstance(raw, list):
+        return [str(n).strip() for n in raw if str(n).strip()]
+    return [n.strip() for n in str(raw or "").split(",") if n.strip()]
+
+
 def runner_from_vars(
     root: Path,
     values: dict[str, str],
@@ -173,23 +206,36 @@ def runner_from_vars(
         return FakeRunner()
     if kind not in ("docker", "kubernetes"):
         raise RuntimeError(f"unknown runner_kind '{kind}' (available: docker, kubernetes)")
-    names = [n.strip() for n in values.get("runner_env", "").split(",") if n.strip()]
-    env = {n: os.environ[n] for n in names if n in os.environ}
+    raw_env = os.environ.get("ASAC_RUNNER_ENV") or values.get("runner_env", "")
+    names = _env_names(raw_env)
+    env = {n: os.environ[n] for n in names if os.environ.get(n)}
+    image = os.environ.get("ASAC_RUNNER_IMAGE") or values.get("runner_image", DEFAULT_IMAGE)
     if kind == "kubernetes":
         from asac.adapters.runner_k8s import KubernetesRunner
 
         return KubernetesRunner(
-            image=values.get("runner_image", DEFAULT_IMAGE),
+            image=image,
             namespace=values.get("runner_k8s_namespace", "asac"),
             context=values.get("runner_k8s_context") or None,
             pvc=values.get("runner_k8s_pvc") or None,
             secret=values.get("runner_k8s_secret") or None,
             env=dict.fromkeys(names, "") | env,
         )
+    network = os.environ.get("ASAC_RUNNER_NETWORK") or values.get("runner_network", "none")
+    cpus = os.environ.get("ASAC_RUNNER_CPUS") or values.get("runner_cpus", "1")
+    memory = os.environ.get("ASAC_RUNNER_MEMORY") or values.get("runner_memory", "512m")
+    user = os.environ.get("ASAC_RUNNER_USER") or values.get("runner_user", "65534:65534")
+    host_state = os.environ.get("ASAC_HOST_STATE_DIR") or values.get("runner_host_state_dir", "")
+    container_state = os.environ.get("ASAC_STATE_DIR", "")
     return DockerRunner(
         root,
-        image=values.get("runner_image", DEFAULT_IMAGE),
-        network=values.get("runner_network", "none"),
+        image=image,
+        cpus=cpus,
+        memory=memory,
+        network=network,
         env=env,
         worktree_for=worktree_for,
+        user=user,
+        container_state_dir=Path(container_state) if container_state else None,
+        host_state_dir=Path(host_state) if host_state else None,
     )

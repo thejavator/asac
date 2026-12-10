@@ -419,14 +419,11 @@ def apply(
 
 
 def _jobs_for(manifest_path: Path):  # type: ignore[no-untyped-def]
-    """The job queue next to the run state: ``jobs.db`` in the state folder."""
-    from asac.adapters import state_dir
-    from asac.adapters.jobs_sqlite import SqliteJobQueue
+    """The job queue next to the run state (Postgres if ASAC_STATE_URL is set, else SQLite)."""
+    from asac.adapters import open_jobs
     from asac.engine.runtime import project_root
 
-    folder = state_dir(project_root(manifest_path))
-    folder.mkdir(parents=True, exist_ok=True)
-    return SqliteJobQueue(folder / "jobs.db")
+    return open_jobs(project_root(manifest_path))
 
 
 def _enqueue(
@@ -610,41 +607,57 @@ def worker(
     from asac.engine.worker import RunRequest, prepare_checkout, work_once
     from asac.loader.load import load_manifest
 
-    manifest = _load(file)
+    _ = _load(file)
     root = project_root(file)
     store = store_for(file)
 
     def execute_request(req: RunRequest):  # type: ignore[no-untyped-def]
         run_root = root
-        run_manifest = manifest
+        run_manifest = load_manifest(file)
         forge = None
+        proj_key = req.project_id
+        run_store = store_for(file, proj_key) if proj_key else store
         if req.repo:
             # Hosted path: obtain code from the forge outside any agent sandbox.
-            sdir = state_dir(root, req.project_id)
+            sdir = state_dir(root, proj_key)
             forge = forge_from_vars(FileVarsStore(root / "asac.vars.yaml"), sdir / "forge-cache")
             if forge is None:
                 raise ValueError(f"job requests repo '{req.repo}' but no forge is configured")
-            checkout_dir = sdir / "checkouts" / (req.project_id or "default")
+            checkout_dir = sdir / "checkouts" / (proj_key or "default")
             run_root, _ = prepare_checkout(forge, checkout_dir, req.branch)
             run_manifest = load_manifest(run_root / "asac.yaml")
         if req.pipeline not in run_manifest.pipelines:
             raise ValueError(f"unknown pipeline '{req.pipeline}'")
-        ctx = make_context(run_manifest, req.pipeline, store, run_root, req.harness, forge=forge)
-        create_run(ctx, req.run_id, request=req.request)  # picks up existing run if redelivered
-        if (
-            req.request is not None
-            and req.request.source in ("jira", "github", "gitlab")
-            and req.request.key
-            and RunState(store.audit(req.run_id)).trigger is None
-        ):
-            store.append_audit(
-                req.run_id,
-                "worker",
-                "run.triggered",
-                clock.now_iso(),
-                detail=f"{req.request.source}:{req.request.key}:issue_opened",
-            )
-        return execute(ctx, req.run_id)
+        ctx = make_context(
+            run_manifest,
+            req.pipeline,
+            run_store,
+            run_root,
+            req.harness,
+            project=proj_key,
+            forge=forge,
+        )
+        try:
+            create_run(ctx, req.run_id, request=req.request)  # picks up or bootstraps worktree
+            if (
+                req.request is not None
+                and req.request.source in ("jira", "github", "gitlab")
+                and req.request.key
+                and RunState(run_store.audit(req.run_id)).trigger is None
+            ):
+                run_store.append_audit(
+                    req.run_id,
+                    "worker",
+                    "run.triggered",
+                    clock.now_iso(),
+                    detail=f"{req.request.source}:{req.request.key}:issue_opened",
+                )
+            return execute(ctx, req.run_id)
+        finally:
+            if run_store is not store:
+                close_s = getattr(run_store, "close", None)
+                if callable(close_s):
+                    close_s()
 
     queue = _jobs_for(file)
     try:
@@ -1045,6 +1058,13 @@ def portal(
             help="Register a project at startup, as ID=PATH-TO-asac.yaml (repeatable, idempotent).",
         ),
     ] = None,
+    enqueue: Annotated[
+        bool,
+        typer.Option(
+            "--enqueue",
+            help="Enqueue starts, resumes and approvals onto the JobQueue for an external worker.",
+        ),
+    ] = False,
 ) -> None:
     """Serve the governance portal. OIDC settings come from ASAC_OIDC_* variables."""
     from asac.portal.app import PortalSettings, create_app
@@ -1085,12 +1105,14 @@ def portal(
         }
     if project:
         _register_projects(data, project)
+    enqueue_on = enqueue or env.get("ASAC_PORTAL_ENQUEUE", "").lower() in ("1", "true", "yes")
     settings = PortalSettings(
         data_dir=data,
         oidc=oidc,
         dev_personas=personas,
         harness=harness,
         secure_cookie=oidc is not None,
+        enqueue_runs=enqueue_on,
     )
     _serve(create_app(settings), host, port)
 
@@ -1320,8 +1342,9 @@ def daemon(
         typer.echo("error: ASAC_WEBHOOK_SECRET is not set", err=True)
         raise typer.Exit(1)
     q = _jobs_for(file) if enqueue else None
+    proj_id = os.environ.get("ASAC_PROJECT") or None
     try:
-        _serve(create_app(file, harness, queue=q), host, port)
+        _serve(create_app(file, harness, queue=q, project_id=proj_id), host, port)
     finally:
         if q is not None:
             q.close()

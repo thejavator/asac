@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from asac.adapters import state_dir
+from asac.adapters import open_jobs, state_dir
 from asac.adapters.admin_sqlite import SqliteAdminStore
 from asac.adapters.artifacts_fs import FsArtifactStore
 from asac.adapters.drafts_sqlite import SqliteDraftStore
@@ -67,6 +67,9 @@ class PortalSettings:
     #: local mode: every project reads the state the CLI writes (no folder or schema per project),
     #: so a run started with `asac apply` shows up here. Central mode leaves this off.
     shared_state: bool = False
+    #: queue mode (Docker/hosted): Start/Resume/Approve enqueue a job onto the shared JobQueue so
+    #: an isolated worker executes the steps (keeping docker.sock & LLM keys out of the portal).
+    enqueue_runs: bool = False
 
 
 def dev_mode_allowed() -> bool:
@@ -280,12 +283,35 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
             project_profile=admin.get_project_profile(project.id),
         )
         ctx.actor = who
+        if settings.enqueue_runs:
+            # Portal stays read-only on /project; the worker bootstraps the git worktree.
+            ctx.workspace = None
         create_run(ctx, run_id, request=request)
 
     def _resume_with(store: StateStore, project: Project, run_id: str) -> str:
-        """An approval resumes the run with the same function as ``asac apply --resume``."""
+        """An approval or start/resume continues the run directly, or enqueues it for a worker."""
         try:
             rec = store.get_run(run_id)
+            if settings.enqueue_runs:
+                from asac.engine.worker import RunRequest, enqueue_run
+
+                queue = open_jobs(project_root(project.manifest), state_key(project))
+                try:
+                    jid = enqueue_run(
+                        queue,
+                        RunRequest(
+                            pipeline=rec.pipeline,
+                            run_id=run_id,
+                            harness=settings.harness,
+                            project_id=state_key(project),
+                        ),
+                    )
+                finally:
+                    close_q = getattr(queue, "close", None)
+                    if callable(close_q):
+                        close_q()
+                store.append_audit(run_id, "portal", "run.enqueued", _now(), detail=f"job={jid}")
+                return f"Run {run_id}: queued for worker (job {jid})"
             manifest = load_manifest(project.manifest)
             ctx = make_context(
                 manifest,

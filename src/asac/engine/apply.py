@@ -135,11 +135,42 @@ def gate_id_for(run_id: str, step_id: str) -> str:
 
 def create_run(ctx: Context, run_id: str, request: RunRequestData | None = None) -> None:
     at = now_iso()
+    existed = False
     try:
         ctx.store.create_run(run_id, ctx.pipeline_name, at)
     except RunExists:
         if ctx.store.get_run(run_id).pipeline != ctx.pipeline_name:
             raise StateError(f"run '{run_id}' belongs to another pipeline") from None
+        existed = True
+    if existed:
+        # A portal running with --enqueue records run.created and REQUEST.md without touching
+        # git (read-only /project). When a worker later picks up the job, bootstrap the worktree.
+        if ctx.workspace is not None and RunState(ctx.store.audit(run_id)).workspace is None:
+            try:
+                made = ctx.workspace(run_id)
+            except Exception as exc:
+                ctx.store.set_run_status(run_id, "failed")
+                ctx.store.append_audit(
+                    run_id, ctx.actor, "workspace.failed", now_iso(), detail=str(exc)
+                )
+                raise StateError(f"cannot isolate run '{run_id}': {exc}") from None
+            if made is not None:
+                path, branch, base = made
+                ctx.store.append_audit(
+                    run_id,
+                    ctx.actor,
+                    "workspace.created",
+                    now_iso(),
+                    detail=f"branch={branch} base={base} path={path}",
+                )
+                if request is not None:
+                    write_request(path, request)
+                elif ctx.state_dir is not None:
+                    staged = ctx.state_dir / "briefs" / run_id / REQUEST_FILE
+                    if staged.is_file() and not (path / REQUEST_FILE).exists():
+                        (path / REQUEST_FILE).write_text(
+                            staged.read_text(encoding="utf-8"), encoding="utf-8"
+                        )
         return
     ctx.store.append_audit(run_id, ctx.actor, "run.created", at, detail=ctx.pipeline_name)
     workdir: Path | None = None
