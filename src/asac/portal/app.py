@@ -25,6 +25,7 @@ from asac.adapters.links_factory import tracker_from_vars, wiki_from_vars
 from asac.adapters.sdd_memory_sqlite import SqliteSddMemoryStore
 from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import create_run, execute
+from asac.engine.products import SqliteProductStore
 from asac.engine.request import RunRequestData
 from asac.engine.runtime import make_context, open_store, project_root
 from asac.loader.load import load_manifest
@@ -380,6 +381,7 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
             admin=admin,
             drafts=SqliteDraftStore(session_db.parent / "portal-admin.db"),
             sdd_memory=SqliteSddMemoryStore(session_db.parent / "portal-admin.db"),
+            products=SqliteProductStore(session_db.parent / "portal-admin.db"),
             tracker=tracker_for,
             wiki=settings.wiki_factory
             or (lambda p: wiki_from_vars(FileVarsStore(p.manifest.parent / "asac.vars.yaml"))),

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  BookOpen, ChartColumn, ChevronsUpDown, DollarSign, FolderOpen, GitBranch, Inbox, LogOut,
+  BookOpen, ChartColumn, ChevronsUpDown, DollarSign, FolderOpen, GitBranch, Inbox, Layers, LogOut,
   MessageSquare, Moon, Play, Plus, ScrollText, Search, Settings, ShieldCheck, SlidersHorizontal,
   Sun, TriangleAlert,
 } from "lucide-react";
@@ -138,9 +138,10 @@ export function AppShell({
       to: "/",
       label: "Projects",
       icon: FolderOpen,
-      current: !project && first !== "decisions" && first !== "costs" && first !== "memory" && first !== "admin" && first !== "overview",
+      current: !project && first !== "decisions" && first !== "products" && first !== "costs" && first !== "memory" && first !== "admin" && first !== "overview",
       badge: projects.length || undefined,
     },
+    { to: "/products", label: "Products (L5)", icon: Layers, current: first === "products" },
     { to: "/costs", label: "Costs & Budgets", icon: DollarSign, current: first === "costs", badge: orgSpendBadge },
     { to: "/memory", label: "Memory (org)", icon: BookOpen, current: first === "memory" },
     { to: "/overview", label: "Overview", icon: ChartColumn, current: first === "overview" },

@@ -44,6 +44,16 @@ from asac.engine.pipeline_edit import (
     validate_text,
 )
 from asac.engine.plan import build_plan, topo_order
+from asac.engine.products import (
+    Initiative,
+    Product,
+    ProductError,
+    ProductRepo,
+    SqliteProductStore,
+    check_merge_allowed,
+    compute_waves,
+    export_product_yaml,
+)
 from asac.engine.request import RequestError, RunRequestData, from_text
 from asac.engine.run_state import RunState
 from asac.engine.runtime import recorded_workspace
@@ -383,6 +393,66 @@ class SpecLaunchOut(BaseModel):
     spec: SpecSessionOut
     run_id: str
     pipeline: str
+
+
+class ProductRepoIO(BaseModel):
+    project_id: str
+    publishes: list[str] = []
+    consumes: list[str] = []
+    merge_after: list[str] = []
+
+
+class ProductIn(BaseModel):
+    id: str = Field(pattern=PROJECT_ID.pattern)
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    repos: list[ProductRepoIO] = []
+    source_mode: Literal["portal", "gitops"] = "portal"
+
+
+class ProductOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    repos: list[ProductRepoIO]
+    waves: dict[str, int]
+    source_mode: Literal["portal", "gitops"]
+    created_at: str
+
+
+class InitiativeIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    request: str = Field(min_length=1, max_length=10000)
+    contract: str = ""
+
+
+class InitiativeChildOut(BaseModel):
+    project_id: str
+    run_id: str
+    wave: int
+    status: str
+    pr_url: str | None = None
+    merged_sha: str | None = None
+    contract_digest_used: str
+    can_merge: bool = True
+    merge_blockers: list[str] = []
+
+
+class InitiativeOut(BaseModel):
+    initiative_id: str
+    product_id: str
+    title: str
+    request_sha256: str
+    contract_digest: str
+    status: str
+    created_by: str
+    created_at: str
+    children: list[InitiativeChildOut]
+
+
+class RecordMergeIn(BaseModel):
+    merged_sha: str = Field(min_length=7, max_length=64)
+    pr_url: str | None = None
 
 
 class ProjectFiguresOut(BaseModel):
@@ -828,6 +898,7 @@ class ApiDeps:
     #: runs a job without blocking the request (a thread in the portal, inline in tests)
     spawn: Callable[[Callable[[], None]], None] = lambda fn: fn()
     sdd_memory: SqliteSddMemoryStore | None = None
+    products: SqliteProductStore | None = None
 
 
 def _problem(status: int, title: str, detail: str | None = None) -> JSONResponse:
@@ -2702,6 +2773,215 @@ def create_api(deps: ApiDeps) -> FastAPI:
             who, "spec.launched_run", deps.now(), f"{project.id}: {spec_id} -> {rid}"
         )
         return SpecLaunchOut(spec=_spec_out(launched), run_id=rid, pipeline=body.pipeline)
+
+    # --- L5 Multi-repo Products & Initiatives (Phase 3) -------------------------------------
+
+    def _prod_store() -> SqliteProductStore:
+        if deps.products is None:
+            raise HTTPException(503, "Products store is not configured")
+        return deps.products
+
+    def _prod_out(p: Product) -> ProductOut:
+        return ProductOut(
+            id=p.id,
+            name=p.name,
+            description=p.description,
+            repos=[
+                ProductRepoIO(
+                    project_id=r.project_id,
+                    publishes=list(r.publishes),
+                    consumes=list(r.consumes),
+                    merge_after=list(r.merge_after),
+                )
+                for r in p.repos
+            ],
+            waves=compute_waves(p.repos),
+            source_mode=p.source_mode,
+            created_at=p.created_at,
+        )
+
+    def _init_out(p: Product, init: Initiative) -> InitiativeOut:
+        children: list[InitiativeChildOut] = []
+        for c in init.children:
+            ok, blockers = check_merge_allowed(p, init, c.project_id)
+            children.append(
+                InitiativeChildOut(
+                    project_id=c.project_id,
+                    run_id=c.run_id,
+                    wave=c.wave,
+                    status=c.status,
+                    pr_url=c.pr_url,
+                    merged_sha=c.merged_sha,
+                    contract_digest_used=c.contract_digest_used,
+                    can_merge=ok and c.status != "merged",
+                    merge_blockers=blockers,
+                )
+            )
+        return InitiativeOut(
+            initiative_id=init.initiative_id,
+            product_id=init.product_id,
+            title=init.title,
+            request_sha256=init.request_sha256,
+            contract_digest=init.contract_digest,
+            status=init.status,
+            created_by=init.created_by,
+            created_at=init.created_at,
+            children=children,
+        )
+
+    @api.get("/products", response_model=list[ProductOut], operation_id="listProducts")
+    def list_products(request: Request) -> list[ProductOut]:
+        deps.session(request)
+        return [_prod_out(p) for p in _prod_store().list_products()]
+
+    @api.post("/products", response_model=ProductOut, status_code=201, operation_id="createProduct")
+    def create_product(
+        request: Request, body: ProductIn, x_csrf_token: str = Header("")
+    ) -> ProductOut:
+        admin_csrf(request, x_csrf_token)
+        repos = tuple(
+            ProductRepo(
+                project_id=r.project_id,
+                publishes=tuple(r.publishes),
+                consumes=tuple(r.consumes),
+                merge_after=tuple(r.merge_after),
+            )
+            for r in body.repos
+        )
+        try:
+            created = _prod_store().create_product(
+                Product(
+                    id=body.id,
+                    name=body.name,
+                    description=body.description,
+                    repos=repos,
+                    source_mode=body.source_mode,
+                ),
+                deps.now(),
+            )
+        except ProductError as exc:
+            raise HTTPException(422, str(exc)) from None
+        deps.admin.append_event(who_of(request), "product.created", deps.now(), created.id)
+        return _prod_out(created)
+
+    @api.get("/products/{product_id}", response_model=ProductOut, operation_id="getProduct")
+    def get_product(request: Request, product_id: str) -> ProductOut:
+        deps.session(request)
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        return _prod_out(p)
+
+    @api.get("/products/{product_id}/export.yaml", operation_id="exportProductYaml")
+    def export_product(request: Request, product_id: str) -> Response:
+        deps.session(request)
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        return Response(export_product_yaml(p), media_type="text/yaml; charset=utf-8")
+
+    @api.get(
+        "/products/{product_id}/initiatives",
+        response_model=list[InitiativeOut],
+        operation_id="listInitiatives",
+    )
+    def list_initiatives(request: Request, product_id: str) -> list[InitiativeOut]:
+        deps.session(request)
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        return [_init_out(p, i) for i in _prod_store().list_initiatives(product_id)]
+
+    @api.post(
+        "/products/{product_id}/initiatives",
+        response_model=InitiativeOut,
+        status_code=201,
+        operation_id="createInitiative",
+    )
+    def create_initiative(
+        request: Request,
+        product_id: str,
+        body: InitiativeIn,
+        x_csrf_token: str = Header(""),
+    ) -> InitiativeOut:
+        _, data = deps.session(request)
+        _require_csrf(data, x_csrf_token)
+        claims = user_roles(data)
+        if not (claims & RUN_STARTERS):
+            raise HTTPException(
+                403, "creating an initiative requires developer, product_owner, or admin"
+            )
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        who = who_of(request)
+        try:
+            init = _prod_store().create_initiative(
+                product_id=product_id,
+                title=body.title,
+                request_text=body.request,
+                created_by=who,
+                at=deps.now(),
+                contract_text=body.contract,
+            )
+        except ProductError as exc:
+            raise HTTPException(422, str(exc)) from None
+        deps.admin.append_event(
+            who, "initiative.created", deps.now(), f"{product_id}: {init.initiative_id}"
+        )
+        return _init_out(p, init)
+
+    @api.post(
+        "/products/{product_id}/initiatives/{init_id}/reconcile",
+        response_model=InitiativeOut,
+        operation_id="reconcileInitiative",
+    )
+    def reconcile_initiative(
+        request: Request, product_id: str, init_id: str, x_csrf_token: str = Header("")
+    ) -> InitiativeOut:
+        _, data = deps.session(request)
+        _require_csrf(data, x_csrf_token)
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        try:
+            updated = _prod_store().reconcile(init_id)
+        except ProductError as exc:
+            raise HTTPException(404, str(exc)) from None
+        deps.admin.append_event(who_of(request), "initiative.reconciled", deps.now(), init_id)
+        return _init_out(p, updated)
+
+    @api.post(
+        "/products/{product_id}/initiatives/{init_id}/children/{project_id}/record-merge",
+        response_model=InitiativeOut,
+        operation_id="recordChildMerge",
+    )
+    def record_child_merge(
+        request: Request,
+        product_id: str,
+        init_id: str,
+        project_id: str,
+        body: RecordMergeIn,
+        x_csrf_token: str = Header(""),
+    ) -> InitiativeOut:
+        _, data = deps.session(request)
+        _require_csrf(data, x_csrf_token)
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        try:
+            updated = _prod_store().record_child_merge(
+                init_id, project_id, body.merged_sha, body.pr_url
+            )
+        except ProductError as exc:
+            raise HTTPException(409, str(exc)) from None
+        deps.admin.append_event(
+            who_of(request),
+            "initiative.child_merged",
+            deps.now(),
+            f"{init_id}/{project_id} sha={body.merged_sha[:12]}",
+        )
+        return _init_out(p, updated)
 
     @api.post("/admin/projects/{pid}/archive", status_code=204, operation_id="archiveProject")
     def archive_project(request: Request, pid: str, x_csrf_token: str = Header("")) -> None:

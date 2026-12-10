@@ -16,6 +16,7 @@ import { MemoryPage } from "./pages/Memory";
 import { OverviewPage } from "./pages/Overview";
 import { PipelinePage } from "./pages/Pipeline";
 import { PipelineEditorPage } from "./pages/PipelineEditor";
+import { ProductsPage } from "./pages/Products";
 import { ProjectsPage } from "./pages/Projects";
 import { ProjectSettingsPage } from "./pages/ProjectSettings";
 import { RunDetailPage } from "./pages/RunDetail";
@@ -59,6 +60,7 @@ export function App() {
   else if (first === "p" && pid && section === "variables") page = <VariablesPage pid={pid} go={go} />;
   else if (first === "p" && pid && section === "access") page = <AccessPage pid={pid} go={go} />;
   else if (first === "decisions") page = <DecisionRoom me={me.data.name} go={go} />;
+  else if (first === "products") page = <ProductsPage isAdmin={isAdmin} go={go} />;
   else if (first === "memory") page = <MemoryPage go={go} />;
   else if (first === "costs") page = <CostsPage go={go} />;
   else if (first === "overview") page = <OverviewPage go={go} />;
