@@ -548,7 +548,10 @@ def _exec_in_runner(
     out = res.stdout + (("\n[stderr]\n" + res.stderr) if res.stderr else "")
     _read_tool_report(res.stdout, result)
     digest = hashlib.sha256(out.encode()).hexdigest()
-    kept = out[:OUTPUT_LIMIT] + ("\n[truncated]" if len(out) > OUTPUT_LIMIT else "")
+    # Prefer the parsed agent summary for the audit preview so large raw JSON (e.g. tool denials)
+    # does not truncate mid-JSON; the complete raw output stays stored in the artifact below.
+    audit_body = str(result.get("output") or "").strip() or out
+    kept = audit_body[:OUTPUT_LIMIT] + ("\n[truncated]" if len(audit_body) > OUTPUT_LIMIT else "")
     _audit(ctx, run_id, "runner.output", sid, f"exit={res.exit_code} sha256={digest}\n{kept}")
     if ctx.artifacts is not None:  # the full output, not the truncated audit copy
         try:
@@ -584,6 +587,8 @@ def _read_tool_report(stdout: str, result: dict[str, Any]) -> None:
     if report.is_error:
         result["cost"] = "error"
     result["tokens"] = report.tokens
+    if report.result.strip():
+        result["output"] = report.result.strip()
     if report.cost_usd is None:
         result["cost_unknown"] = True
     else:

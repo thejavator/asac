@@ -357,3 +357,15 @@ def test_github_open_change_request_is_idempotent_on_422() -> None:
     cr = forge.open_change_request("asac/run_1", "main", "Add discount", "desc")
     assert cr.id == "3"
     assert cr.url == "https://github.com/acme/app/pull/3"
+
+
+def test_extract_readable_output_recovers_truncated_claude_json() -> None:
+    from asac.portal.decision import _extract_readable_output
+
+    truncated = (
+        '{"type":"result","is_error":false,'
+        '"result":"**`app/billing.py`**\\n- Added apply_discount",'
+        '"duration_ms":41474,"q\n[truncated]'
+    )
+    out = _extract_readable_output(truncated)
+    assert out == "**`app/billing.py`**\n- Added apply_discount"

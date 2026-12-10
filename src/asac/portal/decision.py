@@ -55,7 +55,24 @@ def started_at(rows: list[AuditRecord]) -> str | None:
 
 
 _LOG_TOKEN = re.compile(r"(?:^|\s)log=(\S+)")
+_JSON_RESULT_KEY = re.compile(r'"result"\s*:\s*"')
 _AGENT_OUT_LIMIT = 16 * 1024
+
+
+def _extract_truncated_json_result(text: str) -> str | None:
+    """Recover the ``"result"`` string from a Claude JSON report that was truncated past it."""
+    import json
+
+    decoder = json.JSONDecoder()
+    for m in _JSON_RESULT_KEY.finditer(text):
+        start = m.end() - 1  # opening quote of the JSON string value
+        try:
+            val, _ = decoder.raw_decode(text, start)
+        except ValueError:
+            continue
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return None
 
 
 def _extract_readable_output(raw: str) -> str:
@@ -68,7 +85,8 @@ def _extract_readable_output(raw: str) -> str:
     try:
         report = parse_claude_report(text)
     except ValueError:
-        return text[:_AGENT_OUT_LIMIT]
+        recovered = _extract_truncated_json_result(text)
+        return (recovered or text)[:_AGENT_OUT_LIMIT]
     return (report.result.strip() or text)[:_AGENT_OUT_LIMIT]
 
 

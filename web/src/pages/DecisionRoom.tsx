@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { Crumbs, Empty, ErrorAlert, Fields, Hint, Output, Page, PageHeader } from "../components/app/Page";
 import { Field, FormActions } from "../components/app/Form";
 import { DeliverablePreview } from "../components/DeliverablePreview";
+import { Markdown } from "../components/Markdown";
 import { PipelineFlow } from "../components/PipelineFlow";
 import { Link } from "../components/Link";
 import { StatusBadge } from "../components/StatusBadge";
@@ -161,7 +162,7 @@ export function DecisionRoom({ pid, me, go }: { pid?: string; me: string; go: (t
                   <CardDescription>Summary produced by the agent for step {gate.step_id}.</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <Output>{gate.agent_output}</Output>
+                  <Markdown>{gate.agent_output}</Markdown>
                 </CardContent>
               </Card>
             )}

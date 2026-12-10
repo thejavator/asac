@@ -19,6 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { runState, stepState } from "@/lib/status";
 import { DeliverablePreview, type PreviewTarget } from "../components/DeliverablePreview";
 import { Link } from "../components/Link";
+import { Markdown } from "../components/Markdown";
 import { PipelineFlow } from "../components/PipelineFlow";
 import { StatusBadge } from "../components/StatusBadge";
 import { TriggerLink } from "../components/TriggerLink";
@@ -280,7 +281,7 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
 
               <StepSection title="Agent output" icon={<Terminal className="size-4" />} empty="No agent output recorded for this step.">
                 {current && stepOutputs[current]
-                  ? [<OutputBlock key={`out-${current}`} detail={`output\n${stepOutputs[current]}`} />]
+                  ? [<Markdown key={`out-${current}`}>{stepOutputs[current]}</Markdown>]
                   : outputs.filter((o) => o.step_id === current).map((o) => <OutputBlock key={o.seq} detail={o.detail} />)}
               </StepSection>
 
@@ -333,8 +334,8 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
               {Object.keys(stepOutputs).length > 0 ? (
                 Object.entries(stepOutputs).map(([sid, text]) => (
                   <div key={sid} className="grid gap-2">
-                    <p className="text-sm font-medium">{sid}</p>
-                    <OutputBlock detail={`output\n${text}`} />
+                    <p className="text-sm font-semibold">{sid}</p>
+                    <Markdown>{text}</Markdown>
                   </div>
                 ))
               ) : outputs.length === 0 ? (
