@@ -108,7 +108,7 @@ def test_docker_runner_translates_dood_state_path_and_user(tmp_path: Path) -> No
     cmd = runner.command("run_1", "requirements")
     joined = " ".join(cmd)
     assert "--user 10001:10001" in joined
-    assert "--tmpfs /tmp:rw,size=64m,uid=10001,gid=10001" in joined
+    assert "--tmpfs /tmp:rw,size=256m,mode=1777" in joined
     assert "--cpus 2" in joined
     assert "--memory 2g" in joined
     assert "source=/host/asac-state/enterprise/worktrees/run_1,target=/work" in joined

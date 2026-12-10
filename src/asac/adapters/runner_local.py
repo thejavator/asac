@@ -109,8 +109,6 @@ class DockerRunner:
             # Never fall back to the main checkout: it holds the rules the agent must not touch.
             raise RuntimeError(f"run '{run_id}' has no worktree to give the container")
         source = self._mount_source(mounted)
-        uid = self.user.split(":")[0]
-        gid = self.user.split(":")[1] if ":" in self.user else uid
         return [
             self.docker or "docker",
             "run", "--detach", "--rm",
@@ -123,7 +121,7 @@ class DockerRunner:
             "--pids-limit", "128",
             "--cpus", self.cpus,
             "--memory", self.memory,
-            "--tmpfs", f"/tmp:rw,size=64m,uid={uid},gid={gid}",
+            "--tmpfs", "/tmp:rw,size=256m,mode=1777",
             "--mount", f"type=bind,source={source},target={WORKTREE_MOUNT}",
             "--env", f"ASAC_RUN_ID={run_id}",
             "--env", f"ASAC_STEP={step_id}",
@@ -145,7 +143,23 @@ class DockerRunner:
             return False
         return proc.returncode == 0
 
+    def _ensure_worktree_writable(self, run_id: str) -> None:
+        """Let the non-root agent container write to the worktree even if created by another UID."""
+        mounted = self.worktree_for(run_id) if self.worktree_for is not None else self.root
+        if mounted is None or not mounted.is_dir():
+            return
+        try:
+            mounted.chmod(mounted.stat().st_mode | 0o077)
+            for item in mounted.rglob("*"):
+                if item.name == ".git" or ".git" in item.parts or item.is_symlink():
+                    continue
+                mode = item.stat().st_mode
+                item.chmod(mode | (0o077 if item.is_dir() else 0o066))
+        except OSError:
+            pass
+
     def start(self, run_id: str, step_id: str) -> str:
+        self._ensure_worktree_writable(run_id)
         proc = subprocess.run(
             self.command(run_id, step_id),
             capture_output=True,
