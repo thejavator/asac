@@ -64,6 +64,111 @@
         }
       }
     },
+    "/projects/{pid}/config": {
+      "get": {
+        "summary": "Project Config",
+        "operationId": "getProjectConfig",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConfigOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/costs": {
+      "get": {
+        "summary": "Costs",
+        "description": "FinOps aggregates across visible projects; unmeasured runs are never counted as $0.",
+        "operationId": "getCosts",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "all"
+              ],
+              "type": "string",
+              "default": "30d",
+              "title": "Window"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/workspace/summary": {
+      "get": {
+        "summary": "Workspace Summary",
+        "description": "Read-only workspace settings summary scoped to visible projects (all signed-in users).",
+        "operationId": "getWorkspaceSummary",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSummaryOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/overview": {
       "get": {
         "summary": "Overview",
@@ -2336,6 +2441,37 @@
         ],
         "title": "AdminEventOut"
       },
+      "AgentConfigOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "harness": {
+            "type": "string",
+            "title": "Harness"
+          },
+          "skill": {
+            "type": "string",
+            "title": "Skill"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tools",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "harness",
+          "skill"
+        ],
+        "title": "AgentConfigOut"
+      },
       "ArtifactOut": {
         "properties": {
           "step_id": {
@@ -2591,6 +2727,200 @@
           "current_sha"
         ],
         "title": "ConflictOut"
+      },
+      "ConnectionSummaryOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "forge",
+              "tracker",
+              "wiki"
+            ],
+            "title": "Kind"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "probe_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probe Key"
+          },
+          "secret_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret Ref"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "ConnectionSummaryOut"
+      },
+      "CostsOut": {
+        "properties": {
+          "assurance": {
+            "type": "string",
+            "enum": [
+              "declared",
+              "verified"
+            ],
+            "title": "Assurance"
+          },
+          "window": {
+            "type": "string",
+            "title": "Window"
+          },
+          "total_cost_usd": {
+            "type": "number",
+            "title": "Total Cost Usd"
+          },
+          "total_tokens": {
+            "type": "integer",
+            "title": "Total Tokens"
+          },
+          "total_runs": {
+            "type": "integer",
+            "title": "Total Runs"
+          },
+          "completed_runs": {
+            "type": "integer",
+            "title": "Completed Runs"
+          },
+          "failed_runs": {
+            "type": "integer",
+            "title": "Failed Runs"
+          },
+          "active_runs": {
+            "type": "integer",
+            "title": "Active Runs"
+          },
+          "avg_cost_per_run": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Cost Per Run"
+          },
+          "cost_unknown_runs": {
+            "type": "integer",
+            "title": "Cost Unknown Runs"
+          },
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/DailyCostOut"
+            },
+            "type": "array",
+            "title": "By Day"
+          },
+          "by_project": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectCostOut"
+            },
+            "type": "array",
+            "title": "By Project"
+          },
+          "by_workflow": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowCostOut"
+            },
+            "type": "array",
+            "title": "By Workflow"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assurance",
+          "window",
+          "total_cost_usd",
+          "total_tokens",
+          "total_runs",
+          "completed_runs",
+          "failed_runs",
+          "active_runs",
+          "avg_cost_per_run",
+          "cost_unknown_runs",
+          "by_day",
+          "by_project",
+          "by_workflow"
+        ],
+        "title": "CostsOut"
+      },
+      "DailyCostOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "cost_usd",
+          "runs"
+        ],
+        "title": "DailyCostOut"
       },
       "Decision": {
         "properties": {
@@ -2941,6 +3271,17 @@
             "type": "boolean",
             "title": "Can Decide"
           },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
           "action_digest": {
             "anyOf": [
               {
@@ -2993,6 +3334,72 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "IntegrationSummaryOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "forge",
+              "tracker",
+              "wiki"
+            ],
+            "title": "Kind"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "project_name",
+          "kind"
+        ],
+        "title": "IntegrationSummaryOut"
       },
       "LoginOptions": {
         "properties": {
@@ -3324,6 +3731,17 @@
             "type": "boolean",
             "title": "Can Decide"
           },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
           "action_digest": {
             "anyOf": [
               {
@@ -3374,17 +3792,6 @@
             "type": "number",
             "title": "Cost Usd",
             "default": 0.0
-          },
-          "subject": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subject"
           },
           "urgency": {
             "type": "string",
@@ -3736,6 +4143,169 @@
         ],
         "title": "ProjectAdminOut"
       },
+      "ProjectConfigOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "manifest_path": {
+            "type": "string",
+            "title": "Manifest Path"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "can_edit_vars": {
+            "type": "boolean",
+            "title": "Can Edit Vars"
+          },
+          "can_edit_access": {
+            "type": "boolean",
+            "title": "Can Edit Access"
+          },
+          "can_edit_pipeline": {
+            "type": "boolean",
+            "title": "Can Edit Pipeline"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionSummaryOut"
+            },
+            "type": "array",
+            "title": "Connections"
+          },
+          "pipelines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pipelines"
+          },
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AgentConfigOut"
+            },
+            "type": "array",
+            "title": "Agents"
+          },
+          "budgets": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Budgets",
+            "default": {}
+          },
+          "vault_refs": {
+            "items": {
+              "$ref": "#/components/schemas/VaultRefOut"
+            },
+            "type": "array",
+            "title": "Vault Refs",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "team",
+          "repo",
+          "manifest_path",
+          "roles",
+          "can_edit_vars",
+          "can_edit_access",
+          "can_edit_pipeline",
+          "connections",
+          "pipelines",
+          "agents"
+        ],
+        "title": "ProjectConfigOut"
+      },
+      "ProjectCostOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "cost_unknown_runs": {
+            "type": "integer",
+            "title": "Cost Unknown Runs"
+          },
+          "unavailable": {
+            "type": "boolean",
+            "title": "Unavailable",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "name",
+          "team",
+          "cost_usd",
+          "tokens",
+          "runs",
+          "cost_unknown_runs"
+        ],
+        "title": "ProjectCostOut"
+      },
       "ProjectFiguresOut": {
         "properties": {
           "project_id": {
@@ -3987,6 +4557,49 @@
             "type": "boolean",
             "title": "Error",
             "default": false
+          },
+          "forge_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forge Kind"
+          },
+          "forge_repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forge Repo"
+          },
+          "tracker_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Kind"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "default": 0.0
+          },
+          "cost_unknown_runs": {
+            "type": "integer",
+            "title": "Cost Unknown Runs",
+            "default": 0
           }
         },
         "type": "object",
@@ -4656,12 +5269,189 @@
           "secret"
         ],
         "title": "VariableOut"
+      },
+      "VaultRefOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "reference"
+        ],
+        "title": "VaultRefOut"
+      },
+      "WorkflowCostOut": {
+        "properties": {
+          "pipeline": {
+            "type": "string",
+            "title": "Pipeline"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          },
+          "avg_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Cost Usd"
+          },
+          "cost_unknown_runs": {
+            "type": "integer",
+            "title": "Cost Unknown Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pipeline",
+          "runs",
+          "cost_usd",
+          "avg_cost_usd",
+          "cost_unknown_runs"
+        ],
+        "title": "WorkflowCostOut"
+      },
+      "WorkspaceAgentOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "agent": {
+            "type": "string",
+            "title": "Agent"
+          },
+          "harness": {
+            "type": "string",
+            "title": "Harness"
+          },
+          "skill": {
+            "type": "string",
+            "title": "Skill"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tools",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "project_name",
+          "agent",
+          "harness",
+          "skill"
+        ],
+        "title": "WorkspaceAgentOut"
+      },
+      "WorkspaceSummaryOut": {
+        "properties": {
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin"
+          },
+          "organization": {
+            "type": "string",
+            "title": "Organization"
+          },
+          "org_roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Org Roles"
+          },
+          "projects_count": {
+            "type": "integer",
+            "title": "Projects Count"
+          },
+          "integrations": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationSummaryOut"
+            },
+            "type": "array",
+            "title": "Integrations"
+          },
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceAgentOut"
+            },
+            "type": "array",
+            "title": "Agents"
+          },
+          "vault_refs": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceVaultRefOut"
+            },
+            "type": "array",
+            "title": "Vault Refs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "is_admin",
+          "organization",
+          "org_roles",
+          "projects_count",
+          "integrations",
+          "agents",
+          "vault_refs"
+        ],
+        "title": "WorkspaceSummaryOut"
+      },
+      "WorkspaceVaultRefOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "project_name",
+          "key",
+          "reference"
+        ],
+        "title": "WorkspaceVaultRefOut"
       }
     }
-  },
-  "servers": [
-    {
-      "url": "/api/v1"
-    }
-  ]
+  }
 }

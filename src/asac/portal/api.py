@@ -14,6 +14,7 @@ import secrets
 from collections.abc import Callable
 from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -23,6 +24,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from asac.clock import parse_ts
 from asac.engine.apply import Forbidden, decide_gate
 from asac.engine.pipeline_edit import (
     DraftConflict,
@@ -117,6 +119,127 @@ class ProjectOut(BaseModel):
     pending_gates: int
     my_pending_gates: int
     error: bool = False
+    forge_kind: str | None = None
+    forge_repo: str | None = None
+    tracker_kind: str | None = None
+    cost_usd: float = 0.0
+    cost_unknown_runs: int = 0
+
+
+class DailyCostOut(BaseModel):
+    date: str
+    cost_usd: float
+    runs: int
+
+
+class ProjectCostOut(BaseModel):
+    project_id: str
+    name: str
+    team: str | None
+    cost_usd: float
+    tokens: int
+    runs: int
+    cost_unknown_runs: int
+    unavailable: bool = False
+
+
+class WorkflowCostOut(BaseModel):
+    pipeline: str
+    runs: int
+    cost_usd: float
+    avg_cost_usd: float | None
+    cost_unknown_runs: int
+
+
+class CostsOut(BaseModel):
+    assurance: Literal["declared", "verified"]
+    window: str
+    total_cost_usd: float
+    total_tokens: int
+    total_runs: int
+    completed_runs: int
+    failed_runs: int
+    active_runs: int
+    avg_cost_per_run: float | None
+    cost_unknown_runs: int
+    by_day: list[DailyCostOut]
+    by_project: list[ProjectCostOut]
+    by_workflow: list[WorkflowCostOut]
+
+
+class ConnectionSummaryOut(BaseModel):
+    kind: Literal["forge", "tracker", "wiki"]
+    provider: str | None = None
+    target: str | None = None
+    url: str | None = None
+    probe_key: str | None = None
+    secret_ref: str | None = None
+    configured: bool = False
+
+
+class AgentConfigOut(BaseModel):
+    name: str
+    harness: str
+    skill: str
+    tools: list[str] = []
+
+
+class VaultRefOut(BaseModel):
+    key: str
+    reference: str
+
+
+class ProjectConfigOut(BaseModel):
+    id: str
+    name: str
+    team: str | None
+    repo: str | None
+    manifest_path: str
+    roles: list[str]
+    can_edit_vars: bool
+    can_edit_access: bool
+    can_edit_pipeline: bool
+    connections: list[ConnectionSummaryOut]
+    pipelines: list[str]
+    agents: list[AgentConfigOut]
+    budgets: dict[str, Any] = {}
+    vault_refs: list[VaultRefOut] = []
+
+
+class IntegrationSummaryOut(BaseModel):
+    project_id: str
+    project_name: str
+    kind: Literal["forge", "tracker", "wiki"]
+    provider: str | None = None
+    target: str | None = None
+    url: str | None = None
+    configured: bool = False
+
+
+class WorkspaceAgentOut(BaseModel):
+    project_id: str
+    project_name: str
+    agent: str
+    harness: str
+    skill: str
+    tools: list[str] = []
+
+
+class WorkspaceVaultRefOut(BaseModel):
+    project_id: str
+    project_name: str
+    key: str
+    reference: str
+
+
+class WorkspaceSummaryOut(BaseModel):
+    is_admin: bool
+    organization: str
+    org_roles: list[str]
+    projects_count: int
+    integrations: list[IntegrationSummaryOut]
+    agents: list[WorkspaceAgentOut]
+    vault_refs: list[WorkspaceVaultRefOut]
 
 
 class ProjectFiguresOut(BaseModel):
@@ -188,6 +311,7 @@ class GateOut(BaseModel):
     decided_at: str | None
     comment: str | None
     can_decide: bool
+    subject: str | None = None
     action_digest: str | None = None
     expires_at: str | None = None
 
@@ -212,7 +336,6 @@ class PendingDecision(GateOut):
     pipeline: str = ""
     run_started_at: str | None = None
     cost_usd: float = 0.0
-    subject: str | None = None  # the commit this gate approves
     urgency: str = "none"  # late | soon | none
     seconds_left: int | None = None  # until the gate is due; negative when late
     checks: list[CheckOut] = []
@@ -668,6 +791,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
             decided_at=g.decided_at,
             comment=g.comment,
             can_decide=g.status == "pending" and (not g.role or g.role in roles),
+            subject=g.subject,
             action_digest=g.action_digest,
             expires_at=g.expires_at,
         )
@@ -693,6 +817,75 @@ def create_api(deps: ApiDeps) -> FastAPI:
             organization=d.organization,
         )  # fmt: skip
 
+    def _project_vars(project: Project) -> tuple[dict[str, str], list[VaultRefOut]]:
+        """Plain string values and vault references for a project (never raises)."""
+        plain: dict[str, str] = {}
+        vaults: list[VaultRefOut] = []
+        try:
+            items = deps.vars_store(project).list()
+        except Exception:
+            return plain, vaults
+        for v in items:
+            if v.secret:
+                vaults.append(VaultRefOut(key=v.key, reference=v.value))
+            else:
+                plain[v.key] = v.value
+        return plain, vaults
+
+    def _project_connections(
+        project: Project, plain: dict[str, str], vaults: list[VaultRefOut]
+    ) -> list[ConnectionSummaryOut]:
+        vault_map = {v.key: v.reference for v in vaults}
+        forge_kind = plain.get("forge_kind") or None
+        forge_repo = plain.get("forge_repo") or project.repo or None
+        forge_url = plain.get("forge_api") or (
+            f"https://github.com/{forge_repo}"
+            if forge_kind == "github" and forge_repo
+            else f"https://gitlab.com/{forge_repo}"
+            if forge_kind == "gitlab" and forge_repo
+            else project.repo
+        )
+        forge_conn = ConnectionSummaryOut(
+            kind="forge",
+            provider=forge_kind,
+            target=forge_repo,
+            url=forge_url,
+            probe_key="forge_api" if plain.get("forge_api") else None,
+            secret_ref=vault_map.get("forge_token"),
+            configured=bool(forge_kind and forge_repo),
+        )
+        tracker_kind = plain.get("tracker_kind") or None
+        tracker_target = plain.get("tracker_project") or plain.get("tracker_url") or None
+        tracker_url = plain.get("tracker_url") or (
+            f"https://github.com/{tracker_target}/issues"
+            if tracker_kind == "github" and tracker_target
+            else f"https://gitlab.com/{tracker_target}/-/issues"
+            if tracker_kind == "gitlab" and tracker_target
+            else None
+        )
+        tracker_conn = ConnectionSummaryOut(
+            kind="tracker",
+            provider=tracker_kind,
+            target=tracker_target,
+            url=tracker_url,
+            probe_key="tracker_url" if plain.get("tracker_url") else None,
+            secret_ref=vault_map.get("tracker_token"),
+            configured=bool(tracker_kind and (tracker_target or tracker_url)),
+        )
+        wiki_kind = plain.get("wiki_kind") or None
+        wiki_target = plain.get("wiki_space") or plain.get("wiki_project") or None
+        wiki_url = plain.get("wiki_url") or None
+        wiki_conn = ConnectionSummaryOut(
+            kind="wiki",
+            provider=wiki_kind,
+            target=wiki_target,
+            url=wiki_url,
+            probe_key="wiki_url" if plain.get("wiki_url") else None,
+            secret_ref=vault_map.get("wiki_token"),
+            configured=bool(wiki_kind and (wiki_target or wiki_url)),
+        )
+        return [forge_conn, tracker_conn, wiki_conn]
+
     @api.get("/projects", response_model=list[ProjectOut], operation_id="listProjects")
     def projects(request: Request) -> list[ProjectOut]:
         _, data = deps.session(request)
@@ -703,12 +896,27 @@ def create_api(deps: ApiDeps) -> FastAPI:
             if not deps.visible(p, d, claims):
                 continue
             roles = deps.roles_in(p, d, claims)
-            base = {"id": p.id, "name": p.name, "team": p.team, "repo": p.repo,
-                    "roles": sorted(roles)}  # fmt: skip
+            plain, _ = _project_vars(p)
+            base: dict[str, Any] = {
+                "id": p.id,
+                "name": p.name,
+                "team": p.team,
+                "repo": p.repo,
+                "roles": sorted(roles),
+                "forge_kind": plain.get("forge_kind") or None,
+                "forge_repo": plain.get("forge_repo") or None,
+                "tracker_kind": plain.get("tracker_kind") or None,
+            }
             try:
                 with deps.open_store(p) as store:
                     runs = store.list_runs()
                     waiting = store.list_gates("pending")
+                    cost_usd = 0.0
+                    unknown = 0
+                    for r in runs:
+                        sp = RunState(store.audit(r.run_id)).spend
+                        cost_usd += sp.cost_usd
+                        unknown += 1 if sp.cost_unknown else 0
             except Exception:  # one broken project must not hide the others
                 out.append(ProjectOut(**base, active_runs=0, problem_runs=0, pending_gates=0,
                                       my_pending_gates=0, error=True))  # fmt: skip
@@ -720,9 +928,252 @@ def create_api(deps: ApiDeps) -> FastAPI:
                     problem_runs=sum(r.status in ("blocked", "failed", "killed") for r in runs),
                     pending_gates=len(waiting),
                     my_pending_gates=sum(1 for g in waiting if not g.role or g.role in roles),
+                    cost_usd=round(cost_usd, 4),
+                    cost_unknown_runs=unknown,
                 )
             )
         return out
+
+    @api.get(
+        "/projects/{pid}/config",
+        response_model=ProjectConfigOut,
+        operation_id="getProjectConfig",
+    )
+    def project_config(request: Request, pid: str) -> ProjectConfigOut:
+        data, project, _, roles = deps.scope(request, pid)
+        claims = user_roles(data)
+        is_admin = "admin" in claims
+        plain, vaults = _project_vars(project)
+        pipelines: list[str] = []
+        agents: list[AgentConfigOut] = []
+        budgets: dict[str, Any] = {}
+        try:
+            manifest = load_manifest(project.manifest)
+            pipelines = list(manifest.pipelines)
+            agents = [
+                AgentConfigOut(
+                    name=name,
+                    harness=ag.harness,
+                    skill=ag.skill,
+                    tools=list(ag.tools),
+                )
+                for name, ag in manifest.agents.items()
+            ]
+            if manifest.budgets is not None:
+                budgets = manifest.budgets.model_dump(exclude_none=True)
+        except Exception:
+            pass
+        return ProjectConfigOut(
+            id=project.id,
+            name=project.name,
+            team=project.team,
+            repo=project.repo,
+            manifest_path=str(project.manifest),
+            roles=sorted(roles),
+            can_edit_vars=bool(roles & VARS_WRITERS or is_admin),
+            can_edit_access=bool("owner" in roles or is_admin),
+            can_edit_pipeline=bool(roles & PIPELINE_EDITORS or is_admin),
+            connections=_project_connections(project, plain, vaults),
+            pipelines=pipelines,
+            agents=agents,
+            budgets=budgets,
+            vault_refs=vaults,
+        )
+
+    @api.get("/costs", response_model=CostsOut, operation_id="getCosts")
+    def costs(
+        request: Request,
+        window: Literal["7d", "30d", "90d", "all"] = Query("30d"),
+    ) -> CostsOut:
+        """FinOps aggregates across visible projects; unmeasured runs are never counted as $0."""
+        _, data = deps.session(request)
+        d = deps.directory()
+        claims = user_roles(data)
+        window_days = {"7d": 7, "30d": 30, "90d": 90, "all": None}[window]
+        cutoff = None
+        if window_days is not None:
+            with suppress(ValueError):
+                cutoff = parse_ts(deps.now()) - timedelta(days=window_days)
+
+        total_cost = 0.0
+        total_tokens = 0
+        total_runs = completed_runs = failed_runs = active_runs = 0
+        unknown_runs = 0
+        measured_runs = 0
+        daily: dict[str, list[float | int]] = {}
+        workflows: dict[str, dict[str, Any]] = {}
+        by_project: list[ProjectCostOut] = []
+
+        for p in d.projects:
+            if not deps.visible(p, d, claims):
+                continue
+            try:
+                with deps.open_store(p) as store:
+                    runs = store.list_runs()
+                    p_cost = 0.0
+                    p_tokens = 0
+                    p_runs = 0
+                    p_unknown = 0
+                    for r in runs:
+                        if cutoff is not None:
+                            try:
+                                if parse_ts(r.created_at) < cutoff:
+                                    continue
+                            except ValueError:
+                                pass
+                        sp = RunState(store.audit(r.run_id)).spend
+                        p_runs += 1
+                        p_cost += sp.cost_usd
+                        p_tokens += sp.tokens
+                        total_runs += 1
+                        total_cost += sp.cost_usd
+                        total_tokens += sp.tokens
+                        if r.status == "completed":
+                            completed_runs += 1
+                        elif r.status in ("blocked", "failed", "killed"):
+                            failed_runs += 1
+                        elif r.status in ("running", "gate_waiting"):
+                            active_runs += 1
+                        if sp.cost_unknown:
+                            p_unknown += 1
+                            unknown_runs += 1
+                        else:
+                            measured_runs += 1
+                        day = r.created_at[:10] if len(r.created_at) >= 10 else "unknown"
+                        entry = daily.setdefault(day, [0.0, 0])
+                        entry[0] = float(entry[0]) + sp.cost_usd
+                        entry[1] = int(entry[1]) + 1
+                        wf = workflows.setdefault(
+                            r.pipeline,
+                            {"runs": 0, "cost": 0.0, "unknown": 0, "measured": 0},
+                        )
+                        wf["runs"] += 1
+                        wf["cost"] += sp.cost_usd
+                        if sp.cost_unknown:
+                            wf["unknown"] += 1
+                        else:
+                            wf["measured"] += 1
+                by_project.append(
+                    ProjectCostOut(
+                        project_id=p.id,
+                        name=p.name,
+                        team=p.team,
+                        cost_usd=round(p_cost, 4),
+                        tokens=p_tokens,
+                        runs=p_runs,
+                        cost_unknown_runs=p_unknown,
+                        unavailable=False,
+                    )
+                )
+            except Exception:
+                by_project.append(
+                    ProjectCostOut(
+                        project_id=p.id,
+                        name=p.name,
+                        team=p.team,
+                        cost_usd=0.0,
+                        tokens=0,
+                        runs=0,
+                        cost_unknown_runs=0,
+                        unavailable=True,
+                    )
+                )
+
+        by_project.sort(key=lambda item: (-item.cost_usd, item.name))
+        by_day = [
+            DailyCostOut(date=day, cost_usd=round(float(vals[0]), 4), runs=int(vals[1]))
+            for day, vals in sorted(daily.items())
+        ]
+        by_workflow = [
+            WorkflowCostOut(
+                pipeline=name,
+                runs=wf["runs"],
+                cost_usd=round(float(wf["cost"]), 4),
+                avg_cost_usd=(
+                    round(float(wf["cost"]) / wf["measured"], 4) if wf["measured"] > 0 else None
+                ),
+                cost_unknown_runs=wf["unknown"],
+            )
+            for name, wf in sorted(workflows.items(), key=lambda kv: (-kv[1]["cost"], kv[0]))
+        ]
+        avg_cost = round(total_cost / measured_runs, 4) if measured_runs > 0 else None
+        return CostsOut(
+            assurance="declared",
+            window=window,
+            total_cost_usd=round(total_cost, 4),
+            total_tokens=total_tokens,
+            total_runs=total_runs,
+            completed_runs=completed_runs,
+            failed_runs=failed_runs,
+            active_runs=active_runs,
+            avg_cost_per_run=avg_cost,
+            cost_unknown_runs=unknown_runs,
+            by_day=by_day,
+            by_project=by_project,
+            by_workflow=by_workflow,
+        )
+
+    @api.get(
+        "/workspace/summary",
+        response_model=WorkspaceSummaryOut,
+        operation_id="getWorkspaceSummary",
+    )
+    def workspace_summary(request: Request) -> WorkspaceSummaryOut:
+        """Read-only workspace settings summary scoped to visible projects (all signed-in users)."""
+        _, data = deps.session(request)
+        d = deps.directory()
+        claims = user_roles(data)
+        integrations: list[IntegrationSummaryOut] = []
+        agents: list[WorkspaceAgentOut] = []
+        vault_refs: list[WorkspaceVaultRefOut] = []
+        visible_count = 0
+        for p in d.projects:
+            if not deps.visible(p, d, claims):
+                continue
+            visible_count += 1
+            plain, vaults = _project_vars(p)
+            for conn in _project_connections(p, plain, vaults):
+                integrations.append(
+                    IntegrationSummaryOut(
+                        project_id=p.id,
+                        project_name=p.name,
+                        kind=conn.kind,
+                        provider=conn.provider,
+                        target=conn.target,
+                        url=conn.url,
+                        configured=conn.configured,
+                    )
+                )
+            for v in vaults:
+                vault_refs.append(
+                    WorkspaceVaultRefOut(
+                        project_id=p.id, project_name=p.name, key=v.key, reference=v.reference
+                    )
+                )
+            try:
+                manifest = load_manifest(p.manifest)
+                for ag_name, ag in manifest.agents.items():
+                    agents.append(
+                        WorkspaceAgentOut(
+                            project_id=p.id,
+                            project_name=p.name,
+                            agent=ag_name,
+                            harness=ag.harness,
+                            skill=ag.skill,
+                            tools=list(ag.tools),
+                        )
+                    )
+            except Exception:
+                pass
+        return WorkspaceSummaryOut(
+            is_admin="admin" in claims,
+            organization=d.organization,
+            org_roles=sorted(d.org_roles),
+            projects_count=visible_count,
+            integrations=integrations,
+            agents=agents,
+            vault_refs=vault_refs,
+        )
 
     @api.get("/overview", response_model=OverviewOut, operation_id="getOverview")
     def overview(request: Request) -> OverviewOut:
@@ -779,7 +1230,6 @@ def create_api(deps: ApiDeps) -> FastAPI:
             pipeline=pipeline,
             run_started_at=started_at(rows),
             cost_usd=spend_of(rows).cost_usd,
-            subject=g.subject,
             urgency=level,
             seconds_left=left,
             checks=[CheckOut(**c.__dict__) for c in checks_from_audit(rows, g.step_id)],

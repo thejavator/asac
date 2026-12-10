@@ -1,63 +1,61 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Eye, Inbox, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowRight, CheckCircle2, Clock, ShieldAlert } from "lucide-react";
 import { useState } from "react";
-import { api, csrfHeader, unwrap } from "../api/client";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { api, unwrap } from "../api/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { Crumbs, Empty, ErrorAlert, Fields, Hint, Output, Page, PageHeader } from "../components/app/Page";
-import { Field, FormActions } from "../components/app/Form";
-import { DeliverablePreview } from "../components/DeliverablePreview";
-import { Markdown } from "../components/Markdown";
-import { PipelineFlow } from "../components/PipelineFlow";
-import { Link } from "../components/Link";
+import { stepLabel } from "@/lib/status";
+import { Crumbs, Empty, ErrorAlert, Page, PageHeader, TableCard } from "../components/app/Page";
 import { StatusBadge } from "../components/StatusBadge";
-import { TriggerLink } from "../components/TriggerLink";
-import { dueText, money, signatureNote } from "./decisionView";
+import { dueText, money } from "./decisionView";
 
-export function DecisionRoom({ pid, me, go }: { pid?: string; me: string; go: (to: string) => void }) {
+/** Full-width Inbox of pending decisions. Clicking any item opens the full RunDetail decision view. */
+export function DecisionRoom({ pid, go }: { pid?: string; me?: string; go: (to: string) => void }) {
   const [onlyMine, setOnlyMine] = useState(false);
-  const qc = useQueryClient();
   const gates = useQuery({
     queryKey: ["decisions", pid ?? "all", onlyMine],
     queryFn: () => unwrap(api.GET("/decisions", { params: { query: { project: pid, mine: onlyMine } } })),
+    refetchInterval: 15_000,
   });
-  const [picked, setPicked] = useState<string>();
-  const [comment, setComment] = useState("");
-  const [viewedFile, setViewedFile] = useState<string | null>(null);
   const list = gates.data ?? [];
-  const gate = list.find((g) => g.gate_id === picked) ?? list[0];
-  const gpid = gate?.project_id ?? "";
-  const run = useQuery({
-    enabled: !!gate,
-    queryKey: ["run", gpid, gate?.run_id],
-    queryFn: () => unwrap(api.GET("/projects/{pid}/runs/{run_id}", { params: { path: { pid: gpid, run_id: gate!.run_id } } })),
-  });
-  const decide = useMutation({
-    mutationFn: (decision: "approve" | "reject") =>
-      unwrap(api.POST("/projects/{pid}/gates/{gate_id}/decision", {
-        params: { path: { pid: gpid, gate_id: gate!.gate_id } },
-        body: { decision, comment },
-        headers: csrfHeader(),
-      })),
-    onSuccess: () => {
-      setComment("");
-      void qc.invalidateQueries();
-    },
-  });
+  const canDecideCount = list.filter((g) => g.can_decide).length;
+  const lateCount = list.filter((g) => g.seconds_left != null && g.seconds_left < 0).length;
+
+  const openDecision = (g: (typeof list)[number]) => {
+    const from = pid ? "project-inbox" : "inbox";
+    go(`/p/${g.project_id}/runs/${g.run_id}?gate=${encodeURIComponent(g.gate_id)}&from=${from}`);
+  };
 
   return (
     <Page wide>
-      <Crumbs go={go} items={[{ label: "All projects", to: "/" }, { label: pid ?? "All projects", to: pid ? `/p/${pid}/runs` : undefined }, { label: "Decision Room" }]} />
+      <Crumbs
+        go={go}
+        items={[
+          { label: "Projects", to: "/" },
+          ...(pid ? [{ label: pid, to: `/p/${pid}/runs` }] : []),
+          { label: "Inbox" },
+        ]}
+      />
       <PageHeader
-        title="Decision Room"
-        description={`Decisions that wait for a person${pid ? " in this project" : ", in every project you can see"}. Each one shows what was built, what was checked and who signed before you.`}
+        title="Inbox"
+        description={
+          pid
+            ? "Decisions waiting for human review in this project. Click any item to inspect the run and decide."
+            : "Decisions waiting for human review across every project you can see. Click any item to open the run and decide."
+        }
+        badge={
+          gates.data && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="secondary">{list.length} waiting</Badge>
+              {canDecideCount > 0 && <StatusBadge state="wait">{canDecideCount} for you</StatusBadge>}
+              {lateCount > 0 && <StatusBadge state="bad">{lateCount} overdue</StatusBadge>}
+            </div>
+          )
+        }
         actions={
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={onlyMine} onCheckedChange={(v) => setOnlyMine(v === true)} />
@@ -65,219 +63,139 @@ export function DecisionRoom({ pid, me, go }: { pid?: string; me: string; go: (t
           </label>
         }
       />
-      {gates.isError && <ErrorAlert title="Could not load decisions">{gates.error.message}</ErrorAlert>}
-      {gates.isPending && <Skeleton className="h-96" />}
-      {gates.data && list.length === 0 && <Empty>Nothing is waiting for a decision.</Empty>}
 
-      {gate && (
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-          {/* Queue */}
-          <Card className="gap-0 py-0 lg:sticky lg:top-4">
-            <CardHeader className="border-b py-4">
-              <CardTitle className="flex items-center justify-between">
-                Waiting <Badge variant="secondary">{list.length}</Badge>
-              </CardTitle>
-            </CardHeader>
-            <ScrollArea className="max-h-[70vh]">
-              <ol className="divide-y">
-                {list.map((g) => {
-                  const active = g.gate_id === gate.gate_id;
-                  const due = dueText(g.seconds_left);
-                  const late = g.seconds_left != null && g.seconds_left < 0;
-                  return (
-                    <li key={g.gate_id}>
-                      <a
-                        href={`#${g.gate_id}`}
-                        aria-current={active ? "true" : undefined}
-                        onClick={(e) => { e.preventDefault(); setPicked(g.gate_id); setViewedFile(null); }}
-                        className={cn(
-                          "grid gap-1 px-4 py-3 text-sm transition-colors hover:bg-accent",
-                          active && "bg-accent",
-                          late && "border-l-2 border-l-destructive",
-                        )}
-                      >
-                        <span className="font-medium">Approve {g.step_id}</span>
-                        <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-                          {!pid && <span>{g.project_name}</span>}
-                          <span className="font-mono">{g.run_id}</span>
-                          {g.pipeline && <span>{g.pipeline}</span>}
-                        </span>
-                        {due && <span className={cn("text-xs", late ? "text-destructive" : "text-muted-foreground")}>{due}</span>}
-                      </a>
-                    </li>
-                  );
-                })}
-              </ol>
-            </ScrollArea>
-          </Card>
+      {gates.isError && <ErrorAlert title="Could not load Inbox">{gates.error.message}</ErrorAlert>}
+      {gates.isPending && <Skeleton className="h-64" />}
+      {gates.data && list.length === 0 && (
+        <Empty>
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="size-4 text-success" />
+            Inbox clear — nothing is waiting for a decision.
+          </span>
+        </Empty>
+      )}
 
-          {/* Decision */}
-          <div className="grid min-w-0 gap-6">
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge state="wait">Waiting for {gate.role ?? "any role"}</StatusBadge>
-                </div>
-                <CardTitle className="text-xl">Approve {gate.step_id}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Fields
-                  rows={[
-                    ...(!pid ? [["Project", gate.project_name] as [string, React.ReactNode]] : []),
-                    ["Run", <Link key="r" to={`/p/${gate.project_id}/runs/${gate.run_id}`} go={go} className="font-mono text-xs underline-offset-4 hover:underline">{gate.run_id}</Link>],
-                    ...(gate.pipeline ? [["Pipeline", gate.pipeline] as [string, React.ReactNode]] : []),
-                    ...(run.data?.trigger ? [["Trigger", <TriggerLink key="t" trigger={run.data.trigger} />] as [string, React.ReactNode]] : []),
-                    ...(gate.run_started_at ? [["Started", <span key="s" className="font-mono text-xs">{gate.run_started_at}</span>] as [string, React.ReactNode]] : []),
-                    ["Requested", <span key="q" className="font-mono text-xs">{gate.requested_at}</span>],
-                    ...(gate.timeout_at ? [["Due", <span key="d" className="font-mono text-xs">{gate.timeout_at}{dueText(gate.seconds_left) && ` (${dueText(gate.seconds_left)})`}</span>] as [string, React.ReactNode]] : []),
-                    ["Cost so far", money(gate.cost_usd)],
-                    ...(gate.subject ? [["Commit", <span key="c" className="font-mono text-xs" title={gate.subject}>{gate.subject.slice(0, 12)}</span>] as [string, React.ReactNode]] : []),
-                  ]}
-                />
-              </CardContent>
-            </Card>
-
-            {gate.checks.length > 0 && (
-              <Card>
-                <CardHeader><CardTitle>Checks made before this decision</CardTitle></CardHeader>
-                <CardContent className="grid gap-3">
-                  {gate.checks.map((c, i) => (
-                    <div key={i} className="grid gap-2 rounded-lg border p-3">
-                      <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <StatusBadge state={c.passed ? "ok" : "bad"}>{c.passed ? "Passed" : "Failed"}</StatusBadge>
-                        <span className="font-mono font-medium">{c.name}</span>
-                        <span className="text-muted-foreground">{c.moment === "pre_tool" ? "Hook, before the agent" : c.moment === "post_step" ? "Hook, after the step" : "Hook"}</span>
-                      </div>
-                      {c.output && <Output>{c.output}</Output>}
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
-
-            {gate.agent_output && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Agent report</CardTitle>
-                  <CardDescription>Summary produced by the agent for step {gate.step_id}.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <Markdown>{gate.agent_output}</Markdown>
-                </CardContent>
-              </Card>
-            )}
-
-            {gate.files.length > 0 && (
-              <Card>
-                <CardHeader><CardTitle>What this step changed</CardTitle></CardHeader>
-                <CardContent className="grid gap-2">
-                  {gate.files.filter((f) => !f.mounted).map((f) => {
-                    const open = viewedFile === f.path;
-                    return (
-                      <div key={f.path} className="grid gap-2">
-                        <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-                          <Badge variant={f.change === "deleted" ? "destructive" : "secondary"} className="w-6 justify-center font-mono">
-                            {f.change === "added" ? "+" : f.change === "deleted" ? "−" : "~"}
-                          </Badge>
-                          <span className="font-mono text-xs break-all">{f.path}</span>
-                          <span className="ml-auto text-xs text-muted-foreground">{f.change} in commit {gate.subject?.slice(0, 12)}</span>
-                          {gate.subject && f.change !== "deleted" && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setViewedFile(open ? null : f.path)}
-                            >
-                              <Eye className="size-3.5" /> {open ? "Hide" : "View"}
-                            </Button>
+      {list.length > 0 && (
+        <TableCard
+          title="Pending decisions"
+          description="Oldest first. Selecting a decision opens the full run detail with checks, deliverables, agent report, and sign-off controls."
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-6">Decision</TableHead>
+                {!pid && <TableHead>Project</TableHead>}
+                <TableHead>Run & pipeline</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Checks</TableHead>
+                <TableHead>Due</TableHead>
+                <TableHead className="text-right">Cost</TableHead>
+                <TableHead className="pr-6 text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {list.map((g) => {
+                const due = dueText(g.seconds_left);
+                const late = g.seconds_left != null && g.seconds_left < 0;
+                const passed = g.checks.filter((c) => c.passed).length;
+                const failed = g.checks.filter((c) => !c.passed).length;
+                return (
+                  <TableRow
+                    key={g.gate_id}
+                    tabIndex={0}
+                    role="button"
+                    onClick={() => openDecision(g)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openDecision(g);
+                      }
+                    }}
+                    className={cn(
+                      "cursor-pointer transition-colors hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none",
+                      late && "border-l-2 border-l-destructive",
+                    )}
+                  >
+                    <TableCell className="pl-6">
+                      <div className="flex items-center gap-3">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "h-8 w-[3px] shrink-0 rounded-full",
+                            late ? "bg-destructive" : g.can_decide ? "bg-primary" : "bg-muted-foreground/30",
                           )}
-                        </div>
-                        {open && gate.subject && (
-                          <DeliverablePreview
-                            pid={gpid}
-                            runId={gate.run_id}
-                            target={{ kind: "file", sha: gate.subject, path: f.path }}
-                            onClose={() => setViewedFile(null)}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                  {gate.files.some((f) => f.mounted) && (
-                    <Hint>
-                      Also in this commit, set up by ASAC for the tool, not written by the agent:{" "}
-                      {gate.files.filter((f) => f.mounted).map((f, i) => (
-                        <span key={f.path}>{i > 0 && ", "}<span className="font-mono text-xs">{f.path}</span></span>
-                      ))}
-                    </Hint>
-                  )}
-                </CardContent>
-              </Card>
-            )}
-
-            {run.data && (
-              <Card>
-                <CardHeader><CardTitle>Where this run stands</CardTitle></CardHeader>
-                <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-6">
-                  <PipelineFlow steps={run.data.run.steps} current={gate.step_id} onPick={() => {}} />
-                  <div className="grid gap-3">
-                    <h3 className="text-sm font-medium">Evidence chain</h3>
-                    <ol className="relative grid gap-4 border-l pl-6">
-                      {run.data.evidence.map((e) => (
-                        <li key={e.evidence_id} className="relative">
-                          <span aria-hidden="true" className={cn("absolute top-1 -left-[1.9rem] size-3 rounded-full border-2 bg-background", e.bootstrapped ? "border-dashed border-muted-foreground" : "border-success")} />
-                          <div className="flex flex-wrap items-center gap-2 text-sm">
-                            <span className="font-mono font-medium">{e.evidence_id}</span>
-                            <Badge variant="outline">{e.bootstrapped ? "bootstrapped" : "produced by agent"}</Badge>
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium">Approve {stepLabel(g.step_id)}</span>
+                            {g.can_decide ? (
+                              <StatusBadge state="wait">Action required</StatusBadge>
+                            ) : (
+                              <Badge variant="outline" className="text-xs text-muted-foreground">Read only</Badge>
+                            )}
                           </div>
-                          <p className="mt-1 text-sm text-muted-foreground">
-                            {e.bootstrapped ? signatureNote(e) : `${e.produced_by}${signatureNote(e) ? ` · ${signatureNote(e)}` : ""}`}
-                            {" · "}<span className="font-mono text-xs">{e.at}</span>
-                          </p>
-                        </li>
-                      ))}
-                      <li className="relative">
-                        <span aria-hidden="true" className="absolute top-1 -left-[1.9rem] size-3 rounded-full border-2 border-dashed border-warning bg-background" />
-                        <div className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="font-mono font-medium">{gate.step_id}</span>
-                          <Badge variant="outline">waiting for {gate.role ?? "any role"}</Badge>
+                          <div className="mt-0.5 font-mono text-xs text-muted-foreground">
+                            {g.gate_id}
+                            {g.subject && <> · commit {g.subject.slice(0, 10)}</>}
+                          </div>
                         </div>
-                        <p className="mt-1 text-sm text-muted-foreground">Your signature produces this evidence.</p>
-                      </li>
-                    </ol>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Your decision</CardTitle>
-                <CardDescription>Signed with your name and kept in the audit trail.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {gate.can_decide ? (
-                  <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); decide.mutate("approve"); }}>
-                    <Field id="comment" label="Comment" hint="Required if you reject.">
-                      <Textarea id="comment" name="comment" maxLength={500} value={comment} onChange={(e) => setComment(e.target.value)} />
-                    </Field>
-                    {decide.isError && <ErrorAlert title="Could not record the decision">{decide.error.message}</ErrorAlert>}
-                    <FormActions note={`Signed as ${me}`}>
-                      <Button type="submit" disabled={decide.isPending}><Check /> Approve</Button>
-                      <Button type="button" variant="destructive" disabled={decide.isPending || !comment.trim()} onClick={() => decide.mutate("reject")}><X /> Reject</Button>
-                    </FormActions>
-                  </form>
-                ) : (
-                  <Alert>
-                    <Inbox />
-                    <AlertTitle>You can read this decision, not sign it</AlertTitle>
-                    <AlertDescription>It needs the role <b>{gate.role}</b>.</AlertDescription>
-                  </Alert>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </div>
+                      </div>
+                    </TableCell>
+                    {!pid && (
+                      <TableCell>
+                        <div className="font-medium">{g.project_name}</div>
+                        <div className="font-mono text-xs text-muted-foreground">{g.project_id}</div>
+                      </TableCell>
+                    )}
+                    <TableCell>
+                      <div className="font-mono text-xs font-medium">{g.run_id}</div>
+                      {g.pipeline && <div className="text-xs text-muted-foreground">{g.pipeline}</div>}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary" className="font-mono text-xs">{g.role ?? "any role"}</Badge>
+                    </TableCell>
+                    <TableCell>
+                      {g.checks.length === 0 ? (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      ) : failed > 0 ? (
+                        <StatusBadge state="bad">
+                          <ShieldAlert className="size-3" /> {failed} failed / {g.checks.length}
+                        </StatusBadge>
+                      ) : (
+                        <StatusBadge state="ok">{passed}/{g.checks.length} passed</StatusBadge>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {due ? (
+                        <span className={cn("inline-flex items-center gap-1 text-xs", late ? "font-medium text-destructive" : "text-muted-foreground")}>
+                          <Clock className="size-3.5" /> {due}
+                        </span>
+                      ) : (
+                        <span className="font-mono text-xs text-muted-foreground">{g.requested_at.slice(0, 16).replace("T", " ")}</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs tabular-nums">
+                      {money(g.cost_usd)}
+                    </TableCell>
+                    <TableCell className="pr-6 text-right">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={g.can_decide ? "default" : "outline"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openDecision(g);
+                        }}
+                      >
+                        {g.can_decide ? "Decide" : "Inspect"} <ArrowRight className="size-3.5" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableCard>
       )}
     </Page>
   );

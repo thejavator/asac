@@ -58,6 +58,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Config */
+        get: operations["getProjectConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Costs
+         * @description FinOps aggregates across visible projects; unmeasured runs are never counted as $0.
+         */
+        get: operations["getCosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspace/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Workspace Summary
+         * @description Read-only workspace settings summary scoped to visible projects (all signed-in users).
+         */
+        get: operations["getWorkspaceSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/overview": {
         parameters: {
             query?: never;
@@ -707,6 +764,20 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** AgentConfigOut */
+        AgentConfigOut: {
+            /** Name */
+            name: string;
+            /** Harness */
+            harness: string;
+            /** Skill */
+            skill: string;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: string[];
+        };
         /** ArtifactOut */
         ArtifactOut: {
             /** Step Id */
@@ -801,6 +872,70 @@ export interface components {
             diff: string;
             /** Current Sha */
             current_sha: string;
+        };
+        /** ConnectionSummaryOut */
+        ConnectionSummaryOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "forge" | "tracker" | "wiki";
+            /** Provider */
+            provider?: string | null;
+            /** Target */
+            target?: string | null;
+            /** Url */
+            url?: string | null;
+            /** Probe Key */
+            probe_key?: string | null;
+            /** Secret Ref */
+            secret_ref?: string | null;
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+        };
+        /** CostsOut */
+        CostsOut: {
+            /**
+             * Assurance
+             * @enum {string}
+             */
+            assurance: "declared" | "verified";
+            /** Window */
+            window: string;
+            /** Total Cost Usd */
+            total_cost_usd: number;
+            /** Total Tokens */
+            total_tokens: number;
+            /** Total Runs */
+            total_runs: number;
+            /** Completed Runs */
+            completed_runs: number;
+            /** Failed Runs */
+            failed_runs: number;
+            /** Active Runs */
+            active_runs: number;
+            /** Avg Cost Per Run */
+            avg_cost_per_run: number | null;
+            /** Cost Unknown Runs */
+            cost_unknown_runs: number;
+            /** By Day */
+            by_day: components["schemas"]["DailyCostOut"][];
+            /** By Project */
+            by_project: components["schemas"]["ProjectCostOut"][];
+            /** By Workflow */
+            by_workflow: components["schemas"]["WorkflowCostOut"][];
+        };
+        /** DailyCostOut */
+        DailyCostOut: {
+            /** Date */
+            date: string;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Runs */
+            runs: number;
         };
         /** Decision */
         Decision: {
@@ -931,6 +1066,8 @@ export interface components {
             comment: string | null;
             /** Can Decide */
             can_decide: boolean;
+            /** Subject */
+            subject?: string | null;
             /** Action Digest */
             action_digest?: string | null;
             /** Expires At */
@@ -940,6 +1077,29 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** IntegrationSummaryOut */
+        IntegrationSummaryOut: {
+            /** Project Id */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "forge" | "tracker" | "wiki";
+            /** Provider */
+            provider?: string | null;
+            /** Target */
+            target?: string | null;
+            /** Url */
+            url?: string | null;
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
         };
         /** LoginOptions */
         LoginOptions: {
@@ -1072,6 +1232,8 @@ export interface components {
             comment: string | null;
             /** Can Decide */
             can_decide: boolean;
+            /** Subject */
+            subject?: string | null;
             /** Action Digest */
             action_digest?: string | null;
             /** Expires At */
@@ -1092,8 +1254,6 @@ export interface components {
              * @default 0
              */
             cost_usd: number;
-            /** Subject */
-            subject?: string | null;
             /**
              * Urgency
              * @default none
@@ -1202,6 +1362,67 @@ export interface components {
             /** Archived */
             archived: boolean;
         };
+        /** ProjectConfigOut */
+        ProjectConfigOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Team */
+            team: string | null;
+            /** Repo */
+            repo: string | null;
+            /** Manifest Path */
+            manifest_path: string;
+            /** Roles */
+            roles: string[];
+            /** Can Edit Vars */
+            can_edit_vars: boolean;
+            /** Can Edit Access */
+            can_edit_access: boolean;
+            /** Can Edit Pipeline */
+            can_edit_pipeline: boolean;
+            /** Connections */
+            connections: components["schemas"]["ConnectionSummaryOut"][];
+            /** Pipelines */
+            pipelines: string[];
+            /** Agents */
+            agents: components["schemas"]["AgentConfigOut"][];
+            /**
+             * Budgets
+             * @default {}
+             */
+            budgets: {
+                [key: string]: unknown;
+            };
+            /**
+             * Vault Refs
+             * @default []
+             */
+            vault_refs: components["schemas"]["VaultRefOut"][];
+        };
+        /** ProjectCostOut */
+        ProjectCostOut: {
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Team */
+            team: string | null;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Tokens */
+            tokens: number;
+            /** Runs */
+            runs: number;
+            /** Cost Unknown Runs */
+            cost_unknown_runs: number;
+            /**
+             * Unavailable
+             * @default false
+             */
+            unavailable: boolean;
+        };
         /**
          * ProjectFiguresOut
          * @description One project's figures. Every number is declared: it comes from the project's own runs.
@@ -1289,6 +1510,22 @@ export interface components {
              * @default false
              */
             error: boolean;
+            /** Forge Kind */
+            forge_kind?: string | null;
+            /** Forge Repo */
+            forge_repo?: string | null;
+            /** Tracker Kind */
+            tracker_kind?: string | null;
+            /**
+             * Cost Usd
+             * @default 0
+             */
+            cost_usd: number;
+            /**
+             * Cost Unknown Runs
+             * @default 0
+             */
+            cost_unknown_runs: number;
         };
         /** ProjectProfileIO */
         ProjectProfileIO: {
@@ -1522,6 +1759,72 @@ export interface components {
             /** Secret */
             secret: boolean;
         };
+        /** VaultRefOut */
+        VaultRefOut: {
+            /** Key */
+            key: string;
+            /** Reference */
+            reference: string;
+        };
+        /** WorkflowCostOut */
+        WorkflowCostOut: {
+            /** Pipeline */
+            pipeline: string;
+            /** Runs */
+            runs: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Avg Cost Usd */
+            avg_cost_usd: number | null;
+            /** Cost Unknown Runs */
+            cost_unknown_runs: number;
+        };
+        /** WorkspaceAgentOut */
+        WorkspaceAgentOut: {
+            /** Project Id */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Agent */
+            agent: string;
+            /** Harness */
+            harness: string;
+            /** Skill */
+            skill: string;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: string[];
+        };
+        /** WorkspaceSummaryOut */
+        WorkspaceSummaryOut: {
+            /** Is Admin */
+            is_admin: boolean;
+            /** Organization */
+            organization: string;
+            /** Org Roles */
+            org_roles: string[];
+            /** Projects Count */
+            projects_count: number;
+            /** Integrations */
+            integrations: components["schemas"]["IntegrationSummaryOut"][];
+            /** Agents */
+            agents: components["schemas"]["WorkspaceAgentOut"][];
+            /** Vault Refs */
+            vault_refs: components["schemas"]["WorkspaceVaultRefOut"][];
+        };
+        /** WorkspaceVaultRefOut */
+        WorkspaceVaultRefOut: {
+            /** Project Id */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Key */
+            key: string;
+            /** Reference */
+            reference: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1587,6 +1890,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOut"][];
+                };
+            };
+        };
+    };
+    getProjectConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getCosts: {
+        parameters: {
+            query?: {
+                window?: "7d" | "30d" | "90d" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getWorkspaceSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSummaryOut"];
                 };
             };
         };

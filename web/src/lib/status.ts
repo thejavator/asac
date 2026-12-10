@@ -20,3 +20,11 @@ const STEP: Record<string, [State, string]> = {
 
 export const runState = (s: string): [State, string] => RUN[s] ?? ["idle", s];
 export const stepState = (s: string): [State, string] => STEP[s] ?? ["idle", s];
+
+/** Human-readable label for a pipeline step (replaces internal ``__merge`` id). */
+export function stepLabel(stepId: string, changeRequestId?: string | null): string {
+  if (stepId === "__merge") {
+    return changeRequestId ? `Merge PR #${changeRequestId}` : "Merge PR";
+  }
+  return stepId;
+}
