@@ -11,7 +11,6 @@ Documents liés :
 
 ## 1. Vision et décisions d'architecture
 
-L'objectif est de faire du **portail web le parcours nominal de bout en bout** — depuis le **Jour 0** (création ou import d'un dépôt, choix d'architecture, scaffolding) jusqu'au **Jour N** (exécution de tickets sur un dépôt ou sur un système multi-dépôts Front + Back / microservices, relecture en Decision Room, fusion coordonnée des PR/MR) — tout en garantissant des **issues de secours complètes en CLI/terminal** sans jamais affaiblir la gouvernance.
 
 Quatre choix structurants ont été arrêtés :
 
@@ -22,6 +21,7 @@ Quatre choix structurants ont été arrêtés :
 | **Jour 0 (Web)** | **Double mode (D1/D2 + D3)** : depuis le portail, le Tech Lead peut **créer un dépôt neuf** sur la forge (GitHub/GitLab) à partir d'un Golden Path du registre signé, **ou importer un dépôt existant** via une PR d'onboarding (jamais de push direct sur la branche protégée). |
 | **Issues de secours CLI** | **Symétrie complète Web ↔ CLI sous règle R1** : tout run web peut être inspecté, repris en local (`asac checkout`, `take-over` / `fallback: assist`), soumis (`asac submit --remote`), vérifié (`asac verify`) et approuvé (`asac approve --remote`) depuis un terminal, toujours par connexion HTTPS sortante. |
 | **Routage multi-modèle (L4)** | **Décision native ASAC + port `ModelGateway` + sidecar optionnel `asac-llm-proxy`** : ASAC porte les règles de routage SDLC (`routing:`, OPA `routing.rego`, `critic.distinct`), s'ouvre par port vers toute gateway externe (DSI, LiteLLM, Envoy AI Gateway, Bifrost, Bedrock/Vertex), et propose un micro-proxy optionnel de gouvernance (jeton éphémère par étape, zéro clé dans `asac-agent`, DLP, coupe-circuit budget exact, coût *Vérifié* P8). |
+| **Registre OCI (skills / Golden Paths)** | **Externe via le port existant `Registry` (`OciRegistry`)** : pas de serveur de registre maison ; client OCI Distribution Spec v1.1 (OCI Artifacts) branché sur le registre existant de l'entreprise (Harbor, Artifactory, GHCR, GitLab Registry, ECR, GAR, ou Zot en démo), en conservant la vérification SHA-256 + signature Ed25519 côté ASAC. |
 | **Approche** | Conception formalisée d'abord, puis livraison incrémentale en 5 phases indépendantes (P1 → P5), rétrocompatibles avec `asac.yaml` v0.4 et les parcours A/B/C existants. |
 
 ---
@@ -283,9 +283,33 @@ Cette section précise l'architecture d'exécution du lot **L4** ([MOTEUR_WORKFL
 
 ---
 
-## 8. Modèle de données, API et évolutions de la spec
+## 8. Registre OCI externe de skills, hooks et Golden Paths
 
-### 8.1 Persistance PostgreSQL (nouvelles tables du plan de contrôle)
+Même principe hexagonal que pour la gateway LLM : **le port `Registry` existe déjà** (`src/asac/ports/registry.py`) avec l'adaptateur `FilesystemRegistry` (digest SHA-256 déterministe + signature Ed25519). ASAC ne réinvente pas un serveur de registre : il ajoute un client **`OciRegistry`** qui consomme le registre OCI déjà opéré par l'organisation (Harbor, JFrog Artifactory, GitHub GHCR, GitLab Container Registry, AWS ECR, GCP Artifact Registry, ou Zot pour les environnements de démo).
+
+```text
+  asac registry publish / install   ou   Portal Wizard Jour 0 (Golden Paths)
+                    │
+                    ▼  Port Registry (src/asac/ports/registry.py)
+        ┌───────────┴──────────────────────────────┐
+        ▼                                          ▼
+  FilesystemRegistry (existant)           OciRegistry (client OCI Distribution v1.1)
+  (dossier local / tests / air-gapped)    (OCI Artifacts + cache local vérifié)
+                                                   │
+                                                   ▼  Registre OCI EXTERNE existant
+                                           Harbor · Artifactory · GHCR · GitLab ·
+                                           ECR · GAR · Zot (démo compose)
+```
+
+- **Format OCI Artifacts** : chaque artefact est poussé comme un manifeste OCI avec `artifactType` typé (`application/vnd.asac.skill.v1`, `.hook.v1`, `.provider.v1`, `.template.v1`), une couche `.tar.gz` déterministe et la signature Ed25519 portée en métadonnée/couche.
+- **Vérification côté ASAC (P4, fail-closed)** : avant de monter un skill, un hook ou un Golden Path téléchargé depuis le registre OCI, ASAC recalcule le digest SHA-256 du contenu et vérifie la signature Ed25519 contre la clé publique de l'organisation. Un registre compromis ne peut pas injecter de règle ou de skill non signé.
+- **Catalogue / recherche (`search` & Wizard Jour 0)** : comme la spec OCI n'offre pas de recherche plein texte portable, `OciRegistry` maintient un artefact d'index léger (`oci://<registry>/asac/index:latest`, même schéma que `RegistryIndex`) mis à jour à la publication et mis en cache par le portail pour alimenter `GET /api/v1/registry/templates`.
+
+---
+
+## 9. Modèle de données, API et évolutions de la spec
+
+### 9.1 Persistance PostgreSQL (nouvelles tables du plan de contrôle)
 Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma de contrôle (`public` ou `asac_control`) :
 - `projects` *(migration de `SqliteProjectRegistry` → `PostgresProjectRegistry`)* : `id`, `name`, `repo_url`, `default_branch`, `manifest_path`, `team`, `access_json`, `status` (`active` | `onboarding_pr_open` | `archived`), `onboarding_pr_url`, `forge_ref`, `tracker_ref`.
 - `products` : `id`, `name`, `description`, `owner_roles_json`, `source_mode` (`portal` | `gitops`), `gitops_repo_url`, `gitops_path`, `gitops_sha`, `created_at`.
@@ -294,11 +318,13 @@ Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma 
 - `initiative_children` : `initiative_id`, `project_id`, `run_id`, `wave`, `status`, `pr_url`, `merged_sha`, `contract_digest_used`.
 - `onboarding_jobs` : `job_id`, `mode` (`create` | `import`), `project_id`, `status`, `pr_url`, `error`, `created_by`, `created_at`.
 - `llm_gateways` : `id`, `kind` (`direct` | `openai_compat` | `anthropic_compat` | `litellm` | `envoy` | `bedrock` | `vertex`), `base_url`, `region`, `allowed_sensitivities_json`, `secret_ref`, `enabled`.
+- `artifact_registries` : `id`, `kind` (`filesystem` | `oci`), `url`, `pubkey_pem`, `require_signature`, `secret_ref`, `enabled`.
 
-### 8.2 Endpoints API REST ajoutés (`/api/v1`)
+### 9.2 Endpoints API REST ajoutés (`/api/v1`)
 - **Onboarding Jour 0** :
   - `GET /forge/repositories` — liste les dépôts accessibles d'un connecteur forge.
-  - `GET /registry/templates` — liste les Golden Paths signés disponibles dans le registre.
+  - `GET /registry/templates` — liste les Golden Paths signés disponibles dans le registre (`FilesystemRegistry` ou `OciRegistry`).
+  - `GET/POST/PUT /admin/registries` — déclaration des registres OCI/filesystem et clés publiques Ed25519 de confiance.
   - `POST /projects/onboard` — lance un job `create` (D1/D2) ou `import` (D3) vers le pool de workers.
   - `GET /projects/onboard/{job_id}` — statut temps réel et lien vers la PR d'onboarding.
 - **Produits & Initiatives** :
@@ -314,31 +340,31 @@ Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma 
   - `POST /projects/{pid}/runs/{run_id}/takeover` — bascule contrôlée en `handoff_local` et renvoie le bundle de contexte (`branch`, `base_sha`, `request`, `brief`, `contracts`).
   - `POST /projects/{pid}/runs/{run_id}/submit` — enregistre le SHA poussé par le poste et met en file la re-vérification worker (P8).
 
-### 8.3 Rétrocompatibilité `asac.yaml`
+### 9.3 Rétrocompatibilité `asac.yaml`
 - **Aucune rupture v0.4** : tous les `asac.yaml` existants fonctionnent tels quels dans un `Product`.
 - Aucun champ multi-repo obligatoire dans le `asac.yaml` d'un dépôt individuel : la topologie inter-dépôts vit au niveau `Product`, ce qui garde chaque dépôt découplé et exécutable indépendamment.
 - Le routage multi-modèle vit en couche 2 (`asac.vars.yaml` / plan de contrôle), sans modifier le manifeste structurel de couche 1.
 
 ---
 
-## 9. Feuille de route phasée (P1 → P5)
+## 10. Feuille de route phasée (P1 → P5)
 
 Chaque phase produit un incrément utilisable et testable de bout en bout, sans régression sur les parcours existants :
 
 | Phase | Contenu clé | Critère d'acceptation (DoD) |
 |---|---|---|
 | **Phase 1 — Fondation Multi-projets & Workers dynamiques** | `PostgresProjectRegistry` (partagé portail + workers) ; worker multi-projets sans `-f` unique (résolution `project_id` → `prepare_checkout` depuis la forge) ; mise à jour `compose.docker-e2e.yaml` pour N projets ; UI libellé lisible pour `__merge`. | Deux projets distincts enregistrés dans l'UI tournent en parallèle sur le même pool de workers Docker sans redémarrer aucun conteneur. |
-| **Phase 2 — Wizard Jour 0 100 % Web (D1/D2/D3)** | Extension `Forge` (`create_repository`, `list_repositories`) ; jobs `onboard_create` et `onboard_import` ; gabarit `bootstrap` (ADR `ARCHITECTURE.md` → gate `tech_lead` → scaffolding) ; Wizard React dans le portail. | Depuis le navigateur uniquement : (1) créer un nouveau repo depuis un Golden Path et lancer son run initial, (2) importer un repo existant sans `asac.yaml` → PR d'onboarding ouverte → projet actif après merge. |
+| **Phase 2 — Wizard Jour 0 100 % Web (D1/D2/D3) & `OciRegistry`** | Extension `Forge` (`create_repository`, `list_repositories`) ; adaptateur client `OciRegistry` (OCI Artifacts + index + Ed25519) sur le port `Registry` ; jobs `onboard_create` et `onboard_import` ; gabarit `bootstrap` (ADR `ARCHITECTURE.md` → gate `tech_lead` → scaffolding) ; Wizard React dans le portail. | Depuis le navigateur uniquement : (1) créer un nouveau repo depuis un Golden Path publié sur un registre OCI signé (ex. Zot/GHCR) et lancer son run initial, (2) importer un repo existant sans `asac.yaml` → PR d'onboarding ouverte → projet actif après merge. |
 | **Phase 3 — Produits & Initiatives Multi-dépôts** | Tables `products` / `initiatives` ; orchestrateur parent/enfants par vagues ; montage `/contracts:ro` dans `DockerRunner` ; détection `contract.drifted` → `gate.stale` ; PR croisées + verrou `merge_after` ; vue **Initiative** dans la Decision Room. | Un ticket unique sur un Produit `back + front` (2 dépôts Git réels) exécute Phase 0 contrat → 2 runs enfants → 2 PR liées → bloque le merge du `front` tant que `back` n'est pas mergé → merge séquentiel réussi. |
 | **Phase 4 — Symétrie complète Web ↔ CLI (Escape Hatches)** | OIDC Device Flow (`asac login`), options `--remote` (`status`, `logs`, `gates`, `approve`), bouton **Take over in CLI** + `asac checkout <run_id>` + `asac submit --remote` avec re-vérification worker obligatoire (P8). | Un run démarré dans le portail Docker est repris en local via `asac checkout`, corrigé, poussé et soumis via `asac submit --remote`, re-vérifié automatiquement par le worker (P8), puis mergé depuis le portail ou le CLI. |
 | **Phase 5 — Routage multi-modèle, `ModelGateway` & `asac-llm-proxy` (L4)** | Résolveur `routing:` + `routing.rego` / `providers.rego` + `critic.distinct` (G6) ; port `ModelGateway` (Direct, DSI, LiteLLM, Envoy) ; `asac models list\|test` ; sidecar optionnel `asac-llm-proxy` (jeton éphémère par étape, DLP, coupe-circuit budget exact, coût *Vérifié* P8). | Un pipeline exécute `development` sur un provider A et `review` (`critic.distinct: provider`) sur un provider B via le port `ModelGateway` sans aucune clé API dans les conteneurs `asac-agent`, avec coupure budgétaire temps réel et coût *Vérifié* dans l'audit. |
 
 ---
 
-## 10. Points ouverts à trancher avant chaque phase
+## 11. Points ouverts à trancher avant chaque phase
 
-- **Avant Phase 2** : gestion des secrets forge par projet/organisation dans le portail (référence vers Vault/KMS externe vs chiffrement applicatif KMS en base pour les déploiements Docker autonomes).
+- **Avant Phase 2** : gestion des secrets forge/registre par projet/organisation dans le portail (référence vers Vault/KMS externe vs chiffrement applicatif KMS en base pour les déploiements Docker autonomes).
 - **Avant Phase 4** : prise en charge d'un mode dev local pour `asac login --portal` quand le portail tourne en `ASAC_ENV=dev` (sans IdP OIDC externe) afin que le parcours de test local reste fluide.
 - **Avant Phase 5** : langage cible du sidecar `asac-llm-proxy` (Python/FastAPI dans le même dépôt pour livrer vite vs binaire Go séparé pour empreinte mémoire minimale en sidecar Kubernetes).
 
-*(Arbitrés le 2026-12-10 : stockage canonique `Product` hybride — PostgreSQL par défaut + GitOps optionnel « Sync from Git », § 5.1 ; routage multi-modèle natif ASAC + port `ModelGateway` externe + sidecar optionnel `asac-llm-proxy`, § 7.)*
+*(Arbitrés le 2026-12-10 : stockage canonique `Product` hybride — PostgreSQL par défaut + GitOps optionnel « Sync from Git », § 5.1 ; routage multi-modèle natif ASAC + port `ModelGateway` externe + sidecar optionnel `asac-llm-proxy`, § 7 ; registre OCI externe via client `OciRegistry` sur le port `Registry`, § 8.)*
