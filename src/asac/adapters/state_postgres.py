@@ -115,14 +115,14 @@ class PostgresStateStore:
 
     # runs and steps -------------------------------------------------------
     def create_run(self, run_id: str, pipeline: str, at: str) -> None:
-        try:
-            self._conn.execute(
-                "INSERT INTO runs (run_id, pipeline, status, created_at) "
-                "VALUES (%s, %s, 'running', %s)",
-                (run_id, pipeline, at),
-            )
-        except errors.UniqueViolation as exc:
-            raise RunExists(run_id) from exc
+        row = self._one(
+            "INSERT INTO runs (run_id, pipeline, status, created_at) "
+            "VALUES (%s, %s, 'running', %s) "
+            "ON CONFLICT (run_id) DO NOTHING RETURNING run_id",
+            (run_id, pipeline, at),
+        )
+        if row is None:
+            raise RunExists(run_id)
 
     def get_run(self, run_id: str) -> RunRecord:
         row = self._one("SELECT * FROM runs WHERE run_id = %s", (run_id,))

@@ -209,11 +209,25 @@ class GitHubForge:
     def open_change_request(
         self, source: str, target: str, title: str, description: str
     ) -> ChangeRequest:
-        d = self.h.call(
-            "POST", self._p("/pulls"),
-            json={"head": source, "base": target, "title": title, "body": description},
-        )  # fmt: skip
-        return self._cr(d)
+        try:
+            d = self.h.call(
+                "POST",
+                self._p("/pulls"),
+                conflict_codes=(422,),
+                json={"head": source, "base": target, "title": title, "body": description},
+            )
+            return self._cr(d)
+        except Conflict:
+            # A previous attempt may have timed out / answered 5xx after creating the PR.
+            owner = self.repo.split("/", 1)[0]
+            existing = self.h.call(
+                "GET",
+                self._p("/pulls"),
+                params={"state": "open", "head": f"{owner}:{source}", "base": target},
+            )
+            if isinstance(existing, list) and existing:
+                return self._cr(existing[0])
+            raise ForgeError(f"POST {self._p('/pulls')} answered 422") from None
 
     def get_change_request(self, cr_id: str) -> ChangeRequest:
         if not cr_id.isdigit():
@@ -416,12 +430,28 @@ class GitLabForge:
     def open_change_request(
         self, source: str, target: str, title: str, description: str
     ) -> ChangeRequest:
-        d = self.h.call(
-            "POST", self._p("/merge_requests"),
-            json={"source_branch": source, "target_branch": target, "title": title,
-                  "description": description},
-        )  # fmt: skip
-        return self._cr(d)
+        try:
+            d = self.h.call(
+                "POST",
+                self._p("/merge_requests"),
+                conflict_codes=(409,),
+                json={
+                    "source_branch": source,
+                    "target_branch": target,
+                    "title": title,
+                    "description": description,
+                },
+            )
+            return self._cr(d)
+        except Conflict:
+            existing = self.h.call(
+                "GET",
+                self._p("/merge_requests"),
+                params={"state": "opened", "source_branch": source, "target_branch": target},
+            )
+            if isinstance(existing, list) and existing:
+                return self._cr(existing[0])
+            raise ForgeError(f"POST {self._p('/merge_requests')} answered 409") from None
 
     def get_change_request(self, cr_id: str) -> ChangeRequest:
         if not cr_id.isdigit():

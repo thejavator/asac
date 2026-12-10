@@ -320,3 +320,40 @@ def test_enterprise_showcase_docker_manifest_is_valid_and_fully_delegated() -> N
         for sid, step in manifest.pipelines[pname].steps.items():
             assert step.mode == "delegate", f"{pname}.{sid} must be delegate"
             assert step.execution is not None and step.execution.runner == "docker"
+
+
+def test_github_open_change_request_is_idempotent_on_422() -> None:
+    import httpx
+
+    from asac.adapters.forge_http import GitHubForge
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/repos/acme/app/pulls":
+            return httpx.Response(422, json={"message": "A pull request already exists"})
+        if request.method == "GET" and request.url.path == "/repos/acme/app/pulls":
+            assert request.url.params["head"] == "acme:asac/run_1"
+            assert request.url.params["base"] == "main"
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "number": 3,
+                        "html_url": "https://github.com/acme/app/pull/3",
+                        "head": {"ref": "asac/run_1"},
+                        "base": {"ref": "main"},
+                        "state": "open",
+                        "merged_at": None,
+                        "user": {"login": "bot"},
+                    }
+                ],
+            )
+        return httpx.Response(404)
+
+    forge = GitHubForge(
+        "acme/app",
+        "tok",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    cr = forge.open_change_request("asac/run_1", "main", "Add discount", "desc")
+    assert cr.id == "3"
+    assert cr.url == "https://github.com/acme/app/pull/3"
