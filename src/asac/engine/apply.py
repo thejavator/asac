@@ -167,7 +167,8 @@ def create_run(ctx: Context, run_id: str, request: RunRequestData | None = None)
                     write_request(path, request)
                 elif ctx.state_dir is not None:
                     staged = ctx.state_dir / "briefs" / run_id / REQUEST_FILE
-                    if staged.is_file() and not (path / REQUEST_FILE).exists():
+                    if staged.is_file():
+                        # Always overwrite any previous run's REQUEST.md inherited from main.
                         (path / REQUEST_FILE).write_text(
                             staged.read_text(encoding="utf-8"), encoding="utf-8"
                         )
@@ -884,8 +885,10 @@ def _step_action_digest(ctx: Context, run_id: str, step: Step, subject: str | No
     """Compute the canonical G1 action digest for a step gate (spec content or commit sha)."""
     if "spec" in step.capability.lower() and ctx.workdir_for is not None:
         work = ctx.workdir_for(run_id)
-        if work is not None and (work / "SPEC.md").is_file():
-            return spec_digest((work / "SPEC.md").read_bytes())
+        if work is not None:
+            for candidate in (work / "docs" / "specs" / run_id / "SPEC.md", work / "SPEC.md"):
+                if candidate.is_file():
+                    return spec_digest(candidate.read_bytes())
     if subject:
         return commit_digest(subject)
     return None

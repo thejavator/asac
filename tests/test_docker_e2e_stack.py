@@ -77,6 +77,8 @@ pipelines:
 """.lstrip(),
         encoding="utf-8",
     )
+    # Seed an old REQUEST.md on main to verify a new run ALWAYS overwrites it in its worktree.
+    (proj / "REQUEST.md").write_text("# Old merged request from issue #1\n", encoding="utf-8")
     _git(proj, "init", "-b", "main")
     _git(proj, "config", "user.name", "Test")
     _git(proj, "config", "user.email", "test@example.com")
@@ -176,6 +178,8 @@ def test_claude_code_delegate_with_readonly_runs_in_plan_mode(tmp_path: Path) ->
     idx = argv.index("--permission-mode")
     assert argv[idx + 1] == "plan"
     assert ".claude/skills/review/SKILL.md" in argv[2]
+    assert "asac submit" not in argv[2]
+    assert "Do NOT run `asac` or `git commit`" in argv[2]
 
 
 # ── 3. Zero-CLI E2E: Portal (--enqueue) -> Worker -> Portal Approve -> Worker complete ───────────

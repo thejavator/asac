@@ -95,6 +95,18 @@ class ClaudeCodeHarness:
     def run(self, task: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
         if self._mode not in ("assist", "readonly", "delegate"):
             raise HarnessError(f"unknown mode '{self._mode}'")
+        is_delegate = self._mode == "delegate" or task.get("mode") == "delegate"
+        handback_line = (
+            "You are running unattended inside an isolated container. Complete only this step and "
+            "exit cleanly: ASAC runs the step's checks, records evidence, and commits your changes "
+            "outside the container. Do NOT run `asac` or `git commit`."
+            if is_delegate
+            else (
+                f"Open {self.tool_name} in the run's worktree (e.g. `{self.launch_hint}`), do the "
+                f"work, then hand it back with `asac submit {context.get('run_id', '<run-id>')}`: "
+                "the step's checks run, and its evidence is recorded only if they pass."
+            )
+        )
         lines = [
             f"# Task: {task['step']}",
             "",
@@ -111,9 +123,7 @@ class ClaudeCodeHarness:
             "## Evidence this step must produce",
             *[f"- {e}" for e in task.get("produces", [])],
             "",
-            f"Open {self.tool_name} in the run's worktree (e.g. `{self.launch_hint}`), do the "
-            f"work, then hand it back with `asac submit {context.get('run_id', '<run-id>')}`: "
-            "the step's checks run, and its evidence is recorded only if they pass.",
+            handback_line,
         ]
         run_id = str(context.get("run_id", "run"))
         req_section = self._request_section(run_id)
@@ -121,7 +131,7 @@ class ClaudeCodeHarness:
             lines.extend(["", "## Request", "", req_section])
         text = "\n".join(lines) + "\n"
         path = write_brief(self._ctx, run_id, task["step"], text)
-        if self._mode == "delegate" or task.get("mode") == "delegate":
+        if is_delegate:
             # The runner executes the command; the engine captures and audits the output.
             # The brief file, not ``text``: it also carries what a loop turn or a reviewer sent
             # back (the feedback is appended when the brief is written). Without it a relaunched
