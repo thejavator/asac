@@ -298,12 +298,12 @@ def test_docker_e2e_compose_and_dockerfile_security_invariants() -> None:
     assert any("docker.sock" in v for v in worker["volumes"])
     assert worker["environment"]["ASAC_RUNNER_USER"] == "10001:10001"
 
-    # Dockerfile: git in runtime (no docker.io), docker.io only in worker stage
+    # Dockerfile: git in runtime (no docker-cli), docker-cli only in worker stage
     df = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     runtime_section, worker_section = df.split("FROM runtime AS worker", 1)
     assert "git" in runtime_section
-    assert "docker.io" not in runtime_section
-    assert "docker.io" in worker_section
+    assert "docker-cli" not in runtime_section
+    assert "docker-cli" in worker_section
 
 
 def test_enterprise_showcase_docker_manifest_is_valid_and_fully_delegated() -> None:

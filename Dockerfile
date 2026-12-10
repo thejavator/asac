@@ -29,7 +29,8 @@ CMD ["portal", "--host", "0.0.0.0"]
 # `asac-agent` sibling containers. The portal and daemon never use this stage.
 FROM runtime AS worker
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends docker.io \
-    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends docker-cli \
+    && rm -rf /var/lib/apt/lists/* \
+    && docker --version
 USER 10001
 CMD ["worker", "-f", "/project/asac.yaml"]

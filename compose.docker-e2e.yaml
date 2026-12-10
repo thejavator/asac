@@ -102,12 +102,14 @@ services:
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
       ASAC_DELIVER: ${ASAC_DELIVER:-}
     # Access to host docker.sock stays strictly inside the isolated worker (never in portal/daemon).
+    # Rootful Docker uses 10001:10001 + group 0; rootless Podman on macOS maps host UID to 0:0.
+    user: "${ASAC_WORKER_USER:-10001:10001}"
     group_add:
       - "0"
     volumes:
       - ${ASAC_PROJECT_DIR:?set ASAC_PROJECT_DIR}:/project
       - ${ASAC_HOST_STATE_DIR:?set ASAC_HOST_STATE_DIR}:/state
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ${ASAC_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
     depends_on:
       postgres:
         condition: service_healthy
