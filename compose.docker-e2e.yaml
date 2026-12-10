@@ -114,7 +114,9 @@ services:
       postgres:
         condition: service_healthy
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    security_opt:
+      - "no-new-privileges:true"
+      - "label=disable"  # required on SELinux / Podman Machine VM so worker can dial docker.sock
 
 volumes:
   pgdata: {}
