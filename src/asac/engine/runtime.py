@@ -18,6 +18,7 @@ from asac.adapters.opa_policy import OpaPolicyEngine
 from asac.adapters.runner_local import runner_from_vars
 from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import Context
+from asac.engine.locked import LockedStore
 from asac.engine.run_state import RunState
 from asac.engine.workspace import create_workspace
 from asac.governance.floor import OrgFloor, ProjectGateProfile, RunContext
@@ -95,6 +96,12 @@ def make_context(
     run_context: RunContext | None = None,
 ) -> Context:
     values = _vars(root)
+    parallel = _parallel(values)
+    # Wrap once before capturing store in closures (harness_for, workdir_for, runner) so worker
+    # threads in a parallel wave never touch the raw connection outside the lock.
+    shared_store: StateStore = (
+        LockedStore(store) if (parallel > 1 and not isinstance(store, LockedStore)) else store
+    )
     sdir = state_dir(root, project)
     isolated = _isolation(harness_name, values)
     deliver_on = (
@@ -145,26 +152,26 @@ def make_context(
         name = harness_name or resolve_harness_name(manifest.agents[agent].harness, values)
         key = (run_id, name)
         if key not in cache:
-            work = recorded_workspace(store, run_id) if isolated and run_id else None
+            work = recorded_workspace(shared_store, run_id) if isolated and run_id else None
             cache[key] = harness_factory(name, replace(adapter_ctx, work=work))
         return cache[key]
 
     return Context(
         manifest=manifest,
         pipeline_name=pipeline,
-        store=store,
+        store=shared_store,
         harness_for=harness_for,
         root=root,
         policy_engine=OpaPolicyEngine(root),
         runner=runner
         if runner is not None
-        else runner_from_vars(root, values, lambda rid: recorded_workspace(store, rid)),
+        else runner_from_vars(root, values, lambda rid: recorded_workspace(shared_store, rid)),
         notifier=from_project(values, dict(os.environ)),
         artifacts=FsArtifactStore(sdir / "artifacts"),
         retries=_retries(values),
-        parallel=_parallel(values),
+        parallel=parallel,
         workspace=workspace if isolated else None,
-        workdir_for=(lambda rid: recorded_workspace(store, rid)) if isolated else None,
+        workdir_for=(lambda rid: recorded_workspace(shared_store, rid)) if isolated else None,
         state_dir=sdir,
         autorun=adapter_ctx.autorun,
         forge=resolved_forge,

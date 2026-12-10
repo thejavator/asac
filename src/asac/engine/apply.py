@@ -248,7 +248,7 @@ def execute(ctx: Context, run_id: str, only: str | None = None) -> Outcome:
             )  # fmt: skip
     store.set_run_status(run_id, "running")
     parallel = ctx.parallel > 1 and only is None
-    if parallel:
+    if parallel and not isinstance(ctx.store, LockedStore):
         ctx.store = LockedStore(store)  # one connection, shared by the worker threads
     groups = [[only]] if only is not None else waves(pipe.steps)
     for wave in groups:
@@ -548,9 +548,11 @@ def _exec_in_runner(
     out = res.stdout + (("\n[stderr]\n" + res.stderr) if res.stderr else "")
     _read_tool_report(res.stdout, result)
     digest = hashlib.sha256(out.encode()).hexdigest()
-    # Prefer the parsed agent summary for the audit preview so large raw JSON (e.g. tool denials)
-    # does not truncate mid-JSON; the complete raw output stays stored in the artifact below.
-    audit_body = str(result.get("output") or "").strip() or out
+    # When raw output exceeds OUTPUT_LIMIT (e.g. a large Claude JSON report with tool denials),
+    # truncating mid-JSON makes the audit preview unreadable; store the parsed agent summary
+    # instead while the complete raw output stays in the artifact below.
+    parsed = str(result.get("output") or "").strip()
+    audit_body = parsed if (len(out) > OUTPUT_LIMIT and parsed) else out
     kept = audit_body[:OUTPUT_LIMIT] + ("\n[truncated]" if len(audit_body) > OUTPUT_LIMIT else "")
     _audit(ctx, run_id, "runner.output", sid, f"exit={res.exit_code} sha256={digest}\n{kept}")
     if ctx.artifacts is not None:  # the full output, not the truncated audit copy

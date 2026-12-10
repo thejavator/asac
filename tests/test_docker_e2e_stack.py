@@ -369,3 +369,37 @@ def test_extract_readable_output_recovers_truncated_claude_json() -> None:
     )
     out = _extract_readable_output(truncated)
     assert out == "**`app/billing.py`**\n- Added apply_discount"
+
+
+def test_sqlite_state_store_is_thread_safe_under_concurrent_reads_and_writes(
+    tmp_path: Path,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from asac.adapters.state_sqlite import SqliteStateStore
+
+    store = SqliteStateStore(tmp_path / "state.db")
+    try:
+        store.create_run("r1", "feature", "2026-01-01T00:00:00Z")
+
+        def worker(idx: int) -> None:
+            for step in range(20):
+                store.set_step_status("r1", f"s{idx}", "running")
+                store.append_audit(
+                    "r1",
+                    "cli",
+                    "step.tick",
+                    "2026-01-01T00:00:00Z",
+                    f"s{idx}",
+                    str(step),
+                )
+                rows = store.audit("r1")
+                assert rows
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futs = [pool.submit(worker, i) for i in range(6)]
+            for f in futs:
+                f.result()
+        assert len(store.audit("r1")) == 120
+    finally:
+        store.close()
