@@ -34,6 +34,8 @@ services:
       ASAC_STATE_DIR: /state
       ASAC_PROJECT: ${ASAC_PROJECT_ID:-enterprise}
       ASAC_PORTAL_ENQUEUE: "1"
+      ASAC_VAULT_FORGE_TOKEN: ${ASAC_VAULT_FORGE_TOKEN:-}
+      ASAC_VAULT_JIRA_TOKEN: ${ASAC_VAULT_JIRA_TOKEN:-}
     volumes:
       - ${ASAC_PROJECT_DIR:?set ASAC_PROJECT_DIR to your git repo}:/project:ro
       - ${ASAC_HOST_STATE_DIR:?set ASAC_HOST_STATE_DIR to a writable host folder}:/state
@@ -98,8 +100,6 @@ services:
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
       ANTHROPIC_AUTH_TOKEN: ${ANTHROPIC_AUTH_TOKEN:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
-      ASAC_VAULT_FORGE_TOKEN: ${ASAC_VAULT_FORGE_TOKEN:-}
-      ASAC_VAULT_JIRA_TOKEN: ${ASAC_VAULT_JIRA_TOKEN:-}
       ASAC_DELIVER: ${ASAC_DELIVER:-}
     # Access to host docker.sock stays strictly inside the isolated worker (never in portal/daemon).
     group_add:
