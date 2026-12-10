@@ -18,6 +18,7 @@ Quatre choix structurants ont été arrêtés :
 | Axe | Décision retenue |
 |---|---|
 | **Multi-dépôts** | **Modèle Produit / Système + Runs coordonnés (Parent / Enfants)** : chaque dépôt conserve son propre `asac.yaml` autonome ; un `Product` regroupe plusieurs dépôts et un run parent (`InitiativeRun`) orchestre le contrat d'API, les runs enfants et l'ordre de fusion. |
+| **Source de vérité `Product`** | **Hybride (Portail par défaut + GitOps optionnel)** : la topologie du Produit vit dans PostgreSQL (auditée, zéro 3ᵉ repo requis) avec export/import YAML, et option « Sync from Git » vers un dépôt catalogue (`asac-product.yaml`, modifications par PR) pour les organisations GitOps. |
 | **Jour 0 (Web)** | **Double mode (D1/D2 + D3)** : depuis le portail, le Tech Lead peut **créer un dépôt neuf** sur la forge (GitHub/GitLab) à partir d'un Golden Path du registre signé, **ou importer un dépôt existant** via une PR d'onboarding (jamais de push direct sur la branche protégée). |
 | **Issues de secours CLI** | **Symétrie complète Web ↔ CLI sous règle R1** : tout run web peut être inspecté, repris en local (`asac checkout`, `take-over` / `fallback: assist`), soumis (`asac submit --remote`), vérifié (`asac verify`) et approuvé (`asac approve --remote`) depuis un terminal, toujours par connexion HTTPS sortante. |
 | **Approche** | Conception formalisée d'abord, puis livraison incrémentale en 4 phases indépendantes (P1 → P4), rétrocompatibles avec `asac.yaml` v0.4 et les parcours A/B/C existants. |
@@ -117,8 +118,12 @@ Pour supporter D1/D2/D3 sans casser les adaptateurs existants (`git`, `github`, 
 
 ## 5. Orchestration Multi-dépôts : Produit / Système + Initiatives
 
-### 5.1 Modèle de domaine
-Le modèle ne fusionne pas les dépôts dans un méga-manifeste rigide : **chaque dépôt reste un projet ASAC autonome** (réutilisable seul, avec son `asac.yaml`, ses propres owners et ses propres hooks). Un niveau supérieur léger assure la coordination :
+### 5.1 Modèle de domaine et source de vérité
+Le modèle ne fusionne pas les dépôts dans un méga-manifeste rigide : **chaque dépôt reste un projet ASAC autonome** (réutilisable seul, avec son `asac.yaml`, ses propres owners et ses propres hooks). La configuration est répartie proprement :
+
+- **Dans chaque dépôt (`asac.yaml`)** : uniquement ce qui appartient à ce dépôt (pipeline, skills, hooks, policies, et optionnellement la déclaration des **contrats qu'il publie**, ex. `openapi/billing.yaml`).
+- **Dans le Portail (`PostgreSQL`, audité en ajout seul) — mode par défaut** : la topologie du **`Product`** (projets membres, dépendances contractuelles, `merge_after`, rôles approbateurs d'Initiative). Aucun 3ᵉ dépôt « maître » n'est requis pour démarrer ; la configuration reste exportable/importable au format `asac-product.yaml`.
+- **Mode GitOps optionnel (« Sync from Git »)** : une organisation peut lier un `Product` à un fichier `asac-product.yaml` dans un dépôt catalogue/plateforme. Le portail passe alors le graphe du produit en lecture seule et toute édition depuis l'UI ouvre une **PR** sur ce dépôt catalogue (même principe que `PipelineEditor` pour `asac.yaml`).
 
 - **`Product` (Système)** : ex. `ecommerce`
   - Liste des projets membres (`billing-api`, `orders-api`, `checkout-web`).
@@ -225,7 +230,7 @@ Le web est le chemin principal, mais **un développeur ou Tech Lead ne doit jama
 ### 7.1 Persistance PostgreSQL (nouvelles tables du plan de contrôle)
 Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma de contrôle (`public` ou `asac_control`) :
 - `projects` *(migration de `SqliteProjectRegistry` → `PostgresProjectRegistry`)* : `id`, `name`, `repo_url`, `default_branch`, `manifest_path`, `team`, `access_json`, `status` (`active` | `onboarding_pr_open` | `archived`), `onboarding_pr_url`, `forge_ref`, `tracker_ref`.
-- `products` : `id`, `name`, `description`, `owner_roles_json`, `created_at`.
+- `products` : `id`, `name`, `description`, `owner_roles_json`, `source_mode` (`portal` | `gitops`), `gitops_repo_url`, `gitops_path`, `gitops_sha`, `created_at`.
 - `product_repos` : `product_id`, `project_id`, `publishes_json`, `consumes_json`, `merge_after_json`.
 - `initiatives` : `initiative_id`, `product_id`, `title`, `request_sha256`, `contract_digest`, `status`, `trigger_json`, `created_by`, `created_at`.
 - `initiative_children` : `initiative_id`, `project_id`, `run_id`, `wave`, `status`, `pr_url`, `merged_sha`, `contract_digest_used`.
@@ -238,7 +243,7 @@ Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma 
   - `POST /projects/onboard` — lance un job `create` (D1/D2) ou `import` (D3) vers le pool de workers.
   - `GET /projects/onboard/{job_id}` — statut temps réel et lien vers la PR d'onboarding.
 - **Produits & Initiatives** :
-  - `GET/POST /products`, `GET/PUT /products/{id}`, `PUT /products/{id}/graph`.
+  - `GET/POST /products`, `GET/PUT /products/{id}`, `PUT /products/{id}/graph`, `GET /products/{id}/export.yaml`, `POST /products/{id}/sync-gitops`.
   - `POST /products/{id}/initiatives` — crée et lance une Initiative multi-dépôts.
   - `GET /products/{id}/initiatives/{init_id}` — vue consolidée (contrat, vagues, runs enfants, PRs, ordre de merge).
   - `POST /products/{id}/initiatives/{init_id}/reconcile` — relance/réaligne un enfant après `contract.drifted`.
@@ -269,5 +274,6 @@ Chaque phase produit un incrément utilisable et testable de bout en bout, sans 
 ## 9. Points ouverts à trancher avant chaque phase
 
 - **Avant Phase 2** : gestion des secrets forge par projet/organisation dans le portail (référence vers Vault/KMS externe vs chiffrement applicatif KMS en base pour les déploiements Docker autonomes).
-- **Avant Phase 3** : stockage canonique de la définition d'un `Product` (uniquement en base Postgres avec export YAML, ou synchronisé depuis un dépôt « platform/catalog » GitOps).
 - **Avant Phase 4** : prise en charge d'un mode dev local pour `asac login --portal` quand le portail tourne en `ASAC_ENV=dev` (sans IdP OIDC externe) afin que le parcours de test local reste fluide.
+
+*(Arbitré le 2026-12-10 : stockage canonique `Product` hybride — PostgreSQL par défaut sans 3ᵉ repo obligatoire + liaison GitOps optionnelle « Sync from Git » vers un dépôt catalogue `asac-product.yaml`, voir § 5.1.)*
