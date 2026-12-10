@@ -93,7 +93,7 @@ spec:
         - name: portal
           image: ghcr.io/example/asac:0.1.0
           # /project is read-only; --enqueue delegates all execution to the isolated worker pool.
-          args: ["portal", "--host", "0.0.0.0", "--port", "8080", "--data", "/state/portal", "--enqueue"]
+          args: ["portal", "--host", "0.0.0.0", "--port", "8080", "--data", "/state/portal", "--project", "project=/project/asac.yaml", "--enqueue"]
           envFrom: [{ secretRef: { name: asac-config } }]
           env: [{ name: ASAC_STATE_DIR, value: /state }]
           ports: [{ containerPort: 8080 }]

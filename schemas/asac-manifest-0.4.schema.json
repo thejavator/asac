@@ -4,8 +4,31 @@
       "additionalProperties": false,
       "properties": {
         "skill": {
-          "title": "Skill",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skill"
+        },
+        "skills": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skills"
         },
         "provider": {
           "title": "Provider",
@@ -38,7 +61,6 @@
         }
       },
       "required": [
-        "skill",
         "provider",
         "harness"
       ],

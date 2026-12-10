@@ -1809,3 +1809,132 @@ def registry_install(
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(EXIT_BLOCKED) from None
     typer.echo(f"installed {res.ref} ({res.digest}) -> {res.path}")
+
+
+models_app = typer.Typer(
+    help="Inspect and test multi-model routing & gateways (L4).",
+    no_args_is_help=True,
+)
+app.add_typer(models_app, name="models")
+
+
+def _load_routing_rules(file: Path, vars_file: Path | None) -> list[Any]:
+    from asac.engine.routing import parse_routing_table
+    from asac.loader.load import load_vars
+
+    vp = _vars_path(file, vars_file)
+    if not vp.exists():
+        return []
+    vf = load_vars(vp)
+    return parse_routing_table(vf.values)
+
+
+@models_app.command("list")
+def models_list(
+    file: ManifestOpt = Path("asac.yaml"),
+    vars_file: Annotated[Path | None, typer.Option("--vars")] = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """List L4 multi-model routing rules configured in asac.vars.yaml."""
+    rules = _load_routing_rules(file, vars_file)
+    if as_json:
+        payload = [
+            {
+                "step": r.step,
+                "capability": r.capability,
+                "agent": r.agent,
+                "sensitivity": r.sensitivity,
+                "target": {
+                    "provider": r.target.provider,
+                    "model": r.target.model,
+                    "region": r.target.region,
+                    "gateway_kind": r.target.gateway_kind,
+                    "base_url": r.target.base_url,
+                },
+                "fallbacks": [
+                    {
+                        "provider": fb.provider,
+                        "model": fb.model,
+                        "region": fb.region,
+                        "gateway_kind": fb.gateway_kind,
+                        "base_url": fb.base_url,
+                    }
+                    for fb in r.fallbacks
+                ],
+            }
+            for r in rules
+        ]
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    if not rules:
+        typer.echo("No routing rules configured in asac.vars.yaml.")
+        return
+    for r in rules:
+        scope = (
+            f"step={r.step or '*'} cap={r.capability or '*'} "
+            f"agent={r.agent or '*'} sens={r.sensitivity or '*'}"
+        )
+        fbs = ", ".join(f"{fb.provider}/{fb.model}({fb.region})" for fb in r.fallbacks)
+        suffix = f"  fallback=[{fbs}]" if fbs else ""
+        typer.echo(
+            f"{scope} -> {r.target.provider}/{r.target.model} "
+            f"[{r.target.gateway_kind} region={r.target.region}]{suffix}"
+        )
+
+
+@models_app.command("test")
+def models_test(
+    file: ManifestOpt = Path("asac.yaml"),
+    vars_file: Annotated[Path | None, typer.Option("--vars")] = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Probe every configured model gateway endpoint and check reachability."""
+    from asac.engine.routing import HttpModelGateway
+    from asac.ports.gateway import ModelTarget
+
+    rules = _load_routing_rules(file, vars_file)
+    targets: list[ModelTarget] = []
+    seen: set[tuple[str, str, str]] = set()
+    for r in rules:
+        for t in (r.target, *r.fallbacks):
+            key = (t.provider, t.model, t.base_url)
+            if key not in seen:
+                seen.add(key)
+                targets.append(t)
+
+    if not targets:
+        typer.echo("[]" if as_json else "No routing targets to probe.")
+        return
+
+    gw = HttpModelGateway()
+    results = [gw.probe(t) for t in targets]
+    if as_json:
+        typer.echo(json.dumps([res.__dict__ for res in results], indent=2))
+    else:
+        for res in results:
+            status = "OK" if res.ok else "FAIL"
+            typer.echo(
+                f"{status:4s} {res.provider}/{res.model} "
+                f"(region={res.region}, {res.latency_ms}ms) {res.detail}"
+            )
+    if any(not res.ok for res in results):
+        raise typer.Exit(EXIT_ERROR)
+
+
+@app.command()
+def proxy(
+    host: Annotated[str, typer.Option(help="Bind host.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Listen port.")] = 8095,
+    upstream: Annotated[
+        str, typer.Option(help="Upstream LLM API base URL.")
+    ] = "https://api.anthropic.com",
+) -> None:
+    """Run the optional governed ``asac-llm-proxy`` sidecar (short-lived tokens, DLP, P8 spend)."""
+    from asac.proxy.app import create_proxy_app
+
+    api_key = os.environ.get("ASAC_UPSTREAM_API_KEY", "").strip()
+    if not api_key:
+        typer.echo("error: ASAC_UPSTREAM_API_KEY is not set", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    typer.echo(f"ASAC governed LLM proxy: http://{host}:{port}/ -> {upstream}")
+    _serve(create_proxy_app(upstream, api_key), host, port)
