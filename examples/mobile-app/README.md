@@ -42,20 +42,40 @@ La politique `mobile-budget.rego` juge le rapport de l'outil après chaque lance
 ## Une preuve que ni un script ni un agent ne remplacent
 
 `device_check` est une gate `human` tenue par le rôle `qa_engineer`. L'agent prépare une liste de
-vérifications ; **une personne tient le téléphone** et approuve un commit précis. La v1 n'a pas de
-gate automatique : c'est dit, et l'exemple n'en simule pas une.
+vérifications ; **une personne tient le téléphone** et approuve un commit précis (`actionDigest` G1).
 
-## Ce que la v1 n'applique pas, et que cet exemple écrit quand même
+## Tester de bout en bout (multi-outils, budget Rego et portail)
 
-`asac validate` le dit en avertissement (`ASAC027`) ; il ne le cache pas.
+```bash
+export WORK="$(mktemp -d)/mobile-app"
+cp -R examples/mobile-app "$WORK" && cd "$WORK"
+cp asac.vars.yaml.example asac.vars.yaml
+git init -q -b main && git add -A && git commit -qm "init mobile-app"
+asac validate                                    # vérifie aussi ASAC013 (IDE interdit en delegate)
 
-| Clé | Ce qui se passe en 0.1 |
+# Terminal 1 : portail local (http://127.0.0.1:8080/)
+asac portal --local --port 8080 --harness fake
+
+# Terminal 2 : démarrer un run mobile
+asac apply -p feature --harness fake --run-id mob1 \
+  --request "Ajouter l'écran de réception de virement avec mode hors ligne"
+```
+
+Points clés à tester :
+1. **Multi-harnais** : `design` reste en `assist` (IDE `copilot`), `implementation` tourne en `delegate` (`claude-code`). Passer `design` en `delegate` provoque l'erreur statique `ASAC013`.
+2. **Relecture des livrables** : dans le portail (**Decision Room** et **Deliverables**), clique sur **View** pour inspecter `DESIGN.md`, `SPEC.md`, `CHANGELOG.md` et les écrans Flutter avant de signer `device_check`.
+3. **Politique de budget** : `mobile-budget.rego` bloque si le coût est inconnu ou dépasse le seuil du tour.
+4. **Reprise & vérification centrale** : si une étape échoue (`failed`/`blocked`), clique **Resume run** dans le portail après correction ; vérifie la branche produite avec `asac verify asac/mob1 --protected main --pipeline feature` (voir [../PORTAL_E2E.md](../PORTAL_E2E.md)).
+
+## Ce que le moteur applique aujourd'hui (voir [docs/project/status.md](../../docs/project/status.md))
+
+| Clé | Comportement actuel |
 |---|---|
-| `knowledge` | Acceptée, jamais donnée à l'agent. |
-| `pipelines.<p>.specLevel` | Vérifié par `validate` (`ASAC026`), jamais imposé par le moteur. |
-| `pipelines.<p>.trigger` | Lu par le daemon, qui n'est pas supporté en 0.1 : `asac apply` l'ignore. |
-| `gate: { type: automated }` | Acceptée par le modèle, ignorée par le moteur : cet exemple n'en écrit aucune. |
-| `escalation: { raison: human }` | Aucun outil ne rapporte aujourd'hui de raison d'escalade : cet exemple n'en écrit pas. Une politique Rego qui rend `escalate` ouvre bien une gate d'escalade. |
+| `knowledge` | Acceptée par le modèle, non injectée à l'agent (`ASAC027`). |
+| `pipelines.<p>.specLevel` | Vérifié par `validate` (`ASAC026`), non imposé dynamiquement. |
+| `pipelines.<p>.trigger` | Lu par `asac daemon` (`--enqueue` vers `asac worker`) ; ignoré par `asac apply`. |
+| `gate: { type: automated }` | Implémentée dans le moteur (`policy:<nom>` avec escalade vers humain si preuve manquante ou plancher G11) ; `device_check` reste volontairement `human`. |
+| Livraison MR/PR (`deliver: true`) | Active push, ouverture MR et gate humaine `gate_<run>__merge` (voir [../PORTAL_E2E.md](../PORTAL_E2E.md), Scénario B). |
 
 ## Ce que le réseau du conteneur ne fait pas
 

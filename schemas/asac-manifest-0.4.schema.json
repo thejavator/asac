@@ -469,6 +469,38 @@
       "title": "McpServer",
       "type": "object"
     },
+    "NextEdge": {
+      "additionalProperties": false,
+      "description": "Deterministic conditional transition to a follow-up step (L2 / MOTEUR \u00a7 1.1).",
+      "properties": {
+        "to": {
+          "title": "To",
+          "type": "string"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        },
+        "weight": {
+          "default": 0,
+          "title": "Weight",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "to"
+      ],
+      "title": "NextEdge",
+      "type": "object"
+    },
     "PerRun": {
       "additionalProperties": false,
       "properties": {
@@ -786,6 +818,43 @@
             }
           ],
           "default": null
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StepScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "next": {
+          "items": {
+            "$ref": "#/$defs/NextEdge"
+          },
+          "title": "Next",
+          "type": "array"
+        },
+        "maxVisits": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maxvisits"
+        },
+        "goalGate": {
+          "default": false,
+          "title": "Goalgate",
+          "type": "boolean"
         }
       },
       "required": [
@@ -815,6 +884,21 @@
         }
       },
       "title": "StepHooks",
+      "type": "object"
+    },
+    "StepScope": {
+      "additionalProperties": false,
+      "description": "Per-step write boundaries (P3): paths the agent must not modify (e.g. ``tests/**``).",
+      "properties": {
+        "denyWritePaths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Denywritepaths",
+          "type": "array"
+        }
+      },
+      "title": "StepScope",
       "type": "object"
     },
     "Trigger": {

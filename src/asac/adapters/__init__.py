@@ -18,6 +18,7 @@ from asac.adapters.file_mount import (
 )
 from asac.adapters.state_sqlite import SqliteStateStore
 from asac.ports.harness import Harness
+from asac.ports.jobs import JobQueue
 from asac.ports.state import StateStore
 
 
@@ -82,4 +83,32 @@ def open_state(project_root: Path, project: str | None = None) -> StateStore:
     return SqliteStateStore(state_dir(project_root, project) / "state.db")
 
 
-__all__ = ["AdapterContext", "AdapterNotAvailable", "HarnessError", "harness_factory"]
+def open_jobs(project_root: Path, project: str | None = None) -> JobQueue:
+    """Open the shared ``JobQueue`` (Postgres when ``ASAC_STATE_URL`` is set, else SQLite)."""
+    project = project or os.environ.get("ASAC_PROJECT") or None
+    url = os.environ.get("ASAC_STATE_URL")
+    if url:
+        if not url.startswith(("postgresql://", "postgres://")):
+            raise AdapterNotAvailable("ASAC_STATE_URL must start with postgresql://")
+        try:
+            from asac.adapters.jobs_postgres import PostgresJobQueue
+        except ImportError:
+            raise AdapterNotAvailable(
+                "the Postgres job queue needs the 'postgres' extra "
+                "(pip install 'asac-cli[postgres]')"
+            ) from None
+        return PostgresJobQueue(url)
+    from asac.adapters.jobs_sqlite import SqliteJobQueue
+
+    folder = state_dir(project_root, project)
+    folder.mkdir(parents=True, exist_ok=True)
+    return SqliteJobQueue(folder / "jobs.db")
+
+
+__all__ = [
+    "AdapterContext",
+    "AdapterNotAvailable",
+    "HarnessError",
+    "harness_factory",
+    "open_jobs",
+]

@@ -1,0 +1,160 @@
+asac:
+  spec: "0.4"
+  workspace: enterprise-showcase
+  team: platform
+
+variables:
+  tool:
+    type: harness
+    description: "AI harness executed inside ephemeral asac-agent containers (claude-code or fake)"
+
+providers:
+  llm:
+    source: asac/claude
+    version: "~> 1.0"
+    config: {}
+
+capabilities:
+  specification_engineering:
+    description: Turn a ticket or web request into a structured spec with acceptance criteria
+    evidence: [spec_reviewed]
+  implementation:
+    description: Implement the spec in app/ with unit tests until tests-green passes
+    evidence: [tests_green]
+  independent_review:
+    description: Review the diff and tests in read-only scope before opening the PR/MR
+    evidence: [review_signed]
+  bug_reproduction:
+    description: Write and commit a failing regression test reproducing a reported bug
+    evidence: [repro_test_red]
+
+evidenceTypes:
+  spec_reviewed:  { description: Structured SPEC.md with acceptance criteria approved by PO }
+  tests_green:    { description: All unit and regression tests pass }
+  review_signed:  { description: Read-only technical review signed off before delivery }
+  repro_test_red: { description: Failing regression test committed under tests/ }
+
+skills:
+  spec:
+    ref: .asac/skills/spec.md
+    fulfils: specification_engineering
+  impl:
+    ref: .asac/skills/impl.md
+    fulfils: implementation
+  review:
+    ref: .asac/skills/review.md
+    fulfils: independent_review
+  reproduce:
+    ref: .asac/skills/reproduce.md
+    fulfils: bug_reproduction
+
+agents:
+  analyst:
+    skill: spec
+    provider: llm
+    harness: var.tool
+  developer:
+    skill: impl
+    provider: llm
+    harness: var.tool
+  reviewer:
+    skill: review
+    provider: llm
+    harness: var.tool
+  reproducer:
+    skill: reproduce
+    provider: llm
+    harness: var.tool
+
+instructions:
+  - ref: .asac/instructions/conventions.md
+
+budgets:
+  per_run:  { tokens: 2000000, cost_usd: 10.0, wall_clock: 1h }
+  per_step: { iterations: 3 }
+
+hooks:
+  definitions:
+    no-secrets:   { run: .asac/hooks/no-secrets.sh,   on_fail: block }
+    spec-present: { run: .asac/hooks/spec-present.sh, on_fail: block }
+    tests-green:  { run: .asac/hooks/tests-green.sh,  on_fail: block }
+  pre_tool: [no-secrets]
+
+pipelines:
+  # ── 100 % Docker, Zero-CLI : toutes les étapes s'exécutent dans des conteneurs asac-agent ──
+  feature:
+    description: Zero-CLI Docker pipeline (requirements -> development loop -> readonly review -> PR)
+    trigger:
+      type: event
+      provider: github
+      event: issue_opened
+      filter: { labels: [asac-enabled] }
+    steps:
+      requirements:
+        capability: specification_engineering
+        agent: analyst
+        mode: delegate
+        execution: { runner: docker }
+        producesEvidence: [spec_reviewed]
+        scope:
+          denyWritePaths: ["app/**", "tests/**"]
+        hooks: { post_step: [spec-present] }
+        gate: { type: human, role: product_owner, timeout: 24h }
+      development:
+        capability: implementation
+        agent: developer
+        mode: delegate
+        execution: { runner: docker }
+        dependsOn: [requirements]
+        requiresEvidence: [spec_reviewed]
+        producesEvidence: [tests_green]
+        hooks: { post_step: [tests-green] }
+        loop: { until: [tests-green], max_iterations: 3 }
+        gate: { type: automated, policy: .asac/policies/auto-dev.rego }
+      review:
+        capability: independent_review
+        agent: reviewer
+        mode: delegate
+        execution: { runner: docker }
+        autonomy: readonly
+        dependsOn: [development]
+        requiresEvidence: [spec_reviewed, tests_green]
+        producesEvidence: [review_signed]
+        scope:
+          denyWritePaths: ["app/**", "tests/**"]
+        gate: { type: human, role: tech_lead, timeout: 24h }
+
+  # ── Golden Path bugfix-tdd 100 % Docker ──
+  bugfix-tdd:
+    description: Reproduce bug with red test, fix with tests/** locked, readonly review in Docker
+    steps:
+      reproduce:
+        capability: bug_reproduction
+        agent: reproducer
+        mode: delegate
+        execution: { runner: docker }
+        producesEvidence: [repro_test_red]
+      fix:
+        capability: implementation
+        agent: developer
+        mode: delegate
+        execution: { runner: docker }
+        dependsOn: [reproduce]
+        requiresEvidence: [repro_test_red]
+        producesEvidence: [tests_green]
+        scope:
+          denyWritePaths: ["tests/**"]
+        hooks: { post_step: [tests-green] }
+        loop: { until: [tests-green], max_iterations: 3 }
+      verify:
+        capability: independent_review
+        agent: reviewer
+        mode: delegate
+        execution: { runner: docker }
+        autonomy: readonly
+        dependsOn: [fix]
+        requiresEvidence: [repro_test_red, tests_green]
+        producesEvidence: [review_signed]
+        scope:
+          denyWritePaths: ["app/**", "tests/**"]
+        gate: { type: human, role: tech_lead, timeout: 24h }

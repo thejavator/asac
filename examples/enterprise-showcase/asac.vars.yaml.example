@@ -1,0 +1,42 @@
+# Couche 2 : copiez en `asac.vars.yaml` (ignoré par git).
+# Les secrets ne sont JAMAIS écrits en clair ici : utilisez `${vault.<chemin>}`
+# et exportez `ASAC_VAULT_<CHEMIN>` dans l'environnement.
+
+tool: claude-code
+
+# ── Exécution locale automatique (sans Docker) ──────────────────
+autorun: true
+sandbox: true
+sandbox_domains:
+  - api.anthropic.com
+# Ajoutez ici l'hôte de votre passerelle LLM d'entreprise si applicable.
+
+# ── Livraison automatique Ticket -> PR/MR -> Gate de fusion (Parcours C) ──
+# Passez `deliver: true` et renseignez votre forge pour qu'ASAC pousse
+# `asac/<run>`, ouvre la PR/MR, crée la gate `gate_<run>__merge`, fusionne
+# après approbation et commente le ticket.
+deliver: false
+merge_role: product_owner
+
+# Exemple GitHub :
+# forge_kind: github
+# forge_repo: mon-org/mon-repo
+# forge_token: ${vault.forge/token}       # export ASAC_VAULT_FORGE_TOKEN="ghp_..."
+# tracker_kind: github
+# tracker_project: mon-org/mon-repo
+# tracker_token: ${vault.forge/token}
+
+# Exemple GitLab :
+# forge_kind: gitlab
+# forge_repo: groupe/mon-repo
+# forge_api: https://gitlab.com/api/v4
+# forge_token: ${vault.forge/token}       # export ASAC_VAULT_FORGE_TOKEN="glpat-..."
+# tracker_kind: gitlab
+# tracker_url: https://gitlab.com/api/v4
+# tracker_project: groupe/mon-repo
+# tracker_token: ${vault.forge/token}
+
+# Exemple Jira (tracker séparé de la forge) :
+# tracker_kind: jira
+# tracker_url: https://acme.atlassian.net
+# tracker_token: ${vault.jira/token}      # export ASAC_VAULT_JIRA_TOKEN="..."

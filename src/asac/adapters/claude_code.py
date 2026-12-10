@@ -95,6 +95,18 @@ class ClaudeCodeHarness:
     def run(self, task: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
         if self._mode not in ("assist", "readonly", "delegate"):
             raise HarnessError(f"unknown mode '{self._mode}'")
+        is_delegate = self._mode == "delegate" or task.get("mode") == "delegate"
+        handback_line = (
+            "You are running unattended inside an isolated container. Complete only this step and "
+            "exit cleanly: ASAC runs the step's checks, records evidence, and commits your changes "
+            "outside the container. Do NOT run `asac` or `git commit`."
+            if is_delegate
+            else (
+                f"Open {self.tool_name} in the run's worktree (e.g. `{self.launch_hint}`), do the "
+                f"work, then hand it back with `asac submit {context.get('run_id', '<run-id>')}`: "
+                "the step's checks run, and its evidence is recorded only if they pass."
+            )
+        )
         lines = [
             f"# Task: {task['step']}",
             "",
@@ -111,24 +123,28 @@ class ClaudeCodeHarness:
             "## Evidence this step must produce",
             *[f"- {e}" for e in task.get("produces", [])],
             "",
-            f"Open {self.tool_name} in the run's worktree (e.g. `{self.launch_hint}`), do the "
-            f"work, then hand it back with `asac submit {context.get('run_id', '<run-id>')}`: "
-            "the step's checks run, and its evidence is recorded only if they pass.",
+            handback_line,
         ]
         run_id = str(context.get("run_id", "run"))
+        req_section = self._request_section(run_id)
+        if req_section:
+            lines.extend(["", "## Request", "", req_section])
         text = "\n".join(lines) + "\n"
         path = write_brief(self._ctx, run_id, task["step"], text)
-        if self._mode == "delegate":
+        if is_delegate:
             # The runner executes the command; the engine captures and audits the output.
             # The brief file, not ``text``: it also carries what a loop turn or a reviewer sent
             # back (the feedback is appended when the brief is written). Without it a relaunched
             # agent would not know why it was relaunched.
+            readonly = self._mode == "readonly"
             prompt = (
                 f"You are the '{task['agent']}' agent of an ASAC pipeline, running unattended. "
-                f"Do the work of the step '{task['step']}' only.\n\n"
+                f"Read the mounted skill ({self.mounted_path(task['skill'])}), then "
+                f"do the work of the step '{task['step']}' only. Do not do the work of any other "
+                f"step.\n\n"
                 f"{path.read_text(encoding='utf-8').strip()}"
             )
-            argv = self.command(prompt, False)
+            argv = self.command(prompt, readonly)
             if argv is None:
                 raise HarnessError(
                     f"{self.tool_name} has no headless command: use mode: assist for this step"
@@ -147,6 +163,22 @@ class ClaudeCodeHarness:
                 if launched.get("cost") == "unknown":
                     result["cost_unknown"] = True
         return result
+
+    def _request_section(self, run_id: str) -> str:
+        """Include REQUEST.md from the worktree (or brief folder) so every agent sees the ask."""
+        candidates = [
+            self._ctx.workdir / "REQUEST.md",
+            self._ctx.state_dir / "briefs" / safe_name(run_id) / "REQUEST.md",
+        ]
+        for candidate in candidates:
+            if candidate.is_file():
+                raw = candidate.read_text(encoding="utf-8").strip()
+                if not raw:
+                    continue
+                if len(raw) > 4000:
+                    return raw[:4000] + "\n\n[truncated; read REQUEST.md for the full request]"
+                return raw
+        return ""
 
     def command(self, prompt: str, readonly: bool) -> list[str] | None:
         """Non-interactive command for this tool, or None for GUI-only tools."""
@@ -180,7 +212,8 @@ class ClaudeCodeHarness:
         log = brief.with_suffix(".log")
         timeout = self._ctx.autorun_timeout
         if self._ctx.sandbox:
-            cmd = self._sandboxed(cmd, brief)
+            deny_write = tuple(str(p) for p in task.get("deny_write_paths") or ())
+            cmd = self._sandboxed(cmd, brief, deny_write=deny_write)
         try:
             done = subprocess.run(  # noqa: S603 - fixed argv, no shell
                 cmd, cwd=self._ctx.workdir, capture_output=True, text=True, timeout=timeout,
@@ -208,16 +241,22 @@ class ClaudeCodeHarness:
             report = parse_claude_report(done.stdout)
         except ValueError:
             launched["cost"] = "unknown"  # no report: the cost cannot be checked
+            if done.stdout.strip():
+                launched["output"] = done.stdout.strip()
             return launched
         if report.is_error:
             raise HarnessError(f"'{cmd[0]}' reported an error; see {log}")
         launched["tokens"] = report.tokens
         launched["cost_usd"] = report.cost_usd
+        if report.result.strip():
+            launched["output"] = report.result.strip()
         if report.cost_usd is None:
             launched["cost"] = "unknown"
         return launched
 
-    def _sandboxed(self, cmd: list[str], brief: Path) -> list[str]:
+    def _sandboxed(
+        self, cmd: list[str], brief: Path, deny_write: tuple[str, ...] = ()
+    ) -> list[str]:
         """The tool runs in srt: write only in the worktree, read no secrets, reach only the
         allowed domains. The settings file lives in the state folder, outside the agent's reach."""
         import json
@@ -228,6 +267,7 @@ class ClaudeCodeHarness:
             workdir=self._ctx.workdir.resolve(),
             allowed_domains=self._ctx.sandbox_domains,
             extra_write=(_tool_scratch(),),
+            deny_write=deny_write,
         )
         settings = self._ctx.state_dir / "sandbox" / f"{brief.parent.name}.json"
         settings.parent.mkdir(parents=True, exist_ok=True)

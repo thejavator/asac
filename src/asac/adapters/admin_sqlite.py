@@ -7,6 +7,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from asac.governance.floor import OrgFloor, ProjectGateProfile
 from asac.ports.admin import AdminEvent, Mapping, UserRecord
 
 
@@ -26,6 +27,10 @@ class SqliteAdminStore:
                 CREATE TABLE IF NOT EXISTS admin_audit (
                     seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, actor TEXT,
                     action TEXT, detail TEXT);
+                CREATE TABLE IF NOT EXISTS org_floors (
+                    tenant_id TEXT PRIMARY KEY, floor_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS project_gate_profiles (
+                    project_id TEXT PRIMARY KEY, profile_json TEXT NOT NULL);
                 """
             )
 
@@ -83,3 +88,38 @@ class SqliteAdminStore:
                 "SELECT seq, at, actor, action, detail FROM admin_audit ORDER BY seq DESC"
             ).fetchall()
         return [AdminEvent(*r) for r in rows]
+
+    def get_org_floor(self, tenant_id: str = "default") -> OrgFloor:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT floor_json FROM org_floors WHERE tenant_id = ?", (tenant_id,)
+            ).fetchone()
+        if row is None:
+            return OrgFloor(tenant_id=tenant_id)
+        return OrgFloor.from_dict(json.loads(row[0]))
+
+    def set_org_floor(self, floor: OrgFloor) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO org_floors (tenant_id, floor_json) VALUES (?, ?) "
+                "ON CONFLICT(tenant_id) DO UPDATE SET floor_json = excluded.floor_json",
+                (floor.tenant_id, json.dumps(floor.to_dict())),
+            )
+
+    def get_project_profile(self, project_id: str) -> ProjectGateProfile:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT profile_json FROM project_gate_profiles WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()
+        if row is None:
+            return ProjectGateProfile()
+        return ProjectGateProfile.from_dict(json.loads(row[0]))
+
+    def set_project_profile(self, project_id: str, profile: ProjectGateProfile) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO project_gate_profiles (project_id, profile_json) VALUES (?, ?) "
+                "ON CONFLICT(project_id) DO UPDATE SET profile_json = excluded.profile_json",
+                (project_id, json.dumps(profile.to_dict())),
+            )

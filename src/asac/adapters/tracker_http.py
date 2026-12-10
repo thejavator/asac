@@ -13,7 +13,21 @@ from urllib.parse import quote
 import httpx
 
 from asac.adapters.http_json import JsonHttp, auth_headers
+from asac.daemon.triggers import _jira_description
 from asac.ports.tracker import Issue, NotFound, TrackerError
+
+
+def _jira_adf_comment(body: str) -> dict[str, Any]:
+    return {
+        "type": "doc",
+        "version": 1,
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [{"type": "text", "text": body}],
+            }
+        ],
+    }
 
 
 class Jira:
@@ -47,7 +61,7 @@ class Jira:
     def get_issue(self, key: str) -> Issue:
         url = self.issue_url(key)
         data: Any = self.h.get(
-            f"{self.api}/issue/{key}", {"fields": "summary,status,issuetype,labels"}
+            f"{self.api}/issue/{key}", {"fields": "summary,description,status,issuetype,labels"}
         )
         f = data.get("fields") or {}
         return Issue(
@@ -57,7 +71,30 @@ class Jira:
             url=url,
             type=str((f.get("issuetype") or {}).get("name", "")),
             labels=tuple(str(x) for x in f.get("labels") or []),
+            description=_jira_description(f.get("description")),
         )
+
+    def comment(self, key: str, body: str) -> None:
+        self.issue_url(key)
+        payload = {"body": _jira_adf_comment(body) if self.api.endswith("/3") else body}
+        self.h.post(f"{self.api}/issue/{key}/comment", json=payload)
+
+    def set_status(self, key: str, status: str) -> None:
+        self.issue_url(key)
+        want = status.strip().lower()
+        data: Any = self.h.get(f"{self.api}/issue/{key}/transitions")
+        transitions = data.get("transitions") if isinstance(data, dict) else []
+        for t in transitions or []:
+            if not isinstance(t, dict):
+                continue
+            name = str(t.get("name", "")).strip().lower()
+            to_name = str((t.get("to") or {}).get("name", "")).strip().lower()
+            if want in (name, to_name):
+                self.h.post(
+                    f"{self.api}/issue/{key}/transitions", json={"transition": {"id": t["id"]}}
+                )
+                return
+        raise TrackerError(f"Jira: no transition matching status {status!r} on {key}")
 
 
 class GitHubIssues:
@@ -100,7 +137,24 @@ class GitHubIssues:
             url=url,
             type="pull request" if d.get("pull_request") else "issue",
             labels=tuple(str(x.get("name", "")) for x in d.get("labels") or []),
+            description=str(d.get("body") or "").strip(),
         )
+
+    def comment(self, key: str, body: str) -> None:
+        self.issue_url(key)
+        self.h.post(f"/repos/{self.repo}/issues/{key}/comments", json={"body": body})
+
+    def set_status(self, key: str, status: str) -> None:
+        self.issue_url(key)
+        low = status.strip().lower()
+        if low in ("closed", "done", "merged"):
+            self.h.patch(f"/repos/{self.repo}/issues/{key}", json={"state": "closed"})
+        elif low in ("open", "reopen"):
+            self.h.patch(f"/repos/{self.repo}/issues/{key}", json={"state": "open"})
+        else:
+            self.h.post(
+                f"/repos/{self.repo}/issues/{key}/labels", json={"labels": [status.strip()]}
+            )
 
 
 class GitLabIssues:
@@ -137,4 +191,19 @@ class GitLabIssues:
             url=url,
             type=str(d.get("issue_type", "issue")),
             labels=tuple(str(x) for x in d.get("labels") or []),
+            description=str(d.get("description") or "").strip(),
         )
+
+    def comment(self, key: str, body: str) -> None:
+        self.issue_url(key)
+        self.h.post(f"/projects/{self.pid}/issues/{key}/notes", json={"body": body})
+
+    def set_status(self, key: str, status: str) -> None:
+        self.issue_url(key)
+        low = status.strip().lower()
+        if low in ("closed", "done", "merged"):
+            self.h.put(f"/projects/{self.pid}/issues/{key}", json={"state_event": "close"})
+        elif low in ("open", "reopen"):
+            self.h.put(f"/projects/{self.pid}/issues/{key}", json={"state_event": "reopen"})
+        else:
+            self.h.put(f"/projects/{self.pid}/issues/{key}", json={"add_labels": status.strip()})

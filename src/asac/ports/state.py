@@ -6,6 +6,8 @@ Timestamps are passed in by the caller so that adapters stay deterministic.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -65,6 +67,8 @@ class GateRecord:
     comment: str | None = None
     evidence_ids: tuple[str, ...] = ()
     subject: str | None = None  # the commit (sha) the approval is about, when there is one
+    action_digest: str | None = None  # canonical digest of the approved object (G1)
+    expires_at: str | None = None  # when an approval expires and must be re-decided (D13)
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,30 @@ class AuditRecord:
     actor: str
     action: str
     detail: str
+    prev_hash: str | None = None
+    entry_hash: str | None = None
+
+
+def compute_audit_hash(
+    prev_hash: str | None,
+    *,
+    at: str,
+    run_id: str | None,
+    step_id: str | None,
+    actor: str,
+    action: str,
+    detail: str,
+) -> str:
+    """Compute the canonical SHA-256 hash-chain link for an audit entry (V4).
+
+    ``entry_hash = sha256(prev_hash || canonical(at, run_id, step_id, actor, action, detail))``.
+    """
+    canonical = json.dumps(
+        [prev_hash or "", at, run_id, step_id, actor, action, detail],
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
 
 
 class StateStore(Protocol):
@@ -109,6 +137,17 @@ class StateStore(Protocol):
 
     def reopen_gate(self, gate_id: str) -> GateRecord:
         """Put a rejected gate back to pending. The earlier decision stays in the audit."""
+        ...
+
+    def invalidate_gate(
+        self,
+        gate_id: str,
+        *,
+        subject: str | None = None,
+        action_digest: str | None = None,
+        expires_at: str | None = None,
+    ) -> GateRecord:
+        """Return a stale or expired gate to pending, optionally binding it to a new digest (G1)."""
         ...
 
     def get_gate(self, gate_id: str) -> GateRecord: ...

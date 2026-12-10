@@ -1,0 +1,122 @@
+# 100% Docker, Zero-CLI End-to-End Stack:
+#   postgres + portal (no docker.sock, read-only /project) + daemon (--enqueue) + worker (spawns asac-agent containers)
+#
+# See examples/DOCKER_E2E.md for the 3-step launch guide.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: asac
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: asac
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U asac"]
+      interval: 3s
+      retries: 15
+
+  portal:
+    build:
+      context: .
+      target: runtime
+    command:
+      - portal
+      - "--host=0.0.0.0"
+      - "--port=8080"
+      - "--data=/state/portal"
+      - "--project=${ASAC_PROJECT_ID:-enterprise}=/project/asac.yaml"
+      - "--harness=${ASAC_HARNESS:-claude-code}"
+      - "--enqueue"
+    environment: &common_env
+      ASAC_ENV: dev
+      ASAC_STATE_URL: postgresql://asac:${POSTGRES_PASSWORD}@postgres:5432/asac
+      ASAC_STATE_DIR: /state
+      ASAC_PROJECT: ${ASAC_PROJECT_ID:-enterprise}
+      ASAC_PORTAL_ENQUEUE: "1"
+      ASAC_VAULT_FORGE_TOKEN: ${ASAC_VAULT_FORGE_TOKEN:-}
+      ASAC_VAULT_JIRA_TOKEN: ${ASAC_VAULT_JIRA_TOKEN:-}
+    volumes:
+      - ${ASAC_PROJECT_DIR:?set ASAC_PROJECT_DIR to your git repo}:/project:ro
+      - ${ASAC_HOST_STATE_DIR:?set ASAC_HOST_STATE_DIR to a writable host folder}:/state
+    ports:
+      - "127.0.0.1:${ASAC_PORTAL_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  daemon:
+    build:
+      context: .
+      target: runtime
+    command:
+      - daemon
+      - "--host=0.0.0.0"
+      - "--port=8090"
+      - "-f"
+      - "/project/asac.yaml"
+      - "--harness=${ASAC_HARNESS:-claude-code}"
+      - "--enqueue"
+    environment:
+      <<: *common_env
+      ASAC_WEBHOOK_SECRET: ${ASAC_WEBHOOK_SECRET:-devsecret}
+    volumes:
+      - ${ASAC_PROJECT_DIR:?set ASAC_PROJECT_DIR}:/project:ro
+      - ${ASAC_HOST_STATE_DIR:?set ASAC_HOST_STATE_DIR}:/state
+    ports:
+      - "127.0.0.1:${ASAC_DAEMON_PORT:-8090}:8090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  worker:
+    build:
+      context: .
+      target: worker
+    command:
+      - worker
+      - "-f"
+      - "/project/asac.yaml"
+      - "--poll=1.5"
+    environment:
+      <<: *common_env
+      ASAC_RUNNER: ${ASAC_RUNNER:-docker}
+      ASAC_RUNNER_IMAGE: ${ASAC_RUNNER_IMAGE:-asac-agent:0.1.0}
+      ASAC_RUNNER_NETWORK: ${ASAC_RUNNER_NETWORK:-bridge}
+      ASAC_RUNNER_CPUS: ${ASAC_RUNNER_CPUS:-2}
+      ASAC_RUNNER_MEMORY: ${ASAC_RUNNER_MEMORY:-2g}
+      ASAC_RUNNER_ENV: ${ASAC_RUNNER_ENV:-ANTHROPIC_API_KEY,ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL}
+      ASAC_RUNNER_USER: "10001:10001"
+      ASAC_HOST_STATE_DIR: ${ASAC_HOST_STATE_DIR:?set ASAC_HOST_STATE_DIR}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+      ANTHROPIC_AUTH_TOKEN: ${ANTHROPIC_AUTH_TOKEN:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      ASAC_DELIVER: ${ASAC_DELIVER:-}
+    # Access to host docker.sock stays strictly inside the isolated worker (never in portal/daemon).
+    # Rootful Docker uses 10001:10001 + group 0; rootless Podman on macOS maps host UID to 0:0.
+    user: "${ASAC_WORKER_USER:-10001:10001}"
+    group_add:
+      - "0"
+    volumes:
+      - ${ASAC_PROJECT_DIR:?set ASAC_PROJECT_DIR}:/project
+      - ${ASAC_HOST_STATE_DIR:?set ASAC_HOST_STATE_DIR}:/state
+      - ${ASAC_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt:
+      - "no-new-privileges:true"
+      - "label=disable"  # required on SELinux / Podman Machine VM so worker can dial docker.sock
+
+volumes:
+  pgdata: {}

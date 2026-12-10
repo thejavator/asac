@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from asac.adapters import state_dir
+from asac.adapters import open_jobs, state_dir
 from asac.adapters.admin_sqlite import SqliteAdminStore
 from asac.adapters.artifacts_fs import FsArtifactStore
 from asac.adapters.drafts_sqlite import SqliteDraftStore
@@ -25,6 +25,7 @@ from asac.adapters.links_factory import tracker_from_vars, wiki_from_vars
 from asac.adapters.projects_sqlite import SqliteProjectRegistry
 from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import create_run, execute
+from asac.engine.request import RunRequestData
 from asac.engine.runtime import make_context, open_store, project_root
 from asac.loader.load import load_manifest
 from asac.portal.oidc import Identity, OidcClient, OidcConfig, OidcError, new_verifier
@@ -66,6 +67,9 @@ class PortalSettings:
     #: local mode: every project reads the state the CLI writes (no folder or schema per project),
     #: so a run started with `asac apply` shows up here. Central mode leaves this off.
     shared_state: bool = False
+    #: queue mode (Docker/hosted): Start/Resume/Approve enqueue a job onto the shared JobQueue so
+    #: an isolated worker executes the steps (keeping docker.sock & LLM keys out of the portal).
+    enqueue_runs: bool = False
 
 
 def dev_mode_allowed() -> bool:
@@ -230,27 +234,97 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
         set_cookie(resp, sid)
         return resp
 
+    forge_for: Callable[[Project], Forge | None] = settings.forge_factory or (
+        lambda p: forge_from_vars(
+            FileVarsStore(p.manifest.parent / "asac.vars.yaml"),
+            state_dir(root) / "forge-cache" / p.id,
+        )
+    )
+    tracker_for: Callable[[Project], Tracker | None] = settings.tracker_factory or (
+        lambda p: tracker_from_vars(FileVarsStore(p.manifest.parent / "asac.vars.yaml"))
+    )
+
+    def _safe_forge(project: Project) -> Forge | None:
+        from asac.ports.forge import ForgeError
+
+        try:
+            return forge_for(project)
+        except ForgeError:
+            return None
+
+    def _safe_tracker(project: Project) -> Tracker | None:
+        from asac.ports.tracker import TrackerError
+
+        try:
+            return tracker_for(project)
+        except TrackerError:
+            return None
+
     def _create_with(
-        store: StateStore, project: Project, pipeline: str, run_id: str, who: str
+        store: StateStore,
+        project: Project,
+        pipeline: str,
+        run_id: str,
+        who: str,
+        request: RunRequestData | None = None,
     ) -> None:
         """A run started in the portal is created like one started by `asac apply`."""
         manifest = load_manifest(project.manifest)
         ctx = make_context(
-            manifest, pipeline, store, project_root(project.manifest),
-            settings.harness, project=state_key(project),
-        )  # fmt: skip
+            manifest,
+            pipeline,
+            store,
+            project_root(project.manifest),
+            settings.harness,
+            project=state_key(project),
+            forge=_safe_forge(project),
+            tracker=_safe_tracker(project),
+            org_floor=admin.get_org_floor(),
+            project_profile=admin.get_project_profile(project.id),
+        )
         ctx.actor = who
-        create_run(ctx, run_id)
+        if settings.enqueue_runs:
+            # Portal stays read-only on /project; the worker bootstraps the git worktree.
+            ctx.workspace = None
+        create_run(ctx, run_id, request=request)
 
     def _resume_with(store: StateStore, project: Project, run_id: str) -> str:
-        """An approval resumes the run with the same function as ``asac apply --resume``."""
+        """An approval or start/resume continues the run directly, or enqueues it for a worker."""
         try:
             rec = store.get_run(run_id)
+            if settings.enqueue_runs:
+                from asac.engine.worker import RunRequest, enqueue_run
+
+                queue = open_jobs(project_root(project.manifest), state_key(project))
+                try:
+                    jid = enqueue_run(
+                        queue,
+                        RunRequest(
+                            pipeline=rec.pipeline,
+                            run_id=run_id,
+                            harness=settings.harness,
+                            project_id=state_key(project),
+                        ),
+                    )
+                finally:
+                    close_q = getattr(queue, "close", None)
+                    if callable(close_q):
+                        close_q()
+                store.append_audit(run_id, "portal", "run.enqueued", _now(), detail=f"job={jid}")
+                return f"Run {run_id}: queued for worker (job {jid})"
             manifest = load_manifest(project.manifest)
             ctx = make_context(
-                manifest, rec.pipeline, store, project_root(project.manifest),
-                settings.harness, project=state_key(project),
-            )  # fmt: skip
+                manifest,
+                rec.pipeline,
+                store,
+                project_root(project.manifest),
+                settings.harness,
+                project=state_key(project),
+                forge=_safe_forge(project),
+                tracker=_safe_tracker(project),
+                org_floor=admin.get_org_floor(),
+                project_profile=admin.get_project_profile(project.id),
+            )
             ctx.actor = "portal"
             outcome = execute(ctx, run_id)
         except Exception as exc:  # the decision is recorded; resuming can be retried by CLI
@@ -307,17 +381,10 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
             probe=probe_url,
             admin=admin,
             drafts=SqliteDraftStore(session_db.parent / "portal-admin.db"),
-            tracker=settings.tracker_factory
-            or (lambda p: tracker_from_vars(FileVarsStore(p.manifest.parent / "asac.vars.yaml"))),
+            tracker=tracker_for,
             wiki=settings.wiki_factory
             or (lambda p: wiki_from_vars(FileVarsStore(p.manifest.parent / "asac.vars.yaml"))),
-            forge=settings.forge_factory
-            or (
-                lambda p: forge_from_vars(
-                    FileVarsStore(p.manifest.parent / "asac.vars.yaml"),
-                    state_dir(root) / "forge-cache" / p.id,
-                )
-            ),
+            forge=forge_for,
         )
     )
     app.mount("/api/v1", api)

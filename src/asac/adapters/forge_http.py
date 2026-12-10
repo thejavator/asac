@@ -9,20 +9,37 @@ from __future__ import annotations
 
 import base64
 import re
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import httpx
 
+from asac.adapters.forge_git import git_checkout, git_push_branch
 from asac.ports.forge import (
     Author,
     Capabilities,
     ChangeRequest,
+    CommitStatus,
     Conflict,
     FileContent,
     ForgeError,
     NotFound,
+    StatusState,
 )
+
+TokenSource = str | Callable[[], str]
+
+
+def _resolve_token(token: TokenSource) -> str:
+    return token() if callable(token) else token
+
+
+def _basic_header(user: str, token: str) -> str:
+    raw = base64.b64encode(f"{user}:{token}".encode()).decode()
+    return f"Authorization: Basic {raw}"
+
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$")
@@ -42,18 +59,37 @@ def _check_branch(name: str) -> str:
 
 
 class _Http:
-    def __init__(self, base: str, headers: dict[str, str], client: httpx.Client | None) -> None:
+    def __init__(
+        self,
+        base: str,
+        headers: dict[str, str] | Callable[[], dict[str, str]],
+        client: httpx.Client | None,
+    ) -> None:
         self.base = base.rstrip("/")
         self.client = client or httpx.Client(timeout=20, follow_redirects=False)
-        self.headers = headers
+        self._headers = headers
 
-    def call(self, method: str, path: str, *, ok: tuple[int, ...] = (200, 201), **kw: Any) -> Any:
+    @property
+    def headers(self) -> dict[str, str]:
+        return self._headers() if callable(self._headers) else self._headers
+
+    def call(
+        self,
+        method: str,
+        path: str,
+        *,
+        ok: tuple[int, ...] = (200, 201),
+        conflict_codes: tuple[int, ...] = (),
+        **kw: Any,
+    ) -> Any:
         try:
             r = self.client.request(method, self.base + path, headers=self.headers, **kw)
         except httpx.HTTPError as exc:
             raise ForgeError(f"forge unreachable: {type(exc).__name__}") from None
         if r.status_code == 404:
             raise NotFound(f"{method} {path.split('?')[0]}: not found")
+        if r.status_code in conflict_codes:
+            raise Conflict(f"{method} {path.split('?')[0]} conflict ({r.status_code})", "")
         if r.status_code not in ok:
             raise ForgeError(f"{method} {path.split('?')[0]} answered {r.status_code}")
         return r.json() if r.content else None
@@ -63,17 +99,25 @@ class GitHubForge:
     def __init__(
         self,
         repo: str,
-        token: str,
+        token: TokenSource,
         api: str = "https://api.github.com",
         client: httpx.Client | None = None,
+        git_remote: str | None = None,
     ) -> None:
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
             raise ForgeError("repo must look like owner/name")
         self.repo = repo
+        self._token = token
+        web = (
+            "https://github.com"
+            if api.rstrip("/") == "https://api.github.com"
+            else re.sub(r"/api/v3/?$", "", api.rstrip("/"))
+        )
+        self._git_remote = git_remote or f"{web}/{repo}.git"
         self.h = _Http(
             api,
-            {
-                "Authorization": f"Bearer {token}",
+            lambda: {
+                "Authorization": f"Bearer {_resolve_token(self._token)}",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28",
             },
@@ -165,28 +209,145 @@ class GitHubForge:
     def open_change_request(
         self, source: str, target: str, title: str, description: str
     ) -> ChangeRequest:
-        d = self.h.call(
-            "POST", self._p("/pulls"),
-            json={"head": source, "base": target, "title": title, "body": description},
-        )  # fmt: skip
-        return self._cr(d)
+        try:
+            d = self.h.call(
+                "POST",
+                self._p("/pulls"),
+                conflict_codes=(422,),
+                json={"head": source, "base": target, "title": title, "body": description},
+            )
+            return self._cr(d)
+        except Conflict:
+            # A previous attempt may have timed out / answered 5xx after creating the PR.
+            owner = self.repo.split("/", 1)[0]
+            existing = self.h.call(
+                "GET",
+                self._p("/pulls"),
+                params={"state": "open", "head": f"{owner}:{source}", "base": target},
+            )
+            if isinstance(existing, list) and existing:
+                return self._cr(existing[0])
+            raise ForgeError(f"POST {self._p('/pulls')} answered 422") from None
 
     def get_change_request(self, cr_id: str) -> ChangeRequest:
         if not cr_id.isdigit():
             raise NotFound("unknown change request")
         return self._cr(self.h.call("GET", self._p(f"/pulls/{cr_id}")))
 
+    def merge_change_request(
+        self, cr_id: str, expected_head_sha: str | None = None
+    ) -> ChangeRequest:
+        if not cr_id.isdigit():
+            raise NotFound("unknown change request")
+        body: dict[str, Any] = {"merge_method": "merge"}
+        if expected_head_sha is not None:
+            body["sha"] = expected_head_sha
+        try:
+            self.h.call(
+                "PUT",
+                self._p(f"/pulls/{cr_id}/merge"),
+                ok=(200,),
+                conflict_codes=(405, 409),
+                json=body,
+            )
+        except Conflict:
+            cr = self.get_change_request(cr_id)
+            raise Conflict(
+                f"pull request #{cr_id} cannot be merged (head moved or conflict)",
+                self.head(cr.source_branch) if cr.source_branch else "",
+            ) from None
+        return self.get_change_request(cr_id)
+
+    def _git_auth(self) -> tuple[str | None, str | None]:
+        if not self._git_remote.startswith(("http://", "https://")):
+            return None, None
+        tok = _resolve_token(self._token)
+        return _basic_header("x-access-token", tok), tok
+
+    def checkout(self, dest: Path, branch: str | None = None) -> str:
+        header, tok = self._git_auth()
+        return git_checkout(
+            self._git_remote,
+            dest,
+            branch or self.default_branch(),
+            extra_header=header,
+            secret=tok,
+        )
+
+    def push_branch(
+        self, repo_dir: Path, local_branch: str, remote_branch: str | None = None
+    ) -> str:
+        header, tok = self._git_auth()
+        return git_push_branch(
+            repo_dir,
+            self._git_remote,
+            local_branch,
+            remote_branch,
+            extra_header=header,
+            secret=tok,
+        )
+
+    def _status(self, sha: str, d: dict[str, Any]) -> CommitStatus:
+        creator_obj = d.get("creator") or {}
+        creator = (
+            str(creator_obj["login"])
+            if isinstance(creator_obj, dict) and creator_obj.get("login")
+            else None
+        )
+        raw = str(d.get("state", "error"))
+        state: StatusState = raw if raw in ("pending", "success", "failure", "error") else "error"  # type: ignore[assignment]
+        return CommitStatus(
+            sha=sha,
+            context=str(d.get("context", "")),
+            state=state,
+            description=str(d.get("description") or ""),
+            target_url=d.get("target_url"),
+            creator=creator,
+        )
+
+    def set_commit_status(
+        self,
+        sha: str,
+        context: str,
+        state: StatusState,
+        description: str,
+        target_url: str | None = None,
+    ) -> CommitStatus:
+        if not _SHA.match(sha):
+            raise ForgeError("sha must be a full commit id")
+        body: dict[str, Any] = {
+            "state": state,
+            "context": context,
+            "description": description[:140],
+        }
+        if target_url:
+            body["target_url"] = target_url
+        d = self.h.call("POST", self._p(f"/statuses/{sha}"), json=body)
+        return self._status(sha, d)
+
+    def list_commit_statuses(self, sha: str) -> list[CommitStatus]:
+        if not _SHA.match(sha):
+            raise ForgeError("sha must be a full commit id")
+        rows = self.h.call("GET", self._p(f"/commits/{sha}/statuses"))
+        # GitHub returns newest-first; reverse so callers always receive oldest->newest.
+        return [self._status(sha, d) for d in reversed(rows)]
+
 
 class GitLabForge:
     def __init__(
         self,
         project: str,
-        token: str,
+        token: TokenSource,
         api: str = "https://gitlab.com/api/v4",
         client: httpx.Client | None = None,
+        git_remote: str | None = None,
     ) -> None:
+        self.project = project
         self.pid = quote(project, safe="")  # "group/sub/name" or a numeric id
-        self.h = _Http(api, {"PRIVATE-TOKEN": token}, client)
+        self._token = token
+        web = re.sub(r"/api/v4/?$", "", api.rstrip("/"))
+        self._git_remote = git_remote or f"{web}/{project}.git"
+        self.h = _Http(api, lambda: {"PRIVATE-TOKEN": _resolve_token(self._token)}, client)
 
     def _p(self, tail: str) -> str:
         return f"/projects/{self.pid}{tail}"
@@ -269,14 +430,137 @@ class GitLabForge:
     def open_change_request(
         self, source: str, target: str, title: str, description: str
     ) -> ChangeRequest:
-        d = self.h.call(
-            "POST", self._p("/merge_requests"),
-            json={"source_branch": source, "target_branch": target, "title": title,
-                  "description": description},
-        )  # fmt: skip
-        return self._cr(d)
+        try:
+            d = self.h.call(
+                "POST",
+                self._p("/merge_requests"),
+                conflict_codes=(409,),
+                json={
+                    "source_branch": source,
+                    "target_branch": target,
+                    "title": title,
+                    "description": description,
+                },
+            )
+            return self._cr(d)
+        except Conflict:
+            existing = self.h.call(
+                "GET",
+                self._p("/merge_requests"),
+                params={"state": "opened", "source_branch": source, "target_branch": target},
+            )
+            if isinstance(existing, list) and existing:
+                return self._cr(existing[0])
+            raise ForgeError(f"POST {self._p('/merge_requests')} answered 409") from None
 
     def get_change_request(self, cr_id: str) -> ChangeRequest:
         if not cr_id.isdigit():
             raise NotFound("unknown change request")
         return self._cr(self.h.call("GET", self._p(f"/merge_requests/{cr_id}")))
+
+    def merge_change_request(
+        self, cr_id: str, expected_head_sha: str | None = None
+    ) -> ChangeRequest:
+        if not cr_id.isdigit():
+            raise NotFound("unknown change request")
+        body: dict[str, Any] = {}
+        if expected_head_sha is not None:
+            body["sha"] = expected_head_sha
+        try:
+            d = self.h.call(
+                "PUT",
+                self._p(f"/merge_requests/{cr_id}/merge"),
+                ok=(200,),
+                conflict_codes=(405, 406, 409),
+                json=body,
+            )
+        except Conflict:
+            cr = self.get_change_request(cr_id)
+            raise Conflict(
+                f"merge request !{cr_id} cannot be merged (head moved or conflict)",
+                self.head(cr.source_branch) if cr.source_branch else "",
+            ) from None
+        return self._cr(d)
+
+    def _git_auth(self) -> tuple[str | None, str | None]:
+        if not self._git_remote.startswith(("http://", "https://")):
+            return None, None
+        tok = _resolve_token(self._token)
+        return _basic_header("oauth2", tok), tok
+
+    def checkout(self, dest: Path, branch: str | None = None) -> str:
+        header, tok = self._git_auth()
+        return git_checkout(
+            self._git_remote,
+            dest,
+            branch or self.default_branch(),
+            extra_header=header,
+            secret=tok,
+        )
+
+    def push_branch(
+        self, repo_dir: Path, local_branch: str, remote_branch: str | None = None
+    ) -> str:
+        header, tok = self._git_auth()
+        return git_push_branch(
+            repo_dir,
+            self._git_remote,
+            local_branch,
+            remote_branch,
+            extra_header=header,
+            secret=tok,
+        )
+
+    def _gl_status(self, sha: str, d: dict[str, Any]) -> CommitStatus:
+        raw = str(d.get("status", "failed"))
+        mapped: dict[str, StatusState] = {
+            "pending": "pending",
+            "running": "pending",
+            "success": "success",
+            "failed": "failure",
+            "canceled": "error",
+        }
+        author = d.get("author") or {}
+        creator = (
+            str(author["username"]) if isinstance(author, dict) and author.get("username") else None
+        )
+        return CommitStatus(
+            sha=sha,
+            context=str(d.get("name", "")),
+            state=mapped.get(raw, "error"),
+            description=str(d.get("description") or ""),
+            target_url=d.get("target_url"),
+            creator=creator,
+        )
+
+    def set_commit_status(
+        self,
+        sha: str,
+        context: str,
+        state: StatusState,
+        description: str,
+        target_url: str | None = None,
+    ) -> CommitStatus:
+        if not _SHA.match(sha):
+            raise ForgeError("sha must be a full commit id")
+        gl_map = {
+            "pending": "pending",
+            "success": "success",
+            "failure": "failed",
+            "error": "failed",
+        }
+        body: dict[str, Any] = {
+            "state": gl_map[state],
+            "name": context,
+            "description": description,
+        }
+        if target_url:
+            body["target_url"] = target_url
+        d = self.h.call("POST", self._p(f"/statuses/{sha}"), json=body)
+        return self._gl_status(sha, d)
+
+    def list_commit_statuses(self, sha: str) -> list[CommitStatus]:
+        if not _SHA.match(sha):
+            raise ForgeError("sha must be a full commit id")
+        rows = self.h.call("GET", self._p(f"/repository/commits/{sha}/statuses"))
+        return [self._gl_status(sha, d) for d in rows]

@@ -10,8 +10,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
+from asac.engine.request import REQUEST_SOURCES, RequestSource, RunRequestData
 from asac.model import Manifest
 from asac.model.manifest import Trigger
 
@@ -24,6 +25,35 @@ class Event:
     event: str
     key: str  # stable id of the thing that happened, e.g. the Jira issue key
     attributes: dict[str, Any]
+    title: str = ""
+    body: str = ""
+    author: str = ""
+    url: str | None = None
+
+
+def _adf_to_text(node: Any) -> str:
+    """Extract readable plain text from a Jira Cloud Atlassian Document Format (ADF) node."""
+    if isinstance(node, str):
+        return node
+    if not isinstance(node, dict):
+        return ""
+    if node.get("type") == "text":
+        return str(node.get("text", ""))
+    if node.get("type") == "hardBreak":
+        return "\n"
+    children = [_adf_to_text(c) for c in node.get("content") or []]
+    joined = "".join(children)
+    if node.get("type") in ("paragraph", "heading", "listItem", "blockquote", "codeBlock"):
+        return joined + "\n"
+    return joined
+
+
+def _jira_description(raw: Any) -> str:
+    if isinstance(raw, str):
+        return raw.strip()
+    if isinstance(raw, dict):
+        return _adf_to_text(raw).strip()
+    return ""
 
 
 def parse_jira(payload: dict[str, Any]) -> Event | None:
@@ -35,11 +65,23 @@ def parse_jira(payload: dict[str, Any]) -> Event | None:
     fields = issue.get("fields") or {}
     issuetype = (fields.get("issuetype") or {}).get("name", "")
     labels = [str(x) for x in fields.get("labels") or []]
+    reporter = fields.get("reporter") or fields.get("creator") or {}
+    author = (
+        str(reporter.get("displayName") or reporter.get("emailAddress") or "")
+        if isinstance(reporter, dict)
+        else ""
+    )
+    key = str(issue.get("key", ""))
+    url = str(issue.get("self", "")) if issue.get("self") else None
     return Event(
         provider="jira",
         event=event.removeprefix("jira:"),
-        key=str(issue.get("key", "")),
+        key=key,
         attributes={"issuetype": issuetype, "labels": labels},
+        title=str(fields.get("summary", "") or "").strip(),
+        body=_jira_description(fields.get("description")),
+        author=author,
+        url=url,
     )
 
 
@@ -53,11 +95,18 @@ def parse_github(event_header: str | None, payload: dict[str, Any]) -> Event | N
     if action not in ("opened", "labeled"):
         return None
     labels = [str(x.get("name", "")) for x in issue.get("labels") or [] if isinstance(x, dict)]
+    user = issue.get("user") or {}
+    author = str(user.get("login", "")) if isinstance(user, dict) else ""
+    url = str(issue.get("html_url", "")) if issue.get("html_url") else None
     return Event(
         provider="github",
         event="issue_opened" if action == "opened" else "issue_labeled",
         key=str(issue.get("number", "")),
         attributes={"labels": labels, "issuetype": "issue"},
+        title=str(issue.get("title", "") or "").strip(),
+        body=str(issue.get("body", "") or "").strip(),
+        author=author,
+        url=url,
     )
 
 
@@ -70,11 +119,38 @@ def parse_gitlab(payload: dict[str, Any]) -> Event | None:
     if action not in ("open", "update"):
         return None
     labels = [str(x.get("title", "")) for x in payload.get("labels") or [] if isinstance(x, dict)]
+    user = payload.get("user") or {}
+    author = str(user.get("username") or user.get("name") or "") if isinstance(user, dict) else ""
+    url = str(attrs.get("url", "")) if attrs.get("url") else None
     return Event(
         provider="gitlab",
         event="issue_opened" if action == "open" else "issue_updated",
         key=str(attrs.get("iid", "")),
         attributes={"labels": labels, "issuetype": str(attrs.get("issue_type", "issue"))},
+        title=str(attrs.get("title", "") or "").strip(),
+        body=str(attrs.get("description", "") or "").strip(),
+        author=author,
+        url=url,
+    )
+
+
+def run_id_for_event(pipeline: str, ev: Event) -> str:
+    """Stable, collision-free run id: includes provider so GitHub #12 and GitLab #12 never clash."""
+    return f"run_{pipeline}_{ev.provider}_{ev.key}"
+
+
+def event_to_request(ev: Event) -> RunRequestData | None:
+    """Convert a trigger event into a structured run request when it carries ticket content."""
+    if ev.provider not in REQUEST_SOURCES:
+        return None
+    title = ev.title.strip() or f"{ev.provider} {ev.key}"
+    return RunRequestData(
+        source=cast(RequestSource, ev.provider),
+        key=ev.key,
+        title=title,
+        body=ev.body,
+        author=ev.author,
+        url=ev.url,
     )
 
 

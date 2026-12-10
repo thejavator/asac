@@ -33,11 +33,29 @@ from asac.engine.pipeline_edit import (
     validate_text,
 )
 from asac.engine.plan import build_plan, topo_order
+from asac.engine.request import RequestError, RunRequestData, from_text
 from asac.engine.run_state import RunState
 from asac.engine.runtime import recorded_workspace
+from asac.governance.floor import (
+    GateMode,
+    GovernanceError,
+    OrgFloor,
+    ProjectGateProfile,
+    effective_mode,
+    validate_project_profile,
+)
+from asac.governance.gates import is_service_actor
 from asac.loader.load import load_manifest
 from asac.model import Manifest
-from asac.portal.decision import changed_files, checks_from_audit, started_at, urgency
+from asac.portal.decision import (
+    MAX_PREVIEW_BYTES,
+    agent_output_for_step,
+    changed_files,
+    checks_from_audit,
+    read_commit_file,
+    started_at,
+    urgency,
+)
 from asac.portal.overview import figures_for, unavailable
 from asac.ports.admin import PROJECT_ROLES, AdminStore, Mapping
 from asac.ports.artifacts import ArtifactError, ArtifactStore
@@ -170,6 +188,8 @@ class GateOut(BaseModel):
     decided_at: str | None
     comment: str | None
     can_decide: bool
+    action_digest: str | None = None
+    expires_at: str | None = None
 
 
 class CheckOut(BaseModel):
@@ -197,12 +217,14 @@ class PendingDecision(GateOut):
     seconds_left: int | None = None  # until the gate is due; negative when late
     checks: list[CheckOut] = []
     files: list[ChangedFileOut] = []  # what the approved commit changed
+    agent_output: str | None = None  # latest readable agent report/output for this step
 
 
 #: audit actions that mean something went wrong or needs a person (the Errors page)
 PROBLEM_ACTIONS = frozenset({
-    "gate.denied", "gate.expired", "hook.failed", "runner.unavailable",
-    "step.failed", "step.blocked", "step.escalated", "step.retry", "run.killed",
+    "gate.denied", "gate.expired", "gate.stale", "cr.merge_conflict", "hook.failed",
+    "runner.unavailable", "step.failed", "step.blocked", "step.escalated", "step.retry",
+    "run.killed",
 })  # fmt: skip
 
 
@@ -245,16 +267,55 @@ class ArtifactOut(BaseModel):
     at: str
 
 
+class DeliverableContentOut(BaseModel):
+    name: str
+    content: str
+    size: int
+    truncated: bool = False
+    binary: bool = False
+
+
+class RunFileOut(BaseModel):
+    step_id: str
+    commit_sha: str
+    path: str
+    change: str
+    mounted: bool = False
+
+
 class SpendOut(BaseModel):
     tokens: int
     cost_usd: float
 
 
+class RequestOut(BaseModel):
+    source: str
+    key: str
+    sha256: str
+    author: str = ""
+    url: str | None = None
+    title: str = ""
+
+
+class ChangeRequestOut(BaseModel):
+    id: str
+    url: str
+    source_branch: str
+    target_branch: str
+    head_sha: str
+    merged: bool = False
+    merged_sha: str | None = None
+
+
 class RunDetail(BaseModel):
     run: RunOut
     artifacts: list[ArtifactOut] = []
+    files: list[RunFileOut] = []
+    step_outputs: dict[str, str] = {}
     spend: SpendOut = SpendOut(tokens=0, cost_usd=0.0)
     trigger: TriggerOut | None = None
+    request: RequestOut | None = None
+    change_request: ChangeRequestOut | None = None
     evidence: list[EvidenceOut]
     gates: list[GateOut]
     audit: list[AuditOut]
@@ -263,6 +324,39 @@ class RunDetail(BaseModel):
 class Decision(BaseModel):
     decision: Literal["approve", "reject"]
     comment: str = Field("", max_length=500)
+    action_digest: str | None = Field(default=None, max_length=128)
+
+
+class OrgFloorIO(BaseModel):
+    tenant_id: str = Field(default="default", min_length=1, max_length=64)
+    mandatory_gates: list[str] = Field(default_factory=lambda: ["pr_merge"], max_length=50)
+    sensitive_paths: list[str] = Field(
+        default_factory=lambda: ["deploy/", "auth/", "policy/", "**/migrations/**"],
+        max_length=100,
+    )
+    max_auto_diff_lines: int = Field(default=400, ge=0, le=100000)
+    four_eyes_default: bool = False
+    approval_ttl_seconds: int = Field(default=86400, ge=60, le=30 * 86400)
+
+
+class ProjectProfileIO(BaseModel):
+    modes: dict[str, GateMode] = Field(default_factory=dict)
+    four_eyes: bool = False
+    max_auto_diff_lines: int | None = Field(default=None, ge=0, le=100000)
+    extra_sensitive_paths: list[str] = Field(default_factory=list, max_length=100)
+
+
+class EffectiveGateOut(BaseModel):
+    transition: str
+    mode: GateMode
+    reasons: list[str]
+    four_eyes: bool
+
+
+class ProjectGovernanceOut(BaseModel):
+    floor: OrgFloorIO
+    profile: ProjectProfileIO
+    effective: list[EffectiveGateOut]
 
 
 class DecisionResult(BaseModel):
@@ -298,6 +392,7 @@ class PlanOut(BaseModel):
 
 class StartRun(BaseModel):
     pipeline: str = Field(max_length=100)
+    request: str | None = Field(default=None, max_length=20000)
 
 
 class StartedRun(BaseModel):
@@ -449,8 +544,9 @@ class ApiDeps:
     roles_in: Callable[[Project, Directory, set[str]], set[str]]
     open_store: Callable[[Project], AbstractContextManager[StateStore]]
     resume: Callable[[StateStore, Project, str], str]
-    #: create a run through the engine (worktree, audit): (store, project, pipeline, run id, who)
-    create: Callable[[StateStore, Project, str, str, str], None]
+    #: create a run through the engine (worktree, audit):
+    #: (store, project, pipeline, run id, who, request)
+    create: Callable[[StateStore, Project, str, str, str, RunRequestData | None], None]
     logout: Callable[[str], None]
     decision_allowed: Callable[[str], bool]
     now: Callable[[], str]
@@ -572,6 +668,8 @@ def create_api(deps: ApiDeps) -> FastAPI:
             decided_at=g.decided_at,
             comment=g.comment,
             can_decide=g.status == "pending" and (not g.role or g.role in roles),
+            action_digest=g.action_digest,
+            expires_at=g.expires_at,
         )
 
     def audit_out(a: Any) -> AuditOut:
@@ -661,6 +759,10 @@ def create_api(deps: ApiDeps) -> FastAPI:
             return []
         return changed_files(work, g.subject, p.manifest.parent) if work is not None else []
 
+    def _state_root(project: Project) -> Path | None:
+        base = getattr(deps.artifacts(project), "base", None)
+        return base.parent if isinstance(base, Path) else None
+
     def decision_item(p: Project, g: Any, base: GateOut) -> PendingDecision:
         """A pending gate with what the person needs: urgency, cost, commit and checks."""
         try:
@@ -682,6 +784,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
             seconds_left=left,
             checks=[CheckOut(**c.__dict__) for c in checks_from_audit(rows, g.step_id)],
             files=[ChangedFileOut(**f.__dict__) for f in files_of(p, g, rows)],
+            agent_output=agent_output_for_step(rows, g.step_id, _state_root(p)),
         )
 
     @api.get("/decisions", response_model=list[PendingDecision], operation_id="listDecisions")
@@ -784,6 +887,65 @@ def create_api(deps: ApiDeps) -> FastAPI:
         spend = RunState(rows).spend  # the one reading of the audit, shared with the engine
         return SpendOut(tokens=spend.tokens, cost_usd=round(spend.cost_usd, 4))
 
+    def _preview_bytes(name: str, data: bytes) -> DeliverableContentOut:
+        size = len(data)
+        truncated = size > MAX_PREVIEW_BYTES
+        sample = data[:MAX_PREVIEW_BYTES]
+        if b"\x00" in sample:
+            return DeliverableContentOut(
+                name=name, content="", size=size, truncated=truncated, binary=True
+            )
+        try:
+            text = sample.decode("utf-8")
+        except UnicodeDecodeError:
+            return DeliverableContentOut(
+                name=name, content="", size=size, truncated=truncated, binary=True
+            )
+        return DeliverableContentOut(
+            name=name, content=text, size=size, truncated=truncated, binary=False
+        )
+
+    def _run_commits(audit_rows: list[Any], gates: list[Any]) -> list[tuple[str, str]]:
+        """Ordered ``(step_id, commit_sha)`` pairs recorded for a run (deduplicated)."""
+        seen: set[tuple[str, str]] = set()
+        out: list[tuple[str, str]] = []
+        for a in audit_rows:
+            if a.action == "step.committed" and a.step_id:
+                sha = str(a.detail).strip().split()[0] if a.detail else ""
+                if len(sha) == 40 and (a.step_id, sha) not in seen:
+                    seen.add((a.step_id, sha))
+                    out.append((a.step_id, sha))
+        for g in gates:
+            if g.subject and len(g.subject) == 40 and (g.step_id, g.subject) not in seen:
+                seen.add((g.step_id, g.subject))
+                out.append((g.step_id, g.subject))
+        return out
+
+    def run_files_of(
+        project: Project,
+        store: StateStore,
+        run_id: str,
+        audit_rows: list[Any],
+        gates: list[Any],
+    ) -> list[RunFileOut]:
+        work = recorded_workspace(store, run_id)
+        if work is None or not work.is_dir():
+            return []
+        root = project.manifest.parent
+        files: list[RunFileOut] = []
+        for step_id, sha in _run_commits(audit_rows, gates):
+            for cf in changed_files(work, sha, root):
+                files.append(
+                    RunFileOut(
+                        step_id=step_id,
+                        commit_sha=sha,
+                        path=cf.path,
+                        change=cf.change,
+                        mounted=cf.mounted,
+                    )
+                )
+        return files
+
     @api.get(
         "/projects/{pid}/runs/{run_id}/artifacts/{name}",
         operation_id="downloadArtifact",
@@ -805,6 +967,50 @@ def create_api(deps: ApiDeps) -> FastAPI:
             },
         )
 
+    @api.get(
+        "/projects/{pid}/runs/{run_id}/artifacts/{name}/content",
+        response_model=DeliverableContentOut,
+        operation_id="readArtifactContent",
+    )
+    def read_artifact_content(
+        request: Request, pid: str, run_id: str, name: str
+    ) -> DeliverableContentOut:
+        _, project, _, _ = deps.scope(request, pid)
+        try:
+            data = deps.artifacts(project).read(run_id, name)
+        except ArtifactError:
+            raise HTTPException(404, "unknown artifact") from None
+        return _preview_bytes(name, data)
+
+    @api.get(
+        "/projects/{pid}/runs/{run_id}/files/content",
+        response_model=DeliverableContentOut,
+        operation_id="readRunFileContent",
+    )
+    def read_run_file_content(
+        request: Request,
+        pid: str,
+        run_id: str,
+        sha: str = Query(..., min_length=40, max_length=40),
+        path: str = Query(..., min_length=1, max_length=500),
+    ) -> DeliverableContentOut:
+        _, project, _, _ = deps.scope(request, pid)
+        with deps.open_store(project) as store:
+            try:
+                store.get_run(run_id)
+            except NotFound:
+                raise HTTPException(404, "unknown run") from None
+            audit_rows = store.audit(run_id)
+            run_gates = [g for g in store.list_gates() if g.run_id == run_id]
+            allowed_shas = {c_sha for _, c_sha in _run_commits(audit_rows, run_gates)}
+            if sha not in allowed_shas:
+                raise HTTPException(404, "commit does not belong to this run")
+            work = recorded_workspace(store, run_id)
+        raw = read_commit_file(work, sha, path, root=project.manifest.parent)
+        if raw is None:
+            raise HTTPException(404, "file not found in commit")
+        return _preview_bytes(path, raw)
+
     @api.get("/projects/{pid}/runs/{run_id}", response_model=RunDetail, operation_id="getRun")
     def run_detail(request: Request, pid: str, run_id: str) -> RunDetail:
         _, project, _, roles = deps.scope(request, pid)
@@ -816,11 +1022,49 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 raise HTTPException(404, "unknown run") from None
             pipe = manifest.pipelines.get(rec.pipeline)
             audit_rows = store.audit(run_id)
+            run_gates = [g for g in store.list_gates() if g.run_id == run_id]
+            run_state = RunState(audit_rows)
+            rec_req = run_state.request
+            rec_cr = run_state.change_request
+            sroot = _state_root(project)
+            step_ids = topo_order(pipe.steps) if pipe else list(store.list_steps(run_id))
+            step_outputs: dict[str, str] = {}
+            for sid in step_ids:
+                out_txt = agent_output_for_step(audit_rows, sid, sroot)
+                if out_txt:
+                    step_outputs[sid] = out_txt
             return RunDetail(
                 artifacts=artifacts_of(project, run_id),
+                files=run_files_of(project, store, run_id, audit_rows, run_gates),
+                step_outputs=step_outputs,
                 spend=spend_of(audit_rows),
                 run=run_out(store, run_id, topo_order(pipe.steps) if pipe else None),
                 trigger=trigger_out(project, audit_rows),
+                request=(
+                    RequestOut(
+                        source=rec_req.source,
+                        key=rec_req.key,
+                        sha256=rec_req.sha256,
+                        author=rec_req.author,
+                        url=rec_req.url,
+                        title=rec_req.title,
+                    )
+                    if rec_req is not None
+                    else None
+                ),
+                change_request=(
+                    ChangeRequestOut(
+                        id=rec_cr.cr_id,
+                        url=rec_cr.url,
+                        source_branch=rec_cr.source_branch,
+                        target_branch=rec_cr.target_branch,
+                        head_sha=rec_cr.head_sha,
+                        merged=rec_cr.merged,
+                        merged_sha=rec_cr.merged_sha,
+                    )
+                    if rec_cr is not None
+                    else None
+                ),
                 evidence=[
                     EvidenceOut(
                         evidence_id=e.evidence_id,
@@ -831,7 +1075,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
                     )
                     for e in store.list_evidence(run_id)
                 ],
-                gates=[gate_out(g, roles) for g in store.list_gates() if g.run_id == run_id],
+                gates=[gate_out(g, roles) for g in run_gates],
                 audit=[audit_out(a) for a in audit_rows],
             )
 
@@ -854,7 +1098,26 @@ def create_api(deps: ApiDeps) -> FastAPI:
         gate_id: str,
         body: Decision,
         x_csrf_token: str = Header(""),
+        authorization: str | None = Header(default=None),
     ) -> DecisionResult:
+        # G12: a bearer service token can never decide a human gate (refused & audited).
+        if authorization and authorization.lower().startswith("bearer "):
+            d = deps.directory()
+            project_match = next((p for p in d.projects if p.id == pid), None)
+            if project_match is not None:
+                with deps.open_store(project_match) as store:
+                    try:
+                        run_id: str | None = store.get_gate(gate_id).run_id
+                    except NotFound:
+                        run_id = None
+                    store.append_audit(
+                        run_id,
+                        "service:bearer",
+                        "gate.denied",
+                        deps.now(),
+                        detail=f"{gate_id}: service accounts cannot decide human gates (G12)",
+                    )
+            raise HTTPException(403, "service accounts cannot decide human gates (G12)")
         data, project, _, roles = deps.scope(request, pid)
         if not secrets.compare_digest(str(data.get("csrf", "")), x_csrf_token):
             raise HTTPException(403, "invalid CSRF token")
@@ -862,13 +1125,57 @@ def create_api(deps: ApiDeps) -> FastAPI:
         if not deps.decision_allowed(str(user["sub"])):
             raise HTTPException(429, "too many decisions")
         who = f"{user['name']} ({user['sub']})"
+        actor_type = str(user.get("actor_type", "human"))
         status: Literal["approved", "rejected"] = (
             "approved" if body.decision == "approve" else "rejected"
         )
+        floor = deps.admin.get_org_floor()
+        profile = deps.admin.get_project_profile(project.id)
         with deps.open_store(project) as store:
+            if is_service_actor(who, roles, actor_type=actor_type):
+                try:
+                    run_id = store.get_gate(gate_id).run_id
+                except NotFound:
+                    run_id = None
+                store.append_audit(
+                    run_id,
+                    who,
+                    "gate.denied",
+                    deps.now(),
+                    detail=f"{gate_id}: service accounts cannot decide human gates (G12)",
+                )
+                raise HTTPException(403, "service accounts cannot decide human gates (G12)")
+            run_initiator: str | None = None
+            four_eyes = floor.four_eyes_default or profile.four_eyes
+            try:
+                existing_gate = store.get_gate(gate_id)
+                transition = (
+                    "pr_merge" if existing_gate.step_id == "__merge" else existing_gate.step_id
+                )
+                four_eyes = effective_mode(transition, floor, profile).four_eyes
+                run_initiator = next(
+                    (
+                        a.actor
+                        for a in store.audit(existing_gate.run_id)
+                        if a.action == "run.created"
+                    ),
+                    None,
+                )
+            except NotFound:
+                pass
             try:
                 gate = decide_gate(
-                    store, gate_id, status, who, roles, body.comment or None, actor="portal"
+                    store,
+                    gate_id,
+                    status,
+                    who,
+                    roles,
+                    body.comment or None,
+                    actor="portal",
+                    actor_type=actor_type,
+                    run_initiator=run_initiator,
+                    four_eyes=four_eyes,
+                    expected_digest=body.action_digest,
                 )
             except Forbidden as exc:
                 try:
@@ -993,6 +1300,12 @@ def create_api(deps: ApiDeps) -> FastAPI:
             raise HTTPException(404, "unknown pipeline")
         if build_plan(manifest, body.pipeline).over_budget:
             raise HTTPException(409, "the estimated cost is over the run budget")
+        req_data: RunRequestData | None = None
+        if body.request is not None and body.request.strip():
+            try:
+                req_data = from_text(body.request, source="web", author=who)
+            except RequestError as exc:
+                raise HTTPException(422, str(exc)) from None
         with deps.open_store(project) as store:
             taken = {r.run_id for r in store.list_runs()}
             n = len(taken) + 1
@@ -1002,7 +1315,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
             # Through the engine, like `asac apply`: it creates the run's worktree. Creating the
             # row by hand left the agent working in the main checkout, unisolated.
             try:
-                deps.create(store, project, body.pipeline, run_id, who)
+                deps.create(store, project, body.pipeline, run_id, who, req_data)
             except StateError as exc:
                 raise HTTPException(409, str(exc)) from None
 
@@ -1027,6 +1340,35 @@ def create_api(deps: ApiDeps) -> FastAPI:
             store.append_audit(
                 run_id, who, "run.killed", deps.now(), detail="stopped from the portal"
             )
+
+    @api.post(
+        "/projects/{pid}/runs/{run_id}/resume",
+        response_model=StartedRun,
+        status_code=202,
+        operation_id="resumeRun",
+    )
+    def resume_run(
+        request: Request, pid: str, run_id: str, x_csrf_token: str = Header("")
+    ) -> StartedRun:
+        """Resume a failed or blocked run from the portal, preserving completed steps & gates."""
+        project, who = run_guard(request, pid, x_csrf_token)
+        with deps.open_store(project) as store:
+            try:
+                rec = store.get_run(run_id)
+            except NotFound:
+                raise HTTPException(404, "unknown run") from None
+            if rec.status in ("completed", "killed", "running"):
+                raise HTTPException(409, f"run is already {rec.status}")
+            store.append_audit(
+                run_id, who, "run.resumed", deps.now(), detail="resumed from the portal"
+            )
+
+        def job() -> None:
+            with deps.open_store(project) as s:
+                deps.resume(s, project, run_id)
+
+        deps.spawn(job)
+        return StartedRun(run_id=run_id)
 
     def vars_guard(request: Request, pid: str, write: bool, csrf: str = "") -> Project:
         data, project, _, roles = deps.scope(request, pid)
@@ -1142,6 +1484,104 @@ def create_api(deps: ApiDeps) -> FastAPI:
             AdminEventOut(seq=e.seq, at=e.at, actor=e.actor, action=e.action, detail=e.detail)
             for e in deps.admin.events()
         ]
+
+    # --- G0 governance: organisation floor and project gate profile (G11) -------------------
+
+    def _floor_out(floor: OrgFloor) -> OrgFloorIO:
+        return OrgFloorIO(
+            tenant_id=floor.tenant_id,
+            mandatory_gates=sorted(floor.mandatory_gates),
+            sensitive_paths=list(floor.sensitive_paths),
+            max_auto_diff_lines=floor.max_auto_diff_lines,
+            four_eyes_default=floor.four_eyes_default,
+            approval_ttl_seconds=floor.approval_ttl_seconds,
+        )
+
+    def _profile_out(profile: ProjectGateProfile) -> ProjectProfileIO:
+        return ProjectProfileIO(
+            modes=dict(profile.modes),
+            four_eyes=profile.four_eyes,
+            max_auto_diff_lines=profile.max_auto_diff_lines,
+            extra_sensitive_paths=list(profile.extra_sensitive_paths),
+        )
+
+    def _governance_out(floor: OrgFloor, profile: ProjectGateProfile) -> ProjectGovernanceOut:
+        transitions = sorted({"spec", "pr_merge", *floor.mandatory_gates, *profile.modes})
+        effs = [
+            EffectiveGateOut(
+                transition=e.transition,
+                mode=e.mode,
+                reasons=list(e.reasons),
+                four_eyes=e.four_eyes,
+            )
+            for e in (effective_mode(t, floor, profile) for t in transitions)
+        ]
+        return ProjectGovernanceOut(
+            floor=_floor_out(floor),
+            profile=_profile_out(profile),
+            effective=effs,
+        )
+
+    @api.get("/governance/floor", response_model=OrgFloorIO, operation_id="getOrgFloor")
+    def get_org_floor(request: Request) -> OrgFloorIO:
+        deps.session(request)
+        return _floor_out(deps.admin.get_org_floor())
+
+    @api.put("/governance/floor", response_model=OrgFloorIO, operation_id="updateOrgFloor")
+    def update_org_floor(
+        request: Request, body: OrgFloorIO, x_csrf_token: str = Header("")
+    ) -> OrgFloorIO:
+        admin_csrf(request, x_csrf_token)
+        try:
+            floor = OrgFloor.from_dict(body.model_dump())
+        except GovernanceError as exc:
+            raise HTTPException(422, str(exc)) from None
+        deps.admin.set_org_floor(floor)
+        deps.admin.append_event(
+            who_of(request),
+            "org_floor.updated",
+            deps.now(),
+            f"mandatory={','.join(sorted(floor.mandatory_gates))} "
+            f"max_diff={floor.max_auto_diff_lines} four_eyes={floor.four_eyes_default}",
+        )
+        return _floor_out(floor)
+
+    @api.get(
+        "/projects/{pid}/governance",
+        response_model=ProjectGovernanceOut,
+        operation_id="getProjectGovernance",
+    )
+    def get_project_governance(request: Request, pid: str) -> ProjectGovernanceOut:
+        _, project, _, _ = deps.scope(request, pid)
+        return _governance_out(
+            deps.admin.get_org_floor(), deps.admin.get_project_profile(project.id)
+        )
+
+    @api.put(
+        "/projects/{pid}/governance",
+        response_model=ProjectGovernanceOut,
+        operation_id="updateProjectGovernance",
+    )
+    def update_project_governance(
+        request: Request, pid: str, body: ProjectProfileIO, x_csrf_token: str = Header("")
+    ) -> ProjectGovernanceOut:
+        project = mapping_guard(request, pid, x_csrf_token)
+        floor = deps.admin.get_org_floor()
+        try:
+            profile = ProjectGateProfile.from_dict(body.model_dump())
+        except GovernanceError as exc:
+            raise HTTPException(422, str(exc)) from None
+        violations = validate_project_profile(floor, profile)
+        if violations:
+            raise HTTPException(422, "; ".join(violations))
+        deps.admin.set_project_profile(project.id, profile)
+        deps.admin.append_event(
+            who_of(request),
+            "project_governance.updated",
+            deps.now(),
+            f"project={project.id} four_eyes={profile.four_eyes}",
+        )
+        return _governance_out(floor, profile)
 
     def admin_csrf(request: Request, csrf: str) -> None:
         require_admin(request)

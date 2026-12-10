@@ -1,0 +1,7 @@
+{
+  "id": "smoke-feature-spec-guard",
+  "description": "Blocks at requirements when SPEC.md is missing (spec-present hook active)",
+  "pipeline": "feature",
+  "request": "Add 20% VAT helper function to app/billing.py",
+  "expected_exit": 3
+}

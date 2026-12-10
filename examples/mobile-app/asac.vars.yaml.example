@@ -21,3 +21,10 @@ state_backend: sqlite
 data_residency: eu
 notify_targets:
   - ${vault.notify/slack-mobile}
+
+# Livraison automatique Ticket -> MR/PR -> Gate de fusion (Parcours C)
+deliver: false
+merge_role: qa_engineer
+# forge_kind: github
+# forge_repo: mobile/app
+# forge_token: ${vault.forge/token}

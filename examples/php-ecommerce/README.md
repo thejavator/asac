@@ -40,20 +40,42 @@ asac vars check
 ## Séparation des tâches
 
 Dans `payment-change`, la gate de la revue de sécurité est tenue par `security_officer`. Le product
-owner qui a demandé le changement ne peut pas l'approuver : `asac approve` rend le code 3. C'est
-testé (`tests/test_examples.py`).
+owner qui a demandé le changement ne peut pas l'approuver : `asac approve` rend le code 3, et le
+portail refuse côté serveur (`403` + `gate.denied`). Avec l'option **quatre yeux** (`four_eyes: true`
+dans le profil gouvernance L0/G0), le lanceur du run ne peut pas non plus approuver seul la fusion.
 
-## Ce que la v1 n'applique pas, et que cet exemple écrit quand même
+## Tester de bout en bout (`payment-change`, séparation des rôles et portail)
 
-`asac validate` le dit en avertissement (`ASAC027`) ; il ne le cache pas.
+```bash
+export WORK="$(mktemp -d)/php-ecommerce"
+cp -R examples/php-ecommerce "$WORK" && cd "$WORK"
+cp asac.vars.yaml.example asac.vars.yaml
+git init -q -b main && git add -A && git commit -qm "init php-ecommerce"
+asac validate
 
-| Clé | Ce qui se passe en 0.1 |
+# Terminal 1 : portail local (http://127.0.0.1:8080/)
+asac portal --local --port 8080 --harness fake
+
+# Terminal 2 : démarrer un changement de paiement
+asac apply -p payment-change --harness fake --run-id pay1 \
+  --request "Ajouter l'arrondi centime sur la remise panier (src/Pricing)"
+```
+
+Points clés à tester :
+1. **Hooks métier** : introduire un `float` dans `src/Payment/` ou une concaténation SQL déclenche `money-types` / `sql-safe` (code `3`) ; modifier un fichier hors `src/Payment`/`src/Pricing` déclenche `payment-scope`.
+2. **Séparation des tâches** : tente d'approuver `gate_pay1_security-review` en tant que `product_owner` → refusé (`exit 3` en CLI, `403` + `gate.denied` dans le portail).
+3. **Absence de `fallback: assist`** : si `runner_kind: docker` n'est pas disponible sur `payment-implementation`, l'étape se bloque (pas de repli manuel sur du code de paiement).
+4. **Lecture des livrables & vérification centrale** : relis les fichiers modifiés via **View** dans la Decision Room, puis exécute `asac verify asac/pay1 --protected main --pipeline payment-change` (et [../PORTAL_E2E.md](../PORTAL_E2E.md) pour bundles signés et attestations DSSE).
+
+## Ce que le moteur applique aujourd'hui (voir [docs/project/status.md](../../docs/project/status.md))
+
+| Clé | Comportement actuel |
 |---|---|
-| `knowledge` | Acceptée, jamais donnée à l'agent. |
-| `pipelines.<p>.specLevel` | Vérifié par `validate` (`ASAC026`), jamais imposé par le moteur. |
-| `pipelines.<p>.trigger` | Lu par le daemon, qui n'est pas supporté en 0.1 : `asac apply` l'ignore. |
-| `gate: { type: automated }` | Acceptée par le modèle, ignorée par le moteur : cet exemple n'en écrit aucune. |
-| `escalation: { raison: human }` | Aucun outil ne rapporte aujourd'hui de raison d'escalade : cet exemple n'en écrit pas. Une politique Rego qui rend `escalate` ouvre bien une gate d'escalade. |
+| `knowledge` | Acceptée par le modèle, non injectée à l'agent (`ASAC027`). |
+| `pipelines.<p>.specLevel` | Vérifié par `validate` (`ASAC026`), non imposé dynamiquement. |
+| `pipelines.<p>.trigger` | Lu par `asac daemon` (`--enqueue` vers `asac worker`) ; ignoré par `asac apply`. |
+| `gate: { type: automated }` | Implémentée dans le moteur (`policy:<nom>`, bloquée si plancher G11 exige `human`) ; cet exemple utilise `human` et `quality`. |
+| Livraison MR/PR (`deliver: true`) | Active push, ouverture MR et gate humaine `gate_<run>__merge` avec `actionDigest` (voir [../PORTAL_E2E.md](../PORTAL_E2E.md), Scénario B). |
 
 ## Ce que le réseau du conteneur ne fait pas
 

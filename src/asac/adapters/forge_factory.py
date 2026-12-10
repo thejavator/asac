@@ -35,21 +35,24 @@ def forge_from_vars(store: VarsStore, cache: Path) -> Forge | None:
         return None
     repo = v.get("forge_repo", "")
     api = v.get("forge_api") or None
+    git_remote = v.get("forge_git_remote") or None
     if kind == "git":
         return GitForge(repo, cache)
     token = resolve_vault(v.get("forge_token", ""))
     if api and not api.startswith("https://"):
         raise ForgeError("forge_api must be an https URL")
     if kind == "github":
-        return GitHubForge(repo, token, api or "https://api.github.com")
+        return GitHubForge(repo, token, api or "https://api.github.com", git_remote=git_remote)
     if kind == "gitlab":
-        return GitLabForge(repo, token, api or "https://gitlab.com/api/v4")
+        return GitLabForge(repo, token, api or "https://gitlab.com/api/v4", git_remote=git_remote)
     if kind in ("gitea", "forgejo"):
         if not api:
             raise ForgeError("forge_api is required for gitea and forgejo (https://host/api/v1)")
-        return GiteaForge(repo, token, api)
+        return GiteaForge(repo, token, api, git_remote=git_remote)
     if kind == "bitbucket":
-        return BitbucketForge(repo, token, api or "https://api.bitbucket.org/2.0")
+        return BitbucketForge(
+            repo, token, api or "https://api.bitbucket.org/2.0", git_remote=git_remote
+        )
     if kind == "azure_devops":
-        return AzureDevOpsForge(repo, token, api or "https://dev.azure.com")
+        return AzureDevOpsForge(repo, token, api or "https://dev.azure.com", git_remote=git_remote)
     raise ForgeError(f"unknown forge_kind '{kind}'")

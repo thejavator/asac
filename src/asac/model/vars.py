@@ -24,11 +24,18 @@ RESERVED_VARS_KEYS: frozenset[str] = frozenset(
         "runner_kind",
         "runner_image",
         "runner_network",
+        "runner_cpus",
+        "runner_memory",
         "runner_env",
+        "runner_user",
+        "runner_host_state_dir",
         "runner_k8s_context",
         "runner_k8s_namespace",
         "runner_k8s_pvc",
         "runner_k8s_secret",
+        "deliver",
+        "merge_role",
+        "forge_git_remote",
     }
 )
 

@@ -135,6 +135,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/runs/{run_id}/artifacts/{name}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Artifact Content */
+        get: operations["readArtifactContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/runs/{run_id}/files/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Run File Content */
+        get: operations["readRunFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{pid}/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -288,6 +322,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/runs/{run_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Run
+         * @description Resume a failed or blocked run from the portal, preserving completed steps & gates.
+         */
+        post: operations["resumeRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{pid}/variables": {
         parameters: {
             query?: never;
@@ -384,6 +438,42 @@ export interface paths {
         /** Admin Events */
         get: operations["listAdminEvents"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/governance/floor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Org Floor */
+        get: operations["getOrgFloor"];
+        /** Update Org Floor */
+        put: operations["updateOrgFloor"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/governance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Project Governance */
+        get: operations["getProjectGovernance"];
+        /** Update Project Governance */
+        put: operations["updateProjectGovernance"];
         post?: never;
         delete?: never;
         options?: never;
@@ -654,6 +744,26 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** ChangeRequestOut */
+        ChangeRequestOut: {
+            /** Id */
+            id: string;
+            /** Url */
+            url: string;
+            /** Source Branch */
+            source_branch: string;
+            /** Target Branch */
+            target_branch: string;
+            /** Head Sha */
+            head_sha: string;
+            /**
+             * Merged
+             * @default false
+             */
+            merged: boolean;
+            /** Merged Sha */
+            merged_sha?: string | null;
+        };
         /** ChangedFileOut */
         ChangedFileOut: {
             /** Path */
@@ -704,12 +814,33 @@ export interface components {
              * @default
              */
             comment: string;
+            /** Action Digest */
+            action_digest?: string | null;
         };
         /** DecisionResult */
         DecisionResult: {
             gate: components["schemas"]["GateOut"];
             /** Resumed */
             resumed: string;
+        };
+        /** DeliverableContentOut */
+        DeliverableContentOut: {
+            /** Name */
+            name: string;
+            /** Content */
+            content: string;
+            /** Size */
+            size: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            /**
+             * Binary
+             * @default false
+             */
+            binary: boolean;
         };
         /** DraftOut */
         DraftOut: {
@@ -735,6 +866,20 @@ export interface components {
             change_request_url?: string | null;
             /** Diff */
             diff: string;
+        };
+        /** EffectiveGateOut */
+        EffectiveGateOut: {
+            /** Transition */
+            transition: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "auto" | "approval_required" | "disabled";
+            /** Reasons */
+            reasons: string[];
+            /** Four Eyes */
+            four_eyes: boolean;
         };
         /** EvidenceOut */
         EvidenceOut: {
@@ -786,6 +931,10 @@ export interface components {
             comment: string | null;
             /** Can Decide */
             can_decide: boolean;
+            /** Action Digest */
+            action_digest?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -836,6 +985,33 @@ export interface components {
             csrf: string;
             /** Organization */
             organization: string;
+        };
+        /** OrgFloorIO */
+        OrgFloorIO: {
+            /**
+             * Tenant Id
+             * @default default
+             */
+            tenant_id: string;
+            /** Mandatory Gates */
+            mandatory_gates?: string[];
+            /** Sensitive Paths */
+            sensitive_paths?: string[];
+            /**
+             * Max Auto Diff Lines
+             * @default 400
+             */
+            max_auto_diff_lines: number;
+            /**
+             * Four Eyes Default
+             * @default false
+             */
+            four_eyes_default: boolean;
+            /**
+             * Approval Ttl Seconds
+             * @default 86400
+             */
+            approval_ttl_seconds: number;
         };
         /** OrganizationIO */
         OrganizationIO: {
@@ -896,6 +1072,10 @@ export interface components {
             comment: string | null;
             /** Can Decide */
             can_decide: boolean;
+            /** Action Digest */
+            action_digest?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
             /** Project Id */
             project_id: string;
             /** Project Name */
@@ -931,6 +1111,8 @@ export interface components {
              * @default []
              */
             files: components["schemas"]["ChangedFileOut"][];
+            /** Agent Output */
+            agent_output?: string | null;
         };
         /** Persona */
         Persona: {
@@ -1060,6 +1242,13 @@ export interface components {
             /** Unavailable */
             unavailable: boolean;
         };
+        /** ProjectGovernanceOut */
+        ProjectGovernanceOut: {
+            floor: components["schemas"]["OrgFloorIO"];
+            profile: components["schemas"]["ProjectProfileIO"];
+            /** Effective */
+            effective: components["schemas"]["EffectiveGateOut"][];
+        };
         /** ProjectIn */
         ProjectIn: {
             /** Id */
@@ -1101,6 +1290,22 @@ export interface components {
              */
             error: boolean;
         };
+        /** ProjectProfileIO */
+        ProjectProfileIO: {
+            /** Modes */
+            modes?: {
+                [key: string]: "auto" | "approval_required" | "disabled";
+            };
+            /**
+             * Four Eyes
+             * @default false
+             */
+            four_eyes: boolean;
+            /** Max Auto Diff Lines */
+            max_auto_diff_lines?: number | null;
+            /** Extra Sensitive Paths */
+            extra_sensitive_paths?: string[];
+        };
         /** ProjectUpdate */
         ProjectUpdate: {
             /** Name */
@@ -1114,6 +1319,27 @@ export interface components {
             /** Access */
             access?: string[];
         };
+        /** RequestOut */
+        RequestOut: {
+            /** Source */
+            source: string;
+            /** Key */
+            key: string;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** Url */
+            url?: string | null;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
         /** RunDetail */
         RunDetail: {
             run: components["schemas"]["RunOut"];
@@ -1123,6 +1349,18 @@ export interface components {
              */
             artifacts: components["schemas"]["ArtifactOut"][];
             /**
+             * Files
+             * @default []
+             */
+            files: components["schemas"]["RunFileOut"][];
+            /**
+             * Step Outputs
+             * @default {}
+             */
+            step_outputs: {
+                [key: string]: string;
+            };
+            /**
              * @default {
              *       "tokens": 0,
              *       "cost_usd": 0
@@ -1130,12 +1368,30 @@ export interface components {
              */
             spend: components["schemas"]["SpendOut"];
             trigger?: components["schemas"]["TriggerOut"] | null;
+            request?: components["schemas"]["RequestOut"] | null;
+            change_request?: components["schemas"]["ChangeRequestOut"] | null;
             /** Evidence */
             evidence: components["schemas"]["EvidenceOut"][];
             /** Gates */
             gates: components["schemas"]["GateOut"][];
             /** Audit */
             audit: components["schemas"]["AuditOut"][];
+        };
+        /** RunFileOut */
+        RunFileOut: {
+            /** Step Id */
+            step_id: string;
+            /** Commit Sha */
+            commit_sha: string;
+            /** Path */
+            path: string;
+            /** Change */
+            change: string;
+            /**
+             * Mounted
+             * @default false
+             */
+            mounted: boolean;
         };
         /** RunOut */
         RunOut: {
@@ -1179,6 +1435,8 @@ export interface components {
         StartRun: {
             /** Pipeline */
             pipeline: string;
+            /** Request */
+            request?: string | null;
         };
         /** StartedRun */
         StartedRun: {
@@ -1492,6 +1750,74 @@ export interface operations {
             };
         };
     };
+    readArtifactContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                run_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliverableContentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readRunFileContent: {
+        parameters: {
+            query: {
+                sha: string;
+                path: string;
+            };
+            header?: never;
+            path: {
+                pid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliverableContentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     getRun: {
         parameters: {
             query?: never;
@@ -1562,6 +1888,7 @@ export interface operations {
             query?: never;
             header?: {
                 "x-csrf-token"?: string;
+                authorization?: string | null;
             };
             path: {
                 pid: string;
@@ -1785,6 +2112,40 @@ export interface operations {
             };
         };
     };
+    resumeRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedRun"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     listVariables: {
         parameters: {
             query?: never;
@@ -1992,6 +2353,129 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminEventOut"][];
+                };
+            };
+        };
+    };
+    getOrgFloor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgFloorIO"];
+                };
+            };
+        };
+    };
+    updateOrgFloor: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgFloorIO"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgFloorIO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getProjectGovernance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectGovernanceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    updateProjectGovernance: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectProfileIO"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectGovernanceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

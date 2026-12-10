@@ -23,8 +23,8 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def snapshot(root: Path) -> dict[str, str]:
-    """Relative path -> fingerprint, for every rule file under ``root``."""
+def snapshot(root: Path, bundle_cache: Path | None = None) -> dict[str, str]:
+    """Relative path -> fingerprint for rule files under ``root`` and optional bundle cache."""
     out: dict[str, str] = {}
     for name in RULE_FILES:
         p = root / name
@@ -37,6 +37,13 @@ def snapshot(root: Path) -> dict[str, str]:
         for p in sorted(base.rglob("*")):
             if p.is_symlink() or p.is_file():
                 out[p.relative_to(root).as_posix()] = _digest(p)
+    if bundle_cache is not None and bundle_cache.exists():
+        if bundle_cache.is_file() or bundle_cache.is_symlink():
+            out[f"bundle-cache/{bundle_cache.name}"] = _digest(bundle_cache)
+        elif bundle_cache.is_dir():
+            for p in sorted(bundle_cache.rglob("*")):
+                if p.is_symlink() or p.is_file():
+                    out[f"bundle-cache/{p.relative_to(bundle_cache).as_posix()}"] = _digest(p)
     return out
 
 

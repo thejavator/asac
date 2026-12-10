@@ -11,17 +11,24 @@ from typing import Any
 
 from asac.adapters import AdapterContext, harness_factory, open_state, state_dir
 from asac.adapters.artifacts_fs import FsArtifactStore
+from asac.adapters.forge_factory import forge_from_vars
+from asac.adapters.links_factory import tracker_from_vars
 from asac.adapters.notify import from_project
 from asac.adapters.opa_policy import OpaPolicyEngine
 from asac.adapters.runner_local import runner_from_vars
+from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import Context
+from asac.engine.locked import LockedStore
 from asac.engine.run_state import RunState
 from asac.engine.workspace import create_workspace
+from asac.governance.floor import OrgFloor, ProjectGateProfile, RunContext
 from asac.loader.load import load_manifest, load_vars
 from asac.model import Manifest
+from asac.ports.forge import Forge, ForgeError
 from asac.ports.harness import Harness
 from asac.ports.runner import Runner
 from asac.ports.state import StateError, StateStore
+from asac.ports.tracker import Tracker, TrackerError
 
 
 def project_root(manifest_path: Path) -> Path:
@@ -80,10 +87,44 @@ def make_context(
     harness_name: str | None = None,
     runner: Runner | None = None,
     project: str | None = None,
+    *,
+    forge: Forge | None = None,
+    tracker: Tracker | None = None,
+    deliver: bool | None = None,
+    org_floor: OrgFloor | None = None,
+    project_profile: ProjectGateProfile | None = None,
+    run_context: RunContext | None = None,
 ) -> Context:
     values = _vars(root)
+    parallel = _parallel(values)
+    # Wrap once before capturing store in closures (harness_for, workdir_for, runner) so worker
+    # threads in a parallel wave never touch the raw connection outside the lock.
+    shared_store: StateStore = (
+        LockedStore(store) if (parallel > 1 and not isinstance(store, LockedStore)) else store
+    )
     sdir = state_dir(root, project)
     isolated = _isolation(harness_name, values)
+    deliver_on = (
+        deliver
+        if deliver is not None
+        else _flag(os.environ.get("ASAC_DELIVER"), bool(values.get("deliver", False)))
+    )
+    vars_store = FileVarsStore(root / "asac.vars.yaml")
+    resolved_forge = forge
+    if resolved_forge is None and deliver_on:
+        try:
+            resolved_forge = forge_from_vars(vars_store, sdir / "forge-cache")
+        except ForgeError:
+            resolved_forge = None
+    resolved_tracker = tracker
+    if resolved_tracker is None and (deliver_on or values.get("tracker_kind")):
+        try:
+            resolved_tracker = tracker_from_vars(vars_store)
+        except TrackerError:
+            resolved_tracker = None
+    merge_role = str(
+        os.environ.get("ASAC_MERGE_ROLE") or values.get("merge_role") or "developer"
+    ).strip()
 
     def workspace(run_id: str) -> tuple[Path, str, str] | None:
         # The worktree is created with the run; its path and base sha go to the audit.
@@ -111,28 +152,35 @@ def make_context(
         name = harness_name or resolve_harness_name(manifest.agents[agent].harness, values)
         key = (run_id, name)
         if key not in cache:
-            work = recorded_workspace(store, run_id) if isolated and run_id else None
+            work = recorded_workspace(shared_store, run_id) if isolated and run_id else None
             cache[key] = harness_factory(name, replace(adapter_ctx, work=work))
         return cache[key]
 
     return Context(
         manifest=manifest,
         pipeline_name=pipeline,
-        store=store,
+        store=shared_store,
         harness_for=harness_for,
         root=root,
         policy_engine=OpaPolicyEngine(root),
         runner=runner
         if runner is not None
-        else runner_from_vars(root, values, lambda rid: recorded_workspace(store, rid)),
+        else runner_from_vars(root, values, lambda rid: recorded_workspace(shared_store, rid)),
         notifier=from_project(values, dict(os.environ)),
         artifacts=FsArtifactStore(sdir / "artifacts"),
         retries=_retries(values),
-        parallel=_parallel(values),
+        parallel=parallel,
         workspace=workspace if isolated else None,
-        workdir_for=(lambda rid: recorded_workspace(store, rid)) if isolated else None,
+        workdir_for=(lambda rid: recorded_workspace(shared_store, rid)) if isolated else None,
         state_dir=sdir,
         autorun=adapter_ctx.autorun,
+        forge=resolved_forge,
+        tracker=resolved_tracker,
+        deliver=deliver_on,
+        merge_role=merge_role,
+        org_floor=org_floor,
+        project_profile=project_profile,
+        run_context=run_context,
     )
 
 

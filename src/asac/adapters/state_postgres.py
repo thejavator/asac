@@ -24,6 +24,7 @@ from asac.ports.state import (
     NotFound,
     RunExists,
     RunRecord,
+    compute_audit_hash,
 )
 
 SCHEMA = [
@@ -41,10 +42,17 @@ SCHEMA = [
         n BIGSERIAL, gate_id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(run_id),
         step_id TEXT NOT NULL, type TEXT NOT NULL, role TEXT, status TEXT NOT NULL,
         requested_at TEXT NOT NULL, timeout_at TEXT, decided_by TEXT, decided_at TEXT,
-        comment TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]')""",
+        comment TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]',
+        subject TEXT, action_digest TEXT, expires_at TEXT)""",
+    "ALTER TABLE gates ADD COLUMN IF NOT EXISTS subject TEXT",
+    "ALTER TABLE gates ADD COLUMN IF NOT EXISTS action_digest TEXT",
+    "ALTER TABLE gates ADD COLUMN IF NOT EXISTS expires_at TEXT",
     """CREATE TABLE IF NOT EXISTS audit (
         seq BIGSERIAL PRIMARY KEY, at TEXT NOT NULL, run_id TEXT, step_id TEXT,
-        actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')""",
+        actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+        prev_hash TEXT, entry_hash TEXT)""",
+    "ALTER TABLE audit ADD COLUMN IF NOT EXISTS prev_hash TEXT",
+    "ALTER TABLE audit ADD COLUMN IF NOT EXISTS entry_hash TEXT",
     """CREATE OR REPLACE FUNCTION asac_append_only() RETURNS trigger AS $$
        BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END; $$ LANGUAGE plpgsql""",
     "DROP TRIGGER IF EXISTS evidence_append_only ON evidence",
@@ -70,6 +78,9 @@ def _gate(row: dict[str, Any]) -> GateRecord:
         decided_at=row["decided_at"],
         comment=row["comment"],
         evidence_ids=tuple(json.loads(row["evidence_ids"])),
+        subject=row.get("subject"),
+        action_digest=row.get("action_digest"),
+        expires_at=row.get("expires_at"),
     )
 
 
@@ -104,14 +115,14 @@ class PostgresStateStore:
 
     # runs and steps -------------------------------------------------------
     def create_run(self, run_id: str, pipeline: str, at: str) -> None:
-        try:
-            self._conn.execute(
-                "INSERT INTO runs (run_id, pipeline, status, created_at) "
-                "VALUES (%s, %s, 'running', %s)",
-                (run_id, pipeline, at),
-            )
-        except errors.UniqueViolation as exc:
-            raise RunExists(run_id) from exc
+        row = self._one(
+            "INSERT INTO runs (run_id, pipeline, status, created_at) "
+            "VALUES (%s, %s, 'running', %s) "
+            "ON CONFLICT (run_id) DO NOTHING RETURNING run_id",
+            (run_id, pipeline, at),
+        )
+        if row is None:
+            raise RunExists(run_id)
 
     def get_run(self, run_id: str) -> RunRecord:
         row = self._one("SELECT * FROM runs WHERE run_id = %s", (run_id,))
@@ -192,8 +203,8 @@ class PostgresStateStore:
         try:
             self._conn.execute(
                 "INSERT INTO gates (gate_id, run_id, step_id, type, role, status, "
-                "requested_at, timeout_at, evidence_ids) "
-                "VALUES (%s, %s, %s, %s, %s, 'pending', %s, %s, %s)",
+                "requested_at, timeout_at, evidence_ids, subject, action_digest, expires_at) "
+                "VALUES (%s, %s, %s, %s, %s, 'pending', %s, %s, %s, %s, %s, %s)",
                 (
                     gate.gate_id,
                     gate.run_id,
@@ -203,6 +214,9 @@ class PostgresStateStore:
                     gate.requested_at,
                     gate.timeout_at,
                     json.dumps(list(gate.evidence_ids)),
+                    gate.subject,
+                    gate.action_digest,
+                    gate.expires_at,
                 ),
             )
         except errors.UniqueViolation as exc:
@@ -243,6 +257,35 @@ class PostgresStateStore:
             )
         return self.get_gate(gate_id)
 
+    def invalidate_gate(
+        self,
+        gate_id: str,
+        *,
+        subject: str | None = None,
+        action_digest: str | None = None,
+        expires_at: str | None = None,
+    ) -> GateRecord:
+        with self._conn.transaction():
+            row = self._one(
+                "SELECT subject, action_digest, expires_at FROM gates "
+                "WHERE gate_id = %s FOR UPDATE",
+                (gate_id,),
+            )
+            if row is None:
+                raise NotFound(f"gate '{gate_id}' not found")
+            self._conn.execute(
+                "UPDATE gates SET status = 'pending', decided_by = NULL, decided_at = NULL, "
+                "comment = NULL, subject = %s, action_digest = %s, expires_at = %s "
+                "WHERE gate_id = %s",
+                (
+                    subject if subject is not None else row.get("subject"),
+                    action_digest if action_digest is not None else row.get("action_digest"),
+                    expires_at if expires_at is not None else row.get("expires_at"),
+                    gate_id,
+                ),
+            )
+        return self.get_gate(gate_id)
+
     def get_gate(self, gate_id: str) -> GateRecord:
         row = self._one("SELECT * FROM gates WHERE gate_id = %s", (gate_id,))
         if row is None:
@@ -266,11 +309,34 @@ class PostgresStateStore:
         step_id: str | None = None,
         detail: str = "",
     ) -> None:
-        self._conn.execute(
-            "INSERT INTO audit (at, run_id, step_id, actor, action, detail) "
-            "VALUES (%s, %s, %s, %s, %s, %s)",
-            (at, run_id, step_id, actor, action, detail),
-        )
+        with self._conn.transaction():
+            # Serialize audit-chain inserts per store to keep prev_hash strictly linear.
+            self._conn.execute("SELECT pg_advisory_xact_lock(727341)")
+            if run_id is None:
+                prev_row = self._one(
+                    "SELECT entry_hash FROM audit WHERE run_id IS NULL ORDER BY seq DESC LIMIT 1",
+                    (),
+                )
+            else:
+                prev_row = self._one(
+                    "SELECT entry_hash FROM audit WHERE run_id = %s ORDER BY seq DESC LIMIT 1",
+                    (run_id,),
+                )
+            prev_hash = str(prev_row["entry_hash"]) if prev_row and prev_row["entry_hash"] else None
+            entry_hash = compute_audit_hash(
+                prev_hash,
+                at=at,
+                run_id=run_id,
+                step_id=step_id,
+                actor=actor,
+                action=action,
+                detail=detail,
+            )
+            self._conn.execute(
+                "INSERT INTO audit (at, run_id, step_id, actor, action, detail, prev_hash, "
+                "entry_hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (at, run_id, step_id, actor, action, detail, prev_hash, entry_hash),
+            )
 
     def audit(self, run_id: str | None = None) -> list[AuditRecord]:
         if run_id is None:
@@ -279,7 +345,15 @@ class PostgresStateStore:
             rows = self._all("SELECT * FROM audit WHERE run_id = %s ORDER BY seq", (run_id,))
         return [
             AuditRecord(
-                r["seq"], r["at"], r["run_id"], r["step_id"], r["actor"], r["action"], r["detail"]
+                r["seq"],
+                r["at"],
+                r["run_id"],
+                r["step_id"],
+                r["actor"],
+                r["action"],
+                r["detail"],
+                r.get("prev_hash"),
+                r.get("entry_hash"),
             )
             for r in rows
         ]

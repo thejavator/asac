@@ -28,6 +28,7 @@ class SandboxPolicy:
     allowed_domains: tuple[str, ...] = ()  # exact hostnames; no wildcard
     extra_write: tuple[str, ...] = ()  # scratch paths the tool itself needs
     deny_read: tuple[str, ...] = ("~/.ssh", "~/.aws", "~/.gnupg")
+    deny_write: tuple[str, ...] = ()  # P3: per-step denyWritePaths (relative to workdir or abs)
 
 
 def _check(policy: SandboxPolicy) -> None:
@@ -38,6 +39,19 @@ def _check(policy: SandboxPolicy) -> None:
             raise SandboxError(f"wildcard domain '{d}' is refused: list exact hosts")
         if not d or d.startswith(".") or "/" in d or " " in d:
             raise SandboxError(f"invalid domain '{d}'")
+
+
+def _resolve_deny_write(workdir: Path, patterns: tuple[str, ...]) -> list[str]:
+    out: list[str] = []
+    for pat in patterns:
+        cleaned = pat.strip()
+        if not cleaned:
+            continue
+        if cleaned.startswith("/"):
+            out.append(cleaned)
+        else:
+            out.append(str(workdir / cleaned.lstrip("./")))
+    return out
 
 
 def build_settings(policy: SandboxPolicy) -> dict[str, Any]:
@@ -51,7 +65,7 @@ def build_settings(policy: SandboxPolicy) -> dict[str, Any]:
         "filesystem": {
             "allowWrite": [str(policy.workdir), *policy.extra_write],
             "denyRead": list(policy.deny_read),
-            "denyWrite": [],
+            "denyWrite": _resolve_deny_write(policy.workdir, policy.deny_write),
         },
     }
 

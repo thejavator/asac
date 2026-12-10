@@ -1,8 +1,7 @@
-"""Port for an issue tracker: look up the ticket a run came from and link to it.
+"""Port for an issue tracker: read tickets and write back run status and links.
 
-Adapters: Jira (Cloud and Data Center), GitHub issues, GitLab issues. Read-only for now: the
-portal shows the ticket and links to it; writing back (comments, transitions) is a later step.
-Credentials are resolved from a vault reference by the factory, never passed by callers.
+Adapters: Jira (Cloud and Data Center), GitHub issues, GitLab issues. Credentials are resolved
+from a vault reference by the factory, never passed by callers.
 """
 
 from __future__ import annotations
@@ -27,6 +26,7 @@ class Issue:
     url: str  # page a person opens in a browser
     type: str = ""
     labels: tuple[str, ...] = ()
+    description: str = ""
 
 
 class Tracker(Protocol):
@@ -46,3 +46,10 @@ class Tracker(Protocol):
         ...
 
     def get_issue(self, key: str) -> Issue: ...
+    def comment(self, key: str, body: str) -> None:
+        """Post a comment on ``key`` (e.g. run started, MR opened, merged or failed)."""
+        ...
+
+    def set_status(self, key: str, status: str) -> None:
+        """Update the ticket status (Jira transition; GitHub/GitLab state or status label)."""
+        ...

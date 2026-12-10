@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from asac.engine.apply import Context, Outcome
 from asac.model import Manifest
+from asac.templates.render import TEMPLATES, render_template
 
 app = typer.Typer(
     help="ASAC: Agentic SDLC as Code (spec v0.4). Version 0.1 supports: init, doctor, validate, "
@@ -66,17 +67,40 @@ def _load(manifest: Path):  # type: ignore[no-untyped-def]
 def validate(
     file: ManifestOpt = Path("asac.yaml"),
     vars_file: Annotated[Path | None, typer.Option("--vars")] = None,
+    bundle: Annotated[
+        Path | None, typer.Option("--bundle", help="Signed governance bundle JSON to enforce.")
+    ] = None,
+    pubkey: Annotated[
+        Path | None, typer.Option("--pubkey", help="Ed25519 public key PEM for --bundle.")
+    ] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Validate asac.yaml (and asac.vars.yaml if present). Exit 1 on errors."""
+    from asac.governance.bundle import BundleError, load_signed_bundle, merge_strict, verify_bundle
     from asac.loader.load import load_vars
-    from asac.validate import Severity
+    from asac.validate import Issue, Severity
     from asac.validate import validate as run
 
     manifest = _load(file)
     vp = _vars_path(file, vars_file)
     vf = load_vars(vp) if vp.exists() else None
     issues = run(manifest, file.parent, vf)
+    if bundle is not None:
+        if pubkey is None or not pubkey.is_file():
+            typer.echo("error: --pubkey is required when --bundle is given", err=True)
+            raise typer.Exit(1)
+        try:
+            signed = load_signed_bundle(bundle)
+            parsed_bundle, _, warnings = verify_bundle(signed, pubkey.read_bytes())
+        except BundleError as exc:
+            issues.append(Issue("ASAC029", Severity.ERROR, "bundle", str(exc)))
+        else:
+            for w in warnings:
+                issues.append(Issue("ASAC029", Severity.WARNING, "bundle", w))
+            domains = list((vf.values.get("sandbox_domains") or []) if vf is not None else [])
+            merged = merge_strict(parsed_bundle, manifest, sandbox_domains=domains)
+            for v in merged.violations:
+                issues.append(Issue("ASAC029", Severity.ERROR, v.path, v.message))
     if as_json:
         typer.echo(json.dumps([{**i.__dict__, "severity": i.severity.value} for i in issues]))
     else:
@@ -125,20 +149,6 @@ def vars_diff(
     raise typer.Exit(1 if missing else 0)
 
 
-_STARTER = """asac:
-  spec: "0.4"
-  workspace: {name}
-
-variables: {{}}
-providers: {{}}
-capabilities: {{}}
-evidenceTypes: {{}}
-skills: {{}}
-agents: {{}}
-pipelines: {{}}
-"""
-
-TEMPLATES = ("minimal", "feature")
 GITIGNORE_ENTRIES = ("asac.vars.yaml", ".asac-state/")
 
 STACK_MARKERS = {
@@ -198,14 +208,7 @@ def init(
 
 def _template_files(template: str, workspace: str) -> dict[str, str]:
     """The files a template creates, as relative path -> text. ``__NAME__`` is the workspace."""
-    if template == "minimal":
-        return {"asac.yaml": _STARTER.format(name=workspace)}
-    root = Path(__file__).resolve().parent.parent / "templates" / template
-    return {
-        str(f.relative_to(root)): f.read_text(encoding="utf-8").replace("__NAME__", workspace)
-        for f in sorted(root.rglob("*"))
-        if f.is_file() and f.name != ".DS_Store"
-    }
+    return render_template(template, workspace)
 
 
 def _ignore_local_files(path: Path) -> None:
@@ -334,14 +337,25 @@ def _run_engine(
     run_id: str | None,
     harness: str | None,
     only: str | None = None,
+    request_text: str | None = None,
 ) -> None:
     from asac.engine.apply import create_run, execute
+    from asac.engine.request import RequestError, load_request_arg
     from asac.ports.state import StateError
 
+    req_data = None
+    if request_text is not None:
+        try:
+            req_data = load_request_arg(
+                request_text, source="cli", author=os.environ.get("USER", "cli")
+            )
+        except RequestError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
     ctx, name = _ctx_or_exit(manifest_path, pipeline, harness)
     rid = run_id or f"run_{name}_{ctx.store.list_runs().__len__() + 1:04d}"
     try:
-        create_run(ctx, rid)
+        create_run(ctx, rid, request=req_data)
         outcome = execute(ctx, rid, only=only)
     except StateError as exc:
         typer.echo(f"error: {exc}", err=True)
@@ -357,6 +371,13 @@ def apply(
     resume: Annotated[str | None, typer.Option("--resume", help="Run id to continue.")] = None,
     run_id: Annotated[str | None, typer.Option("--run-id", help="Id for a new run.")] = None,
     harness: HarnessOpt = None,
+    request: Annotated[
+        str | None,
+        typer.Option(
+            "--request",
+            help="Request text (or @path to a file) written into the run's worktree as REQUEST.md.",
+        ),
+    ] = None,
     reopen: Annotated[
         bool, typer.Option("--reopen", help="With --resume: reopen the rejected gate first.")
     ] = False,
@@ -380,44 +401,58 @@ def apply(
             typer.echo("error: --enqueue starts a new run: it cannot be combined with "
                        "--watch, --resume or --reopen", err=True)  # fmt: skip
             raise typer.Exit(EXIT_ERROR)
-        _enqueue(file, pipeline, run_id, harness)
+        _enqueue(file, pipeline, run_id, harness, request)
         return
     if watch:
-        _watch(file, pipeline, resume, run_id, harness, reopen, poll)
+        _watch(file, pipeline, resume, run_id, harness, reopen, poll, request)
         return
     if reopen and resume is None:
         typer.echo("error: --reopen needs --resume <run-id>", err=True)
         raise typer.Exit(EXIT_ERROR)
     if resume is not None:
+        if request is not None:
+            typer.echo("error: --request is only for a new run, not --resume", err=True)
+            raise typer.Exit(EXIT_ERROR)
         _resume(file, resume, harness, reopen)
         return
-    _run_engine(file, pipeline, run_id, harness)
+    _run_engine(file, pipeline, run_id, harness, request_text=request)
 
 
 def _jobs_for(manifest_path: Path):  # type: ignore[no-untyped-def]
-    """The job queue next to the run state: ``jobs.db`` in the state folder."""
-    from asac.adapters import state_dir
-    from asac.adapters.jobs_sqlite import SqliteJobQueue
+    """The job queue next to the run state (Postgres if ASAC_STATE_URL is set, else SQLite)."""
+    from asac.adapters import open_jobs
     from asac.engine.runtime import project_root
 
-    folder = state_dir(project_root(manifest_path))
-    folder.mkdir(parents=True, exist_ok=True)
-    return SqliteJobQueue(folder / "jobs.db")
+    return open_jobs(project_root(manifest_path))
 
 
 def _enqueue(
-    manifest_path: Path, pipeline: str | None, run_id: str | None, harness: str | None
+    manifest_path: Path,
+    pipeline: str | None,
+    run_id: str | None,
+    harness: str | None,
+    request_text: str | None = None,
 ) -> None:
     """Queue a run for a worker. Everything that can be refused now is refused now."""
     import uuid
 
+    from asac.engine.request import RequestError, load_request_arg
     from asac.engine.worker import RunRequest, enqueue_run
 
+    req_data = None
+    if request_text is not None:
+        try:
+            req_data = load_request_arg(
+                request_text, source="cli", author=os.environ.get("USER", "cli")
+            )
+        except RequestError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
     _, name = _ctx_or_exit(manifest_path, pipeline, harness)  # unknown pipeline or harness
     rid = run_id or f"run_{name}_{uuid.uuid4().hex[:8]}"
     queue = _jobs_for(manifest_path)
     try:
-        job_id = enqueue_run(queue, RunRequest(name, rid, harness))
+        job_id = enqueue_run(queue, RunRequest(name, rid, harness, request=req_data))
     finally:
         queue.close()
     typer.echo(f"job {job_id} queued: run {rid} ({name}). Start a worker: asac worker")
@@ -431,19 +466,30 @@ def _watch(
     harness: str | None,
     reopen: bool,
     poll: float,
+    request_text: str | None = None,
 ) -> None:
     """Run, then keep continuing each time a gate is decided or evidence is recorded."""
     import time
 
     from asac.engine.apply import create_run, execute
+    from asac.engine.request import RequestError, load_request_arg
     from asac.engine.runtime import make_context, project_root, store_for
     from asac.ports.state import StateError
 
     if resume is None:
+        req_data = None
+        if request_text is not None:
+            try:
+                req_data = load_request_arg(
+                    request_text, source="cli", author=os.environ.get("USER", "cli")
+                )
+            except RequestError as exc:
+                typer.echo(f"error: {exc}", err=True)
+                raise typer.Exit(EXIT_ERROR) from None
         ctx, name = _ctx_or_exit(manifest_path, pipeline, harness)
         rid = run_id or f"run_{name}_{len(ctx.store.list_runs()) + 1:04d}"
         try:
-            create_run(ctx, rid)
+            create_run(ctx, rid, request=req_data)
         except StateError as exc:
             typer.echo(f"error: {exc}", err=True)
             raise typer.Exit(EXIT_ERROR) from None
@@ -551,19 +597,67 @@ def worker(
     """Run the jobs queued by `asac apply --enqueue`, one at a time."""
     import time
 
+    from asac import clock
+    from asac.adapters import state_dir
+    from asac.adapters.forge_factory import forge_from_vars
+    from asac.adapters.vars_file import FileVarsStore
     from asac.engine.apply import create_run, execute
+    from asac.engine.run_state import RunState
     from asac.engine.runtime import make_context, project_root, store_for
-    from asac.engine.worker import RunRequest, work_once
+    from asac.engine.worker import RunRequest, prepare_checkout, work_once
+    from asac.loader.load import load_manifest
 
-    manifest = _load(file)
+    _ = _load(file)
+    root = project_root(file)
     store = store_for(file)
 
     def execute_request(req: RunRequest):  # type: ignore[no-untyped-def]
-        if req.pipeline not in manifest.pipelines:
+        run_root = root
+        run_manifest = load_manifest(file)
+        forge = None
+        proj_key = req.project_id
+        run_store = store_for(file, proj_key) if proj_key else store
+        if req.repo:
+            # Hosted path: obtain code from the forge outside any agent sandbox.
+            sdir = state_dir(root, proj_key)
+            forge = forge_from_vars(FileVarsStore(root / "asac.vars.yaml"), sdir / "forge-cache")
+            if forge is None:
+                raise ValueError(f"job requests repo '{req.repo}' but no forge is configured")
+            checkout_dir = sdir / "checkouts" / (proj_key or "default")
+            run_root, _ = prepare_checkout(forge, checkout_dir, req.branch)
+            run_manifest = load_manifest(run_root / "asac.yaml")
+        if req.pipeline not in run_manifest.pipelines:
             raise ValueError(f"unknown pipeline '{req.pipeline}'")
-        ctx = make_context(manifest, req.pipeline, store, project_root(file), req.harness)
-        create_run(ctx, req.run_id)  # a run that already exists is picked up, not recreated
-        return execute(ctx, req.run_id)
+        ctx = make_context(
+            run_manifest,
+            req.pipeline,
+            run_store,
+            run_root,
+            req.harness,
+            project=proj_key,
+            forge=forge,
+        )
+        try:
+            create_run(ctx, req.run_id, request=req.request)  # picks up or bootstraps worktree
+            if (
+                req.request is not None
+                and req.request.source in ("jira", "github", "gitlab")
+                and req.request.key
+                and RunState(run_store.audit(req.run_id)).trigger is None
+            ):
+                run_store.append_audit(
+                    req.run_id,
+                    "worker",
+                    "run.triggered",
+                    clock.now_iso(),
+                    detail=f"{req.request.source}:{req.request.key}:issue_opened",
+                )
+            return execute(ctx, req.run_id)
+        finally:
+            if run_store is not store:
+                close_s = getattr(run_store, "close", None)
+                if callable(close_s):
+                    close_s()
 
     queue = _jobs_for(file)
     try:
@@ -964,6 +1058,13 @@ def portal(
             help="Register a project at startup, as ID=PATH-TO-asac.yaml (repeatable, idempotent).",
         ),
     ] = None,
+    enqueue: Annotated[
+        bool,
+        typer.Option(
+            "--enqueue",
+            help="Enqueue starts, resumes and approvals onto the JobQueue for an external worker.",
+        ),
+    ] = False,
 ) -> None:
     """Serve the governance portal. OIDC settings come from ASAC_OIDC_* variables."""
     from asac.portal.app import PortalSettings, create_app
@@ -995,18 +1096,23 @@ def portal(
 
         personas = {
             "po": Identity("dev-po", "Dev PO", frozenset({"product_owner"})),
+            "tech_lead": Identity("dev-tl", "Dev Tech Lead", frozenset({"tech_lead", "developer"})),
+            "qa": Identity("dev-qa", "Dev QA", frozenset({"qa_engineer"})),
+            "security": Identity("dev-sec", "Dev Security", frozenset({"security_officer"})),
             "auditor": Identity("dev-auditor", "Dev Auditor", frozenset({"auditor", "manager"})),
             "dev": Identity("dev-dev", "Dev Developer", frozenset({"developer"})),
             "admin": Identity("dev-admin", "Dev Admin", frozenset({"admin"})),
         }
     if project:
         _register_projects(data, project)
+    enqueue_on = enqueue or env.get("ASAC_PORTAL_ENQUEUE", "").lower() in ("1", "true", "yes")
     settings = PortalSettings(
         data_dir=data,
         oidc=oidc,
         dev_personas=personas,
         harness=harness,
         secure_cookie=oidc is not None,
+        enqueue_runs=enqueue_on,
     )
     _serve(create_app(settings), host, port)
 
@@ -1053,6 +1159,9 @@ def _portal_local(manifest: Path, host: str, port: int, harness: str | None) -> 
         registry.create(Project(pid, path.parent.name, path))
     personas = {
         "po": Identity("local-po", "Product owner", frozenset({"product_owner"})),
+        "tech_lead": Identity("local-tl", "Tech lead", frozenset({"tech_lead", "developer"})),
+        "qa": Identity("local-qa", "QA engineer", frozenset({"qa_engineer"})),
+        "security": Identity("local-sec", "Security officer", frozenset({"security_officer"})),
         "dev": Identity("local-dev", "Developer", frozenset({"developer"})),
         "auditor": Identity("local-auditor", "Auditor", frozenset({"auditor", "manager"})),
         "admin": Identity("local-admin", "Admin", frozenset({"admin"})),
@@ -1219,6 +1328,12 @@ def daemon(
     host: Annotated[str, typer.Option(help="Bind address.")] = "127.0.0.1",
     port: Annotated[int, typer.Option(help="Listen port.")] = 8090,
     harness: Annotated[str | None, typer.Option(help="Harness for started runs.")] = None,
+    enqueue: Annotated[
+        bool,
+        typer.Option(
+            "--enqueue", help="Enqueue triggered runs into the job queue for `asac worker`."
+        ),
+    ] = False,
 ) -> None:
     """Serve the webhook receiver (POST /webhooks/jira, HMAC via ASAC_WEBHOOK_SECRET)."""
     from asac.daemon.app import create_app
@@ -1226,7 +1341,13 @@ def daemon(
     if not os.environ.get("ASAC_WEBHOOK_SECRET"):
         typer.echo("error: ASAC_WEBHOOK_SECRET is not set", err=True)
         raise typer.Exit(1)
-    _serve(create_app(file, harness), host, port)
+    q = _jobs_for(file) if enqueue else None
+    proj_id = os.environ.get("ASAC_PROJECT") or None
+    try:
+        _serve(create_app(file, harness, queue=q, project_id=proj_id), host, port)
+    finally:
+        if q is not None:
+            q.close()
 
 
 @app.command()
@@ -1287,3 +1408,329 @@ def doctor(file: ManifestOpt = Path("asac.yaml")) -> None:
         failed = failed or (not c.ok and c.required)
     if failed:
         raise typer.Exit(EXIT_ERROR)
+
+
+@app.command(hidden=True)
+def verify(
+    target: Annotated[str, typer.Argument(help="Branch or commit sha to verify.")],
+    repo: Annotated[Path, typer.Option("--repo", help="Git repository path.")] = Path("."),
+    base: Annotated[
+        str, typer.Option("--base", "--protected", help="Protected branch holding the rules.")
+    ] = "main",
+    pipeline: PipelineOpt = None,
+    run_id: Annotated[str | None, typer.Option("--run-id", help="Expected run id.")] = None,
+    bundle: Annotated[
+        Path | None, typer.Option("--bundle", help="Signed governance bundle JSON.")
+    ] = None,
+    pubkey: Annotated[
+        Path | None, typer.Option("--pubkey", help="Ed25519 public key PEM for --bundle.")
+    ] = None,
+    project_id: Annotated[
+        str, typer.Option("--project-id", help="Project id for signed attestation.")
+    ] = "default",
+    tenant_id: Annotated[
+        str, typer.Option("--tenant-id", help="Tenant id for signed attestation.")
+    ] = "default",
+    trace_run: Annotated[
+        str | None,
+        typer.Option("--trace-run", help="Verify trace ref refs/asac/trace/<run> and anchor head."),
+    ] = None,
+    sign_key: Annotated[
+        Path | None,
+        typer.Option("--sign-key", help="Ed25519 private key PEM to sign a DSSE attestation."),
+    ] = None,
+    key_id: Annotated[str, typer.Option("--key-id", help="Key id for --sign-key.")] = "org-default",
+    attestation_out: Annotated[
+        Path | None,
+        typer.Option("--attestation-out", help="Write signed DSSE attestation JSON here."),
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit machine-readable report.")] = False,
+) -> None:
+    """Replay step checks on TARGET using rules from the protected branch (exit 0/3/1)."""
+    from asac.attest import (
+        AttestationError,
+        TraceError,
+        build_statement_from_report,
+        compare_trace_to_verdict,
+        read_trace_ref,
+        sign_attestation,
+        verify_trace_chain,
+    )
+    from asac.engine.verify import VerifyError, verify_ref
+
+    repo_path = repo.resolve()
+    try:
+        report = verify_ref(
+            repo_path,
+            target,
+            protected_ref=base,
+            pipeline_name=pipeline,
+            run_id=run_id,
+            bundle_path=bundle,
+            pubkey_path=pubkey,
+        )
+    except VerifyError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+
+    trace_head: str | None = None
+    trace_errors: list[str] = []
+    if trace_run is not None:
+        try:
+            trace = read_trace_ref(repo_path, trace_run)
+        except TraceError as exc:
+            trace_errors.append(f"verify.trace_invalid: {exc}")
+        else:
+            tv = verify_trace_chain(trace)
+            trace_head = tv.trace_head
+            trace_errors.extend(tv.errors)
+            trace_errors.extend(compare_trace_to_verdict(trace, report))
+
+    if sign_key is not None:
+        try:
+            stmt = build_statement_from_report(
+                report,
+                project_id=project_id,
+                tenant_id=tenant_id,
+                trace_head=trace_head,
+            )
+            signed = sign_attestation(stmt, sign_key.read_bytes(), key_id=key_id)
+        except (OSError, AttestationError) as exc:
+            typer.echo(f"error: attestation signing failed: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
+        if attestation_out is not None:
+            attestation_out.parent.mkdir(parents=True, exist_ok=True)
+            attestation_out.write_text(signed.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+    payload = report.to_dict()
+    if trace_head is not None or trace_errors:
+        payload["trace_head"] = trace_head
+        payload["trace_errors"] = trace_errors
+    if as_json:
+        typer.echo(json.dumps(payload, indent=2))
+    else:
+        status_word = "VERIFIED" if (report.verified and not trace_errors) else "FAILED"
+        typer.echo(
+            f"{status_word} {report.target_sha[:8]} (rules {report.rules_sha[:8]}"
+            + (f", bundle {report.bundle_sha256[:12]}" if report.bundle_sha256 else "")
+            + ")"
+        )
+        for fail in [*report.failures, *trace_errors]:
+            typer.echo(f"  fail  {fail}", err=True)
+        for s in report.steps:
+            mark = "ok  " if s.passed else "FAIL"
+            sha = s.commit_sha[:8] if s.commit_sha else "missing"
+            typer.echo(f"  {mark}  {s.step_id:<16} {sha}")
+            for f in s.failures:
+                typer.echo(f"        {f}", err=True)
+    final_code = EXIT_BLOCKED if trace_errors else report.exit_code
+    raise typer.Exit(final_code)
+
+
+attest_app = typer.Typer(
+    help="Verify signed in-toto/DSSE attestations and hash-chained traces.", no_args_is_help=True
+)
+app.add_typer(attest_app, name="attest", hidden=True)
+
+
+@attest_app.command("verify")
+def attest_verify(
+    attestation: Annotated[Path, typer.Argument(help="Signed DSSE attestation JSON file.")],
+    pubkey: Annotated[Path, typer.Option("--pubkey", help="Organisation Ed25519 public key PEM.")],
+    sha: Annotated[str | None, typer.Option("--sha", help="Expected commit sha.")] = None,
+    bundle_sha: Annotated[
+        str | None, typer.Option("--bundle-sha", help="Expected bundle sha256.")
+    ] = None,
+    trace_head: Annotated[
+        str | None, typer.Option("--trace-head", help="Expected anchored trace head.")
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit verified statement JSON.")] = False,
+) -> None:
+    """Verify a signed ASAC attestation against an organisation public key (exit 0/3/1)."""
+    from asac.attest import AttestationError, SignedAttestation, verify_attestation
+
+    try:
+        env = SignedAttestation.model_validate_json(attestation.read_text(encoding="utf-8"))
+        pub = pubkey.read_bytes()
+    except Exception as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    try:
+        stmt = verify_attestation(
+            env,
+            pub,
+            expected_sha=sha,
+            expected_bundle_sha=bundle_sha,
+            expected_trace_head=trace_head,
+        )
+    except AttestationError as exc:
+        typer.echo(f"INVALID: {exc}", err=True)
+        raise typer.Exit(EXIT_BLOCKED) from None
+    if as_json:
+        typer.echo(stmt.model_dump_json(indent=2, by_alias=True))
+    else:
+        p = stmt.predicate
+        typer.echo(f"VALID {p.project_id} {p.commit_sha[:8]} (rules {p.rules_sha[:8]})")
+    raise typer.Exit(EXIT_OK)
+
+
+eval_app = typer.Typer(
+    help="Run configuration evaluation suites (evals/*.json).", no_args_is_help=True
+)
+app.add_typer(eval_app, name="eval", hidden=True)
+
+
+@eval_app.command("run")
+def eval_run(
+    file: ManifestOpt = Path("asac.yaml"),
+    eval_dir: Annotated[Path | None, typer.Option("--dir", help="Eval cases folder.")] = None,
+    harness: Annotated[str, typer.Option("--harness", help="Harness for eval runs.")] = "fake",
+    baseline: Annotated[
+        Path | None, typer.Option("--baseline", help="Previous eval report JSON for delta.")
+    ] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="Write JSON report to path.")] = None,
+    min_pass_rate: Annotated[
+        float, typer.Option("--min-pass-rate", help="Minimum pass rate required (0.0-1.0).")
+    ] = 1.0,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit JSON report.")] = False,
+) -> None:
+    """Execute evals/*.json in disposable worktrees and compute eval_pass_rate."""
+    from asac.engine.evals import EvalError, run_evals
+    from asac.governance.evidence import EvalPassRatePayload
+
+    base_payload: EvalPassRatePayload | None = None
+    if baseline is not None:
+        try:
+            raw = json.loads(baseline.read_text(encoding="utf-8"))
+            base_payload = EvalPassRatePayload.model_validate(raw.get("summary", raw))
+        except Exception as exc:
+            typer.echo(f"error: cannot read baseline '{baseline}': {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
+    try:
+        report = run_evals(
+            file.resolve().parent,
+            eval_dir,
+            harness=harness,
+            baseline=base_payload,
+        )
+    except EvalError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    if as_json:
+        typer.echo(json.dumps(report.to_dict(), indent=2))
+    else:
+        p = report.payload
+        delta_s = f" (delta {p.delta:+.2%})" if p.delta is not None else ""
+        typer.echo(
+            f"evals: {p.passed}/{p.total} passed ({p.pass_rate:.0%}){delta_s} "
+            f"cost=${p.cost_usd:.4f} duration={p.duration_seconds:.2f}s"
+        )
+        for c in report.cases:
+            mark = "ok  " if c.passed else "FAIL"
+            typer.echo(f"  {mark}  {c.case_id:<20} exit={c.exit_code}")
+            for r in c.reasons:
+                typer.echo(f"        {r}", err=True)
+    raise typer.Exit(EXIT_OK if report.payload.pass_rate >= min_pass_rate else EXIT_BLOCKED)
+
+
+registry_app = typer.Typer(
+    help="Search, publish, and install signed skills, hooks, providers, and templates.",
+    no_args_is_help=True,
+)
+app.add_typer(registry_app, name="registry", hidden=True)
+
+
+@registry_app.command("search")
+def registry_search(
+    query: Annotated[str, typer.Argument(help="Search query (empty lists all).")] = "",
+    root: Annotated[Path, typer.Option("--registry", help="Local registry root directory.")] = Path(
+        ".asac-registry"
+    ),
+    kind: Annotated[
+        str | None, typer.Option("--kind", help="Filter by kind: skill|hook|provider|template.")
+    ] = None,
+) -> None:
+    """List artifacts matching QUERY in the enterprise registry."""
+    from asac.adapters.registry_fs import ArtifactKind, FilesystemRegistry
+
+    reg = FilesystemRegistry(root)
+    k: ArtifactKind | None = None
+    if kind is not None:
+        if kind not in ("skill", "hook", "provider", "template"):
+            typer.echo(f"error: unknown kind '{kind}'", err=True)
+            raise typer.Exit(EXIT_ERROR)
+        k = kind  # type: ignore[assignment]
+    for ref in reg.search(query, kind=k):
+        typer.echo(ref)
+
+
+@registry_app.command("publish")
+def registry_publish(
+    source_dir: Annotated[Path, typer.Argument(help="Directory containing the artifact files.")],
+    ref: Annotated[str, typer.Argument(help="Target ref, e.g. platform/sec-review@1.0.0.")],
+    root: Annotated[Path, typer.Option("--registry", help="Local registry root directory.")] = Path(
+        ".asac-registry"
+    ),
+    kind: Annotated[
+        str, typer.Option("--kind", help="Artifact kind: skill|hook|provider|template.")
+    ] = "skill",
+    description: Annotated[str, typer.Option("--description", help="Short description.")] = "",
+    sign_key: Annotated[
+        Path | None, typer.Option("--sign-key", help="Ed25519 private key PEM to sign entry.")
+    ] = None,
+    key_id: Annotated[str, typer.Option("--key-id", help="Signing key id.")] = "org-registry",
+) -> None:
+    """Publish a content-addressed (and optionally Ed25519-signed) artifact to the registry."""
+    from asac.adapters.registry_fs import ArtifactKind, FilesystemRegistry, RegistryError
+
+    if kind not in ("skill", "hook", "provider", "template"):
+        typer.echo(f"error: unknown kind '{kind}'", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    k: ArtifactKind = kind  # type: ignore[assignment]
+    reg = FilesystemRegistry(root)
+    try:
+        res = reg.publish(
+            str(source_dir),
+            ref,
+            kind=k,
+            description=description,
+            sign_key_pem=sign_key.read_bytes() if sign_key is not None else None,
+            key_id=key_id,
+        )
+    except (OSError, RegistryError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    typer.echo(f"published {res.ref} {res.digest}")
+
+
+@registry_app.command("install")
+def registry_install(
+    ref: Annotated[str, typer.Argument(help="Artifact ref (optionally with #sha256:...).")],
+    dest: Annotated[Path, typer.Option("--dest", help="Destination directory.")],
+    root: Annotated[Path, typer.Option("--registry", help="Local registry root directory.")] = Path(
+        ".asac-registry"
+    ),
+    digest: Annotated[str | None, typer.Option("--digest", help="Expected sha256 digest.")] = None,
+    pubkey: Annotated[
+        Path | None, typer.Option("--pubkey", help="Ed25519 public key PEM to require signature.")
+    ] = None,
+) -> None:
+    """Verify digest/signature and install an artifact into DEST."""
+    from asac.adapters.registry_fs import FilesystemRegistry, RegistryError
+
+    reg = FilesystemRegistry(root)
+    try:
+        res = reg.install(
+            ref,
+            dest,
+            expected_digest=digest,
+            public_key_pem=pubkey.read_bytes() if pubkey is not None else None,
+            require_signature=pubkey is not None,
+        )
+    except (OSError, RegistryError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_BLOCKED) from None
+    typer.echo(f"installed {res.ref} ({res.digest}) -> {res.path}")

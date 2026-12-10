@@ -1,6 +1,6 @@
 # CLI reference
 
-Every command is listed in `asac --help` except `portal`, `daemon` and `project`, which are described [below](#portal-daemon-and-projects). What is proven and what is not: [Status](../project/status.md).
+Every command is listed in `asac --help` except `portal`, `daemon`, `project`, `verify`, `attest`, `eval` and `registry`, which are described [below](#portal-daemon-and-projects). What is proven and what is not: [Status](../project/status.md).
 
 Every command that reads the project takes `--file/-f <asac.yaml>` (default `./asac.yaml`).
 
@@ -8,9 +8,9 @@ Every command that reads the project takes `--file/-f <asac.yaml>` (default `./a
 
 | Command | What it does |
 |---|---|
-| `asac init [path]` | Create `asac.yaml` and `.asac/` (`policies`, `hooks`, `knowledge`, `instructions`), detecting the project's stack. `--template minimal` (default) writes an empty valid manifest and nothing else. `--template feature` writes a project that validates and reaches its first gate: a two-step pipeline (`requirements`, `development`), two skills, an instruction, three hooks (`no-secrets`, `spec-present`, `tests-green`), `asac.vars.yaml.example`, and a `.gitignore` with `asac.vars.yaml` and `.asac-state/`. `--name` sets the workspace name, `--force` replaces files that already exist (without it, `init` refuses and changes nothing). On a stack other than Python it says to edit `.asac/hooks/tests-green.sh` |
+| `asac init [path]` | Create `asac.yaml` and `.asac/` (`policies`, `hooks`, `knowledge`, `instructions`), detecting the project's stack. `--template minimal` (default) writes an empty valid manifest and nothing else. `--template feature` writes a two-step feature pipeline (`requirements`, `development`). `--template bugfix-tdd` writes a three-step TDD bugfix Golden Path (`reproduce` → `fix` with `scope.denyWritePaths: ["tests/**"]` → read-only `verify`). `--name` sets the workspace name, `--force` replaces files that already exist |
 | `asac doctor` | Check git, opa, node (>= 22.12), srt and claude, and that the project is a clean git repository. Says how to fix each failure; exit 1 if a required one fails |
-| `asac validate` | Check the manifest: syntax, unknown or duplicated keys, cross-references, `var.*`, Rego policies, mode and harness compatibility. Each problem carries a code (`ASAC001` to `ASAC028`; `ASAC028`: a `delegate` step with no `execution.runner`). `--json`, `--vars <file>` |
+| `asac validate` | Check the manifest: syntax, unknown or duplicated keys, cross-references, `var.*`, Rego policies, mode and harness compatibility, and conditional graph cycles. Each problem carries a code (`ASAC001` to `ASAC030`; `ASAC028`: a `delegate` step with no `execution.runner`; `ASAC029`: signed governance bundle signature/expiry/strict-merge violation; `ASAC030`: invalid conditional graph target, unsafe `when`, or cycle without `maxVisits`). `--json`, `--vars <file>`, `--bundle <file> --pubkey <pem>` |
 | `asac vars check` | Fail (exit 1) if a declared variable without a default has no value. Works before `asac.vars.yaml` exists: each such variable is listed as `missing: <name>` |
 | `asac vars diff` | List missing variables (exit 1) and unused ones. Reserved keys are never unused |
 
@@ -19,10 +19,10 @@ Every command that reads the project takes `--file/-f <asac.yaml>` (default `./a
 | Command | What it does |
 |---|---|
 | `asac plan` | Show the step order, gates and estimated tokens. Changes nothing. `--json` |
-| `asac apply` | Create a run, its worktree and its branch `asac/<run>`, then execute the pipeline until a gate or the end. `-p <pipeline>`, `--run-id`, `--harness`. Exit 2 at a gate: it never waits unless `--watch` |
+| `asac apply` | Create a run, its worktree and its branch `asac/<run>`, then execute the pipeline until a gate or the end. `-p <pipeline>`, `--run-id`, `--harness`, `--request <text\|@file>` (written into the worktree as `REQUEST.md` with its digest in the audit). Exit 2 at a gate: it never waits unless `--watch` |
 | `asac apply --resume <run>` | Continue a run where it stopped. `--reopen` first reopens the rejected gate |
 | `asac apply --watch [--poll <s>]` | Stay in the foreground and continue after each decision until the run ends |
-| `asac apply --enqueue` | Put a new run in the job queue for a worker and run nothing. Prints the job number. Takes `-p`, `--run-id`, `--harness`; not combinable with `--watch`, `--resume`, `--reopen` |
+| `asac apply --enqueue` | Put a new run in the job queue for a worker and run nothing. Prints the job number. Takes `-p`, `--run-id`, `--harness`, `--request`; not combinable with `--watch`, `--resume`, `--reopen` |
 | `asac worker` | Take the queued runs and run them, one at a time, until stopped. `--once` handles the jobs that are due and stops; `--poll <s>` is the wait when the queue is empty. See [Delegated steps and the worker](../guides/delegate.md) |
 | `asac run [step]` | Create a run and execute it, with the same exit codes as `apply`. With a step name, run only that step, after checking its dependencies and required evidence |
 | `asac submit <run>` | Hand back the step you did by hand (no `autorun`). Its checks run; on failure nothing is recorded and the step returns to you with the reason; on success it goes to its gate. `--by <name>` is recorded |
@@ -56,14 +56,18 @@ Services, not steps of a run. They answer to their name and are left out of `asa
 | Command | What it does |
 |---|---|
 | `asac portal` | Serve the web portal and its API. `--local` is for one developer: it serves the project of `./asac.yaml` on this machine, with no sign-in, and refuses any address but `127.0.0.1`. Without it, set `ASAC_OIDC_*` (or `ASAC_ENV=dev` for a trial) and register projects with `--project ID=PATH`, repeatable. `--data`, `--host`, `--port` |
-| `asac daemon` | Serve the webhook receiver for Jira, GitHub and GitLab issue events. `ASAC_WEBHOOK_SECRET` checks the signature. `--host`, `--port`, `--file` |
+| `asac daemon` | Serve the webhook receiver for Jira, GitHub and GitLab issue events. `ASAC_WEBHOOK_SECRET` checks the signature. `--host`, `--port`, `--file`, `--enqueue` (queue triggered runs for `asac worker`) |
 | `asac project add`, `list`, `archive` | Manage the projects of a portal database without the web interface |
+| `asac verify <ref>` | Independently verify a branch or commit against the rules from the protected branch (`--base` / `--protected`, default `main`), checking rule tampering, step commits, and replaying `pre_tool` + `post_step` hooks. Optional `--bundle <file> --pubkey <pem>`, `--trace-run <run>`, `--sign-key <pem> --attestation-out <file>`, `--project-id`, `--tenant-id`, `--pipeline`, `--repo`, `--json`. Exits `0` (verified), `3` (violation), or `1` (error) |
+| `asac attest verify <file>` | Verify a signed DSSE/in-toto v1 attestation against `--pubkey <pem>` (and optional `--sha`, `--bundle-sha`, `--trace-head`), enforcing P8 replayed evidence for `automated` gates. Exits `0` (valid), `3` (invalid), or `1` (error) |
+| `asac eval run` | Run YAML non-regression eval cases (`--dir`) in disposable workspaces and report a verified `eval_pass_rate` summary (`--baseline`, `--min-pass-rate`, `--out`, `--json`). Exits `3` if below threshold |
+| `asac registry search\|publish\|install` | Manage content-addressed, SHA-256 verified, and optionally Ed25519-signed skills, hooks, providers, and templates in a local registry (`--registry`, `--kind`, `--sign-key`, `--pubkey`, `--digest`, `--dest`) |
 
-See [Portal and daemon](portal.md) and [Deployment](../guides/deployment.md).
+See [Portal and daemon](portal.md), [Central Verification in CI](../guides/verification-ci.md) and [Deployment](../guides/deployment.md).
 
 ## Not available
 
-`asac provider install`, `asac registry search` and `asac skill publish` do not exist: there is no registry. See [Status](../project/status.md).
+Remote OCI registry push/pull (`asac provider install`, `asac skill publish` aliases) is not built yet; use the local signed registry (`asac registry`). See [Status](../project/status.md).
 
 ## Exit codes
 

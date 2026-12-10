@@ -16,6 +16,8 @@ class Repo:
         self.commits: dict[str, dict[str, str]] = {}
         self.branches: dict[str, str] = {}
         self.prs: list[dict[str, str]] = []
+        self.merged: set[int] = set()
+        self.statuses: dict[str, list[dict[str, object]]] = {}
         self.n = 0
         self.token_seen: set[str] = set()
         self.commit("main", {"asac.yaml": "version: 1\n"})
@@ -81,9 +83,37 @@ def github(repo: Repo) -> httpx.MockTransport:
             repo.prs.append({"head": body["head"], "base": body["base"]})
             n = len(repo.prs)
             return _json(201, _pr(n, repo.prs[-1]))
+        if m := re.fullmatch(r"/repos/o/r/pulls/(\d+)/merge", path):
+            i = int(m[1])
+            if i > len(repo.prs):
+                return _json(404, {})
+            pr = repo.prs[i - 1]
+            cur = repo.branches.get(pr["head"], "")
+            if body.get("sha") and body["sha"] != cur:
+                return _json(409, {"message": "Head branch was modified"})
+            repo.merged.add(i)
+            repo.branches[pr["base"]] = cur
+            return _json(200, {"merged": True, "sha": cur})
+        if m := re.fullmatch(r"/repos/o/r/statuses/([0-9a-f]{40})", path):
+            row: dict[str, object] = {
+                "state": body["state"],
+                "context": body["context"],
+                "description": body.get("description", ""),
+                "target_url": body.get("target_url"),
+                "creator": {"login": "asac-verifier"},
+            }
+            repo.statuses.setdefault(m[1], []).append(row)
+            return _json(201, row)
+        if m := re.fullmatch(r"/repos/o/r/commits/([0-9a-f]{40})/statuses", path):
+            return _json(200, list(reversed(repo.statuses.get(m[1], []))))
         if m := re.fullmatch(r"/repos/o/r/pulls/(\d+)", path):
             i = int(m[1])
-            return _json(200, _pr(i, repo.prs[i - 1])) if i <= len(repo.prs) else _json(404, {})
+            if i > len(repo.prs):
+                return _json(404, {})
+            out = _pr(i, repo.prs[i - 1])
+            if i in repo.merged:
+                out = {**out, "state": "closed", "merged_at": "2026-01-01T00:00:00Z"}
+            return _json(200, out)
         return _json(404, {})
 
     return httpx.MockTransport(handle)
@@ -133,19 +163,51 @@ def gitlab(repo: Repo) -> httpx.MockTransport:
             return _json(201, {"id": sha})
         if path == "/projects/g/r/merge_requests" and req.method == "POST":
             repo.prs.append({"head": body["source_branch"], "base": body["target_branch"]})
-            return _json(201, _mr(len(repo.prs), repo.prs[-1]))
+            return _json(201, _mr(len(repo.prs), repo.prs[-1], False))
+        if m := re.fullmatch(r"/projects/g/r/merge_requests/(\d+)/merge", path):
+            i = int(m[1])
+            if i > len(repo.prs):
+                return _json(404, {})
+            pr = repo.prs[i - 1]
+            cur = repo.branches.get(pr["head"], "")
+            if body.get("sha") and body["sha"] != cur:
+                return _json(409, {"message": "SHA does not match HEAD"})
+            repo.merged.add(i)
+            repo.branches[pr["base"]] = cur
+            return _json(200, _mr(i, pr, True))
+        if m := re.fullmatch(r"/projects/g/r/statuses/([0-9a-f]{40})", path):
+            row = {
+                "status": body["state"],
+                "name": body["name"],
+                "description": body.get("description", ""),
+                "target_url": body.get("target_url"),
+                "author": {"username": "asac-verifier"},
+            }
+            repo.statuses.setdefault(m[1], []).append(row)
+            return _json(201, row)
+        if m := re.fullmatch(r"/projects/g/r/repository/commits/([0-9a-f]{40})/statuses", path):
+            return _json(200, list(repo.statuses.get(m[1], [])))
         if m := re.fullmatch(r"/projects/g/r/merge_requests/(\d+)", path):
             i = int(m[1])
-            return _json(200, _mr(i, repo.prs[i - 1])) if i <= len(repo.prs) else _json(404, {})
+            return (
+                _json(200, _mr(i, repo.prs[i - 1], i in repo.merged))
+                if i <= len(repo.prs)
+                else _json(404, {})
+            )
         return _json(404, {})
 
     return httpx.MockTransport(handle)
 
 
-def _mr(n: int, pr: dict[str, str]) -> dict[str, object]:
-    return {"iid": n, "web_url": f"https://x/mr/{n}", "state": "opened",
-            "source_branch": pr["head"], "target_branch": pr["base"],
-            "author": {"username": "svc"}}  # fmt: skip
+def _mr(n: int, pr: dict[str, str], merged: bool = False) -> dict[str, object]:
+    return {
+        "iid": n,
+        "web_url": f"https://x/mr/{n}",
+        "state": "merged" if merged else "opened",
+        "source_branch": pr["head"],
+        "target_branch": pr["base"],
+        "author": {"username": "svc"},
+    }
 
 
 def gitea(repo: Repo) -> httpx.MockTransport:
@@ -181,11 +243,38 @@ def gitea(repo: Repo) -> httpx.MockTransport:
         if path == "/repos/o/r/pulls" and req.method == "POST":
             repo.prs.append({"head": body["head"], "base": body["base"]})
             return _json(201, _pr(len(repo.prs), repo.prs[-1]) | {"merged": False})
+        if m := re.fullmatch(r"/repos/o/r/pulls/(\d+)/merge", path):
+            i = int(m[1])
+            if i > len(repo.prs):
+                return _json(404, {})
+            pr = repo.prs[i - 1]
+            cur = repo.branches.get(pr["head"], "")
+            if body.get("head_commit_id") and body["head_commit_id"] != cur:
+                return _json(409, {})
+            repo.merged.add(i)
+            repo.branches[pr["base"]] = cur
+            return httpx.Response(200)
+        if m := re.fullmatch(r"/repos/o/r/statuses/([0-9a-f]{40})", path):
+            row = {
+                "status": body["state"],
+                "context": body["context"],
+                "description": body.get("description", ""),
+                "target_url": body.get("target_url"),
+                "creator": {"login": "asac-verifier"},
+            }
+            repo.statuses.setdefault(m[1], []).append(row)
+            return _json(201, row)
+        if m := re.fullmatch(r"/repos/o/r/commits/([0-9a-f]{40})/statuses", path):
+            return _json(200, list(reversed(repo.statuses.get(m[1], []))))
         if m := re.fullmatch(r"/repos/o/r/pulls/(\d+)", path):
             i = int(m[1])
             if i > len(repo.prs):
                 return _json(404, {})
-            return _json(200, _pr(i, repo.prs[i - 1]) | {"merged": False})
+            merged = i in repo.merged
+            out = _pr(i, repo.prs[i - 1]) | {"merged": merged}
+            if merged:
+                out = {**out, "state": "closed", "merged_at": "2026-01-01T00:00:00Z"}
+            return _json(200, out)
         return _json(404, {})
 
     return httpx.MockTransport(handle)
@@ -224,22 +313,55 @@ def bitbucket(repo: Repo) -> httpx.MockTransport:
             return httpx.Response(201)
         if path == "/repositories/w/r/pullrequests" and req.method == "POST":
             body = json.loads(req.content)
-            repo.prs.append({"head": body["source"]["branch"]["name"],
-                             "base": body["destination"]["branch"]["name"]})  # fmt: skip
-            return _json(201, _bb_pr(len(repo.prs), repo.prs[-1]))
+            repo.prs.append(
+                {
+                    "head": body["source"]["branch"]["name"],
+                    "base": body["destination"]["branch"]["name"],
+                }
+            )
+            return _json(201, _bb_pr(len(repo.prs), repo.prs[-1], False))
+        if m := re.fullmatch(r"/repositories/w/r/pullrequests/(\d+)/merge", path):
+            i = int(m[1])
+            if i > len(repo.prs):
+                return _json(404, {})
+            pr = repo.prs[i - 1]
+            repo.merged.add(i)
+            repo.branches[pr["base"]] = repo.branches.get(pr["head"], "")
+            return _json(200, _bb_pr(i, pr, True))
+        if m := re.fullmatch(r"/repositories/w/r/commit/([0-9a-f]{40})/statuses/build", path):
+            body = json.loads(req.content)
+            row = {
+                "state": body["state"],
+                "key": body["key"],
+                "description": body.get("description", ""),
+                "url": body.get("url"),
+                "creator": "asac-verifier",
+            }
+            repo.statuses.setdefault(m[1], []).append(row)
+            return _json(201, row)
+        if m := re.fullmatch(r"/repositories/w/r/commit/([0-9a-f]{40})/statuses", path):
+            return _json(200, {"values": list(repo.statuses.get(m[1], []))})
         if m := re.fullmatch(r"/repositories/w/r/pullrequests/(\d+)", path):
             i = int(m[1])
-            return _json(200, _bb_pr(i, repo.prs[i - 1])) if i <= len(repo.prs) else _json(404, {})
+            return (
+                _json(200, _bb_pr(i, repo.prs[i - 1], i in repo.merged))
+                if i <= len(repo.prs)
+                else _json(404, {})
+            )
         return _json(404, {})
 
     return httpx.MockTransport(handle)
 
 
-def _bb_pr(n: int, pr: dict[str, str]) -> dict[str, object]:
-    return {"id": n, "state": "OPEN", "links": {"html": {"href": f"https://x/pr/{n}"}},
-            "source": {"branch": {"name": pr["head"]}},
-            "destination": {"branch": {"name": pr["base"]}},
-            "author": {"nickname": "svc"}}  # fmt: skip
+def _bb_pr(n: int, pr: dict[str, str], merged: bool = False) -> dict[str, object]:
+    return {
+        "id": n,
+        "state": "MERGED" if merged else "OPEN",
+        "links": {"html": {"href": f"https://x/pr/{n}"}},
+        "source": {"branch": {"name": pr["head"]}},
+        "destination": {"branch": {"name": pr["base"]}},
+        "author": {"nickname": "svc"},
+    }
 
 
 def azure(repo: Repo) -> httpx.MockTransport:
@@ -284,19 +406,44 @@ def azure(repo: Repo) -> httpx.MockTransport:
             }
             return _json(201, {"commits": [{"commitId": sha}]})
         if path == root + "/pullrequests" and req.method == "POST":
-            repo.prs.append({"head": body["sourceRefName"].removeprefix("refs/heads/"),
-                             "base": body["targetRefName"].removeprefix("refs/heads/")})  # fmt: skip  # noqa: E501
-            return _json(201, _az_pr(len(repo.prs), repo.prs[-1]))
+            repo.prs.append(
+                {
+                    "head": body["sourceRefName"].removeprefix("refs/heads/"),
+                    "base": body["targetRefName"].removeprefix("refs/heads/"),
+                }
+            )
+            return _json(201, _az_pr(len(repo.prs), repo.prs[-1], False))
+        if m := re.fullmatch(root + r"/commits/([0-9a-f]{40})/statuses", path):
+            if req.method == "POST":
+                row = {
+                    "state": body["state"],
+                    "context": body["context"],
+                    "description": body.get("description", ""),
+                    "targetUrl": body.get("targetUrl"),
+                    "creator": {"uniqueName": "asac-verifier"},
+                }
+                repo.statuses.setdefault(m[1], []).append(row)
+                return _json(201, row)
+            return _json(200, {"value": list(repo.statuses.get(m[1], []))})
         if m := re.fullmatch(root + r"/pullrequests/(\d+)", path):
             i = int(m[1])
-            return _json(200, _az_pr(i, repo.prs[i - 1])) if i <= len(repo.prs) else _json(404, {})
+            if i > len(repo.prs):
+                return _json(404, {})
+            pr = repo.prs[i - 1]
+            if req.method == "PATCH" and body.get("status") == "completed":
+                repo.merged.add(i)
+                repo.branches[pr["base"]] = repo.branches.get(pr["head"], "")
+            return _json(200, _az_pr(i, pr, i in repo.merged))
         return _json(404, {})
 
     return httpx.MockTransport(handle)
 
 
-def _az_pr(n: int, pr: dict[str, str]) -> dict[str, object]:
-    return {"pullRequestId": n, "status": "active",
-            "sourceRefName": f"refs/heads/{pr['head']}",
-            "targetRefName": f"refs/heads/{pr['base']}",
-            "createdBy": {"uniqueName": "svc"}}  # fmt: skip
+def _az_pr(n: int, pr: dict[str, str], merged: bool = False) -> dict[str, object]:
+    return {
+        "pullRequestId": n,
+        "status": "completed" if merged else "active",
+        "sourceRefName": f"refs/heads/{pr['head']}",
+        "targetRefName": f"refs/heads/{pr['base']}",
+        "createdBy": {"uniqueName": "svc"},
+    }

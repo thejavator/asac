@@ -26,3 +26,13 @@ runner_kind: docker         # les étapes `mode: delegate` tournent dans un cont
 runner_image: asac-agent:0.1.0
 runner_network: asac-egress # un réseau Docker que VOUS réglez pour joindre la passerelle du modèle
 runner_env: ANTHROPIC_API_KEY,ANTHROPIC_BASE_URL
+
+# ── Livraison automatique Ticket -> MR/PR -> Gate de fusion (Parcours C) ──
+deliver: false              # true : pousse asac/<run>, ouvre la MR/PR et la gate gate_<run>__merge
+merge_role: tech_lead
+# forge_kind: gitlab        # ou github, gitea, forgejo, bitbucket, azure_devops
+# forge_repo: shop/spring-angular-postgres
+# forge_token: ${vault.forge/token}
+# tracker_kind: jira
+# tracker_url: https://jira.example.com
+# tracker_token: ${vault.jira/api-key}

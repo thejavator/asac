@@ -1,0 +1,7 @@
+{
+  "id": "real-tools-spec-guard",
+  "description": "Blocks at requirements when SPEC.md is missing (step-scope hook active)",
+  "pipeline": "feature",
+  "request": "Add priority field to tasks in app/",
+  "expected_exit": 3
+}
