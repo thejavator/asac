@@ -70,7 +70,7 @@ instructions:
   - ref: .asac/instructions/conventions.md
 
 budgets:
-  per_run:  { tokens: 500000, cost_usd: 10.0, wall_clock: 1h }
+  per_run:  { tokens: 2000000, cost_usd: 10.0, wall_clock: 1h }
   per_step: { iterations: 3 }
 
 hooks:
