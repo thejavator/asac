@@ -1,0 +1,73 @@
+asac:
+  spec: "0.4"
+  workspace: billing-api
+
+variables:
+  tool:
+    type: harness
+    description: "AI tool: claude-code, codex, cursor, bob, antigravity"
+    default: claude-code
+
+providers:
+  llm:
+    source: asac/claude
+    version: "~> 1.0"
+    config: {}
+
+capabilities:
+  specification_engineering:
+    description: Define billing API contract changes (openapi:billing-v2)
+    evidence: [spec_reviewed]
+  implementation:
+    description: Implement billing API endpoint and unit tests
+    evidence: [tests_green]
+  code_review:
+    description: Independent readonly API review
+    evidence: [review_signed]
+
+evidenceTypes:
+  spec_reviewed: { description: API contract SPEC approved by PO }
+  tests_green:   { description: Billing API test suite green }
+  review_signed: { description: Tech lead review approved }
+
+skills:
+  spec:   { ref: .asac/skills/spec.md,   fulfils: specification_engineering }
+  dev:    { ref: .asac/skills/dev.md,    fulfils: implementation }
+  review: { ref: .asac/skills/review.md, fulfils: code_review }
+
+agents:
+  analyst:   { skill: spec,   provider: llm, harness: var.tool }
+  developer: { skill: dev,    provider: llm, harness: var.tool }
+  reviewer:  { skill: review, provider: llm, harness: var.tool }
+
+hooks:
+  definitions:
+    tests-green: { run: .asac/hooks/tests-green.sh, on_fail: block }
+
+pipelines:
+  feature:
+    description: Wave 1 provider repo — publishes openapi:billing-v2 contract
+    steps:
+      requirements:
+        capability: specification_engineering
+        agent: analyst
+        mode: assist
+        producesEvidence: [spec_reviewed]
+        gate: { type: human, role: product_owner, timeout: 24h }
+      development:
+        capability: implementation
+        agent: developer
+        mode: assist
+        dependsOn: [requirements]
+        requiresEvidence: [spec_reviewed]
+        producesEvidence: [tests_green]
+        hooks: { post_step: [tests-green] }
+      review:
+        capability: code_review
+        agent: reviewer
+        mode: assist
+        autonomy: readonly
+        dependsOn: [development]
+        requiresEvidence: [tests_green]
+        producesEvidence: [review_signed]
+        gate: { type: human, role: tech_lead, timeout: 24h }
