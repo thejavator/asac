@@ -21,7 +21,8 @@ Quatre choix structurants ont été arrêtés :
 | **Source de vérité `Product`** | **Hybride (Portail par défaut + GitOps optionnel)** : la topologie du Produit vit dans PostgreSQL (auditée, zéro 3ᵉ repo requis) avec export/import YAML, et option « Sync from Git » vers un dépôt catalogue (`asac-product.yaml`, modifications par PR) pour les organisations GitOps. |
 | **Jour 0 (Web)** | **Double mode (D1/D2 + D3)** : depuis le portail, le Tech Lead peut **créer un dépôt neuf** sur la forge (GitHub/GitLab) à partir d'un Golden Path du registre signé, **ou importer un dépôt existant** via une PR d'onboarding (jamais de push direct sur la branche protégée). |
 | **Issues de secours CLI** | **Symétrie complète Web ↔ CLI sous règle R1** : tout run web peut être inspecté, repris en local (`asac checkout`, `take-over` / `fallback: assist`), soumis (`asac submit --remote`), vérifié (`asac verify`) et approuvé (`asac approve --remote`) depuis un terminal, toujours par connexion HTTPS sortante. |
-| **Approche** | Conception formalisée d'abord, puis livraison incrémentale en 4 phases indépendantes (P1 → P4), rétrocompatibles avec `asac.yaml` v0.4 et les parcours A/B/C existants. |
+| **Routage multi-modèle (L4)** | **Décision native ASAC + port `ModelGateway` + sidecar optionnel `asac-llm-proxy`** : ASAC porte les règles de routage SDLC (`routing:`, OPA `routing.rego`, `critic.distinct`), s'ouvre par port vers toute gateway externe (DSI, LiteLLM, Envoy AI Gateway, Bifrost, Bedrock/Vertex), et propose un micro-proxy optionnel de gouvernance (jeton éphémère par étape, zéro clé dans `asac-agent`, DLP, coupe-circuit budget exact, coût *Vérifié* P8). |
+| **Approche** | Conception formalisée d'abord, puis livraison incrémentale en 5 phases indépendantes (P1 → P5), rétrocompatibles avec `asac.yaml` v0.4 et les parcours A/B/C existants. |
 
 ---
 
@@ -225,9 +226,66 @@ Le web est le chemin principal, mais **un développeur ou Tech Lead ne doit jama
 
 ---
 
-## 7. Modèle de données, API et évolutions de la spec
+## 7. Routage multi-modèle, port `ModelGateway` et sidecar `asac-llm-proxy` (L4)
 
-### 7.1 Persistance PostgreSQL (nouvelles tables du plan de contrôle)
+Cette section précise l'architecture d'exécution du lot **L4** ([MOTEUR_WORKFLOW.md § 2 et § 8](MOTEUR_WORKFLOW.md)) en séparant strictement le **plan de décision SDLC** (natif dans ASAC) du **plan de transport HTTP** (ouvert par port vers des gateways externes, éventuellement précédé d'un micro-proxy de gouvernance ASAC).
+
+### 7.1 Séparation des responsabilités
+
+```text
+  Worker ASAC (moteur natif)
+   ├─ 1. Résout routing: (asac.vars.yaml) selon capability / step / sensitivity / tag
+   ├─ 2. Vérifie OPA (routing.rego + providers.rego) & critic.distinct (G6) -> fail-closed
+   ├─ 3. Audite routing.selected et émet un jeton éphémère signé (run_id, step_id, ttl=15m)
+   │
+   ▼  docker run (SEUL ASAC_STEP_TOKEN injecté, AUCUNE clé LLM réelle)
+  asac-agent:0.1.0 (claude-code / codex / cursor / boucle native)
+   │  ANTHROPIC_BASE_URL / OPENAI_BASE_URL -> http://asac-llm-proxy:4000
+   ▼
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │ Sidecar optionnel : asac-llm-proxy (gouvernance uniquement, ~500–800 LOC)  │
+  │  • Vérifie ASAC_STEP_TOKEN et injecte la vraie clé côté serveur (zéro fuite)│
+  │  • Masquage DLP / détection de secrets avant sortie réseau                 │
+  │  • Coupe-circuit budgétaire temps réel (429 dès perStepUsd / perRunUsd)    │
+  │  • Comptage exact tokens & coût réel -> audit ASAC Vérifié (P8)            │
+  └──────────────────────────────────┬─────────────────────────────────────────┘
+                                     │ Port ModelGateway / ModelProvider
+                                     ▼
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │ Adaptateur de transport (au choix de l'entreprise, jamais imposé)          │
+  │  • Direct : Anthropic, OpenAI, Gemini, Bedrock, Vertex, Azure, Ollama/vLLM │
+  │  • Gateway DSI existante : IBM Services Essentials, Kong AI, Apigee, etc.  │
+  │  • Gateway Open Source : LiteLLM Proxy (Docker/PME), Envoy AI Gateway (K8s),│
+  │    Bifrost (Go, Apache-2.0)                                                │
+  └────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 7.2 Ce qui reste 100 % natif dans le moteur ASAC
+- **Feuille de routage déclarative (couche 2, `asac.vars.yaml`)** : associe `(capability, step, agent, sensitivity, tag)` → `(provider, model, effort, region)` + chaîne de `fallback` et plafonds `costCap` (`perStepUsd`, `perRunUsd`, `perProjectUsdMonth`, G5).
+- **Politique OPA (`routing.rego` / `providers.rego`)** : croise classification des données (`confidential`, `internal`, `public`) et résidence géographique. Tout fallback hors liste autorisée est refusé (**fail-closed**, le run passe en `needs_attention`).
+- **Garantie `critic.distinct` (G6)** : vérifie à l'exécution que le critique (`review`) n'utilise pas le même fournisseur/modèle que l'auteur (`development`) ; sinon arrêt `critic.not_distinct`.
+- **Audit chaîné** : `routing.selected`, `routing.fallback` (avec raison : `429`, `5xx`, timeout, quota — jamais sur erreur applicative `400`/`413`).
+
+### 7.3 Choix assumé : ne pas réinventer une gateway LLM générique
+- ASAC n'a pas vocation à concurrencer LiteLLM, Envoy AI Gateway ou les gateways cloud/DSI sur la traduction de 50+ SDK fournisseurs.
+- Le **port `ModelGateway`** (et `ModelProvider` pour la boucle native) permet de se brancher immédiatement sur :
+  - **Mode simple (sans proxy)** : le worker injecte directement `ANTHROPIC_MODEL` / `ANTHROPIC_BASE_URL` (ou équivalent par harnais) résolus par le moteur ; convient aux déploiements légers et aux passerelles DSI déjà dotées de DLP/quotas.
+  - **Mode gouvernance renforcée (`asac-llm-proxy`)** : petit service/conteneur autonome dédié (Python/FastAPI initialement, ou Go à terme), déployable comme 5ᵉ service optionnel dans `compose.docker-e2e.yaml` ou en sidecar Kubernetes. Il se place **devant** les providers directs ou **devant** la gateway externe (LiteLLM / Envoy / DSI) pour garantir :
+    1. **Zéro clé API dans `asac-agent`** (jeton éphémère par étape),
+    2. **DLP / redaction de secrets** cohérente avec les règles ASAC,
+    3. **Coupe-circuit budgétaire en cours d'étape** (pas seulement constaté après coup),
+    4. **Métriques FinOps de source *Vérifiée* (P8)** au lieu de la seule estimation déclarée par l'outil.
+
+### 7.4 Choix technologiques recommandés par contexte
+- **Docker / dev / PME** : routage natif ASAC + **LiteLLM Proxy** (support natif de l'endpoint Anthropic `/v1/messages` pour `claude-code`, + OpenAI, Gemini, Bedrock, Vertex, Ollama).
+- **Kubernetes / grande entreprise** : routage natif ASAC + **Envoy AI Gateway** (CNCF, Apache-2.0) ou **Bifrost** (Go, Apache-2.0), ou connexion directe à la **gateway DSI** existante.
+- **Catalogue & diagnostic CLI** : `asac models list` et `asac models test` (sonde de disponibilité, latence, région et conformité `providers.rego` avant lancement).
+
+---
+
+## 8. Modèle de données, API et évolutions de la spec
+
+### 8.1 Persistance PostgreSQL (nouvelles tables du plan de contrôle)
 Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma de contrôle (`public` ou `asac_control`) :
 - `projects` *(migration de `SqliteProjectRegistry` → `PostgresProjectRegistry`)* : `id`, `name`, `repo_url`, `default_branch`, `manifest_path`, `team`, `access_json`, `status` (`active` | `onboarding_pr_open` | `archived`), `onboarding_pr_url`, `forge_ref`, `tracker_ref`.
 - `products` : `id`, `name`, `description`, `owner_roles_json`, `source_mode` (`portal` | `gitops`), `gitops_repo_url`, `gitops_path`, `gitops_sha`, `created_at`.
@@ -235,8 +293,9 @@ Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma 
 - `initiatives` : `initiative_id`, `product_id`, `title`, `request_sha256`, `contract_digest`, `status`, `trigger_json`, `created_by`, `created_at`.
 - `initiative_children` : `initiative_id`, `project_id`, `run_id`, `wave`, `status`, `pr_url`, `merged_sha`, `contract_digest_used`.
 - `onboarding_jobs` : `job_id`, `mode` (`create` | `import`), `project_id`, `status`, `pr_url`, `error`, `created_by`, `created_at`.
+- `llm_gateways` : `id`, `kind` (`direct` | `openai_compat` | `anthropic_compat` | `litellm` | `envoy` | `bedrock` | `vertex`), `base_url`, `region`, `allowed_sensitivities_json`, `secret_ref`, `enabled`.
 
-### 7.2 Endpoints API REST ajoutés (`/api/v1`)
+### 8.2 Endpoints API REST ajoutés (`/api/v1`)
 - **Onboarding Jour 0** :
   - `GET /forge/repositories` — liste les dépôts accessibles d'un connecteur forge.
   - `GET /registry/templates` — liste les Golden Paths signés disponibles dans le registre.
@@ -247,18 +306,22 @@ Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma 
   - `POST /products/{id}/initiatives` — crée et lance une Initiative multi-dépôts.
   - `GET /products/{id}/initiatives/{init_id}` — vue consolidée (contrat, vagues, runs enfants, PRs, ordre de merge).
   - `POST /products/{id}/initiatives/{init_id}/reconcile` — relance/réaligne un enfant après `contract.drifted`.
+- **Routage & Gateways LLM** :
+  - `GET/POST/PUT /admin/gateways` — déclaration et test des gateways/providers autorisés par région et sensibilité.
+  - `GET/PUT /projects/{pid}/routing` — configuration visuelle de la feuille `routing:` (couche 2) et aperçu de résolution par étape.
 - **Symétrie CLI (`--remote`)** :
   - `POST /cli/auth/device` & `POST /cli/auth/token` — OIDC Device Flow (ou relais IdP).
   - `POST /projects/{pid}/runs/{run_id}/takeover` — bascule contrôlée en `handoff_local` et renvoie le bundle de contexte (`branch`, `base_sha`, `request`, `brief`, `contracts`).
   - `POST /projects/{pid}/runs/{run_id}/submit` — enregistre le SHA poussé par le poste et met en file la re-vérification worker (P8).
 
-### 7.3 Rétrocompatibilité `asac.yaml`
+### 8.3 Rétrocompatibilité `asac.yaml`
 - **Aucune rupture v0.4** : tous les `asac.yaml` existants fonctionnent tels quels dans un `Product`.
 - Aucun champ multi-repo obligatoire dans le `asac.yaml` d'un dépôt individuel : la topologie inter-dépôts vit au niveau `Product`, ce qui garde chaque dépôt découplé et exécutable indépendamment.
+- Le routage multi-modèle vit en couche 2 (`asac.vars.yaml` / plan de contrôle), sans modifier le manifeste structurel de couche 1.
 
 ---
 
-## 8. Feuille de route phasée (P1 → P4)
+## 9. Feuille de route phasée (P1 → P5)
 
 Chaque phase produit un incrément utilisable et testable de bout en bout, sans régression sur les parcours existants :
 
@@ -268,12 +331,14 @@ Chaque phase produit un incrément utilisable et testable de bout en bout, sans 
 | **Phase 2 — Wizard Jour 0 100 % Web (D1/D2/D3)** | Extension `Forge` (`create_repository`, `list_repositories`) ; jobs `onboard_create` et `onboard_import` ; gabarit `bootstrap` (ADR `ARCHITECTURE.md` → gate `tech_lead` → scaffolding) ; Wizard React dans le portail. | Depuis le navigateur uniquement : (1) créer un nouveau repo depuis un Golden Path et lancer son run initial, (2) importer un repo existant sans `asac.yaml` → PR d'onboarding ouverte → projet actif après merge. |
 | **Phase 3 — Produits & Initiatives Multi-dépôts** | Tables `products` / `initiatives` ; orchestrateur parent/enfants par vagues ; montage `/contracts:ro` dans `DockerRunner` ; détection `contract.drifted` → `gate.stale` ; PR croisées + verrou `merge_after` ; vue **Initiative** dans la Decision Room. | Un ticket unique sur un Produit `back + front` (2 dépôts Git réels) exécute Phase 0 contrat → 2 runs enfants → 2 PR liées → bloque le merge du `front` tant que `back` n'est pas mergé → merge séquentiel réussi. |
 | **Phase 4 — Symétrie complète Web ↔ CLI (Escape Hatches)** | OIDC Device Flow (`asac login`), options `--remote` (`status`, `logs`, `gates`, `approve`), bouton **Take over in CLI** + `asac checkout <run_id>` + `asac submit --remote` avec re-vérification worker obligatoire (P8). | Un run démarré dans le portail Docker est repris en local via `asac checkout`, corrigé, poussé et soumis via `asac submit --remote`, re-vérifié automatiquement par le worker (P8), puis mergé depuis le portail ou le CLI. |
+| **Phase 5 — Routage multi-modèle, `ModelGateway` & `asac-llm-proxy` (L4)** | Résolveur `routing:` + `routing.rego` / `providers.rego` + `critic.distinct` (G6) ; port `ModelGateway` (Direct, DSI, LiteLLM, Envoy) ; `asac models list\|test` ; sidecar optionnel `asac-llm-proxy` (jeton éphémère par étape, DLP, coupe-circuit budget exact, coût *Vérifié* P8). | Un pipeline exécute `development` sur un provider A et `review` (`critic.distinct: provider`) sur un provider B via le port `ModelGateway` sans aucune clé API dans les conteneurs `asac-agent`, avec coupure budgétaire temps réel et coût *Vérifié* dans l'audit. |
 
 ---
 
-## 9. Points ouverts à trancher avant chaque phase
+## 10. Points ouverts à trancher avant chaque phase
 
 - **Avant Phase 2** : gestion des secrets forge par projet/organisation dans le portail (référence vers Vault/KMS externe vs chiffrement applicatif KMS en base pour les déploiements Docker autonomes).
 - **Avant Phase 4** : prise en charge d'un mode dev local pour `asac login --portal` quand le portail tourne en `ASAC_ENV=dev` (sans IdP OIDC externe) afin que le parcours de test local reste fluide.
+- **Avant Phase 5** : langage cible du sidecar `asac-llm-proxy` (Python/FastAPI dans le même dépôt pour livrer vite vs binaire Go séparé pour empreinte mémoire minimale en sidecar Kubernetes).
 
-*(Arbitré le 2026-12-10 : stockage canonique `Product` hybride — PostgreSQL par défaut sans 3ᵉ repo obligatoire + liaison GitOps optionnelle « Sync from Git » vers un dépôt catalogue `asac-product.yaml`, voir § 5.1.)*
+*(Arbitrés le 2026-12-10 : stockage canonique `Product` hybride — PostgreSQL par défaut + GitOps optionnel « Sync from Git », § 5.1 ; routage multi-modèle natif ASAC + port `ModelGateway` externe + sidecar optionnel `asac-llm-proxy`, § 7.)*
