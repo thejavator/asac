@@ -586,7 +586,28 @@ def _run_engine_with(ctx: Context, run_id: str, *, exit_after: bool = True) -> N
 
 @app.command()
 def worker(
-    file: ManifestOpt = Path("asac.yaml"),
+    file: Annotated[
+        Path | None,
+        typer.Option(
+            "-f",
+            "--file",
+            help="Fallback manifest for single-project mode (optional with --multi-project).",
+        ),
+    ] = None,
+    data: Annotated[
+        Path | None,
+        typer.Option(
+            "--data",
+            help="Portal data folder for ProjectRegistry (used when ASAC_STATE_URL is unset).",
+        ),
+    ] = None,
+    multi_project: Annotated[
+        bool,
+        typer.Option(
+            "--multi-project",
+            help="Resolve each job's project_id dynamically from the shared ProjectRegistry.",
+        ),
+    ] = False,
     once: Annotated[
         bool, typer.Option("--once", help="Handle the jobs that are due, then stop.")
     ] = False,
@@ -594,72 +615,27 @@ def worker(
         float, typer.Option("--poll", help="Seconds to wait for a job when the queue is empty.")
     ] = 2.0,
 ) -> None:
-    """Run the jobs queued by `asac apply --enqueue`, one at a time."""
+    """Run jobs queued by `asac apply --enqueue`, portal or daemon (single or multi-project)."""
     import time
 
-    from asac import clock
-    from asac.adapters import state_dir
-    from asac.adapters.forge_factory import forge_from_vars
-    from asac.adapters.vars_file import FileVarsStore
-    from asac.engine.apply import create_run, execute
-    from asac.engine.run_state import RunState
-    from asac.engine.runtime import make_context, project_root, store_for
-    from asac.engine.worker import RunRequest, prepare_checkout, work_once
-    from asac.loader.load import load_manifest
+    from asac.adapters import open_jobs, open_projects
+    from asac.engine.worker import RunRequest, execute_run_request, work_once
 
-    _ = _load(file)
-    root = project_root(file)
-    store = store_for(file)
+    env_multi = os.environ.get("ASAC_MULTI_PROJECT", "").lower() in ("1", "true", "yes")
+    use_registry = multi_project or env_multi or data is not None
+    fallback: Path | None = file
+    if fallback is None and not use_registry:
+        fallback = Path("asac.yaml")
+    if fallback is not None and not use_registry:
+        _ = _load(fallback)
+
+    registry = open_projects(data or Path(".asac-portal")) if use_registry else None
 
     def execute_request(req: RunRequest):  # type: ignore[no-untyped-def]
-        run_root = root
-        run_manifest = load_manifest(file)
-        forge = None
-        proj_key = req.project_id
-        run_store = store_for(file, proj_key) if proj_key else store
-        if req.repo:
-            # Hosted path: obtain code from the forge outside any agent sandbox.
-            sdir = state_dir(root, proj_key)
-            forge = forge_from_vars(FileVarsStore(root / "asac.vars.yaml"), sdir / "forge-cache")
-            if forge is None:
-                raise ValueError(f"job requests repo '{req.repo}' but no forge is configured")
-            checkout_dir = sdir / "checkouts" / (proj_key or "default")
-            run_root, _ = prepare_checkout(forge, checkout_dir, req.branch)
-            run_manifest = load_manifest(run_root / "asac.yaml")
-        if req.pipeline not in run_manifest.pipelines:
-            raise ValueError(f"unknown pipeline '{req.pipeline}'")
-        ctx = make_context(
-            run_manifest,
-            req.pipeline,
-            run_store,
-            run_root,
-            req.harness,
-            project=proj_key,
-            forge=forge,
-        )
-        try:
-            create_run(ctx, req.run_id, request=req.request)  # picks up or bootstraps worktree
-            if (
-                req.request is not None
-                and req.request.source in ("jira", "github", "gitlab")
-                and req.request.key
-                and RunState(run_store.audit(req.run_id)).trigger is None
-            ):
-                run_store.append_audit(
-                    req.run_id,
-                    "worker",
-                    "run.triggered",
-                    clock.now_iso(),
-                    detail=f"{req.request.source}:{req.request.key}:issue_opened",
-                )
-            return execute(ctx, req.run_id)
-        finally:
-            if run_store is not store:
-                close_s = getattr(run_store, "close", None)
-                if callable(close_s):
-                    close_s()
+        return execute_run_request(req, registry=registry, fallback_manifest=fallback)
 
-    queue = _jobs_for(file)
+    queue_root = fallback.resolve().parent if fallback is not None else (data or Path.cwd())
+    queue = open_jobs(queue_root)
     try:
         while True:
             done = work_once(queue, execute_request)
@@ -672,7 +648,13 @@ def worker(
     except KeyboardInterrupt:
         typer.echo("worker stopped")
     finally:
-        queue.close()
+        close_q = getattr(queue, "close", None)
+        if callable(close_q):
+            close_q()
+        if registry is not None:
+            close_r = getattr(registry, "close", None)
+            if callable(close_r):
+                close_r()
 
 
 @app.command()
@@ -1187,7 +1169,7 @@ def _register_projects(data: Path, specs: list[str]) -> None:
     Safe to repeat: a pod that restarts passes the same flags. An existing id is left as it is
     (its name, team and access may have been edited in the portal since).
     """
-    from asac.adapters.projects_sqlite import SqliteProjectRegistry
+    from asac.adapters import open_projects
     from asac.ports.projects import PROJECT_ID, Project
 
     parsed: list[tuple[str, Path]] = []
@@ -1206,12 +1188,15 @@ def _register_projects(data: Path, specs: list[str]) -> None:
             raise typer.Exit(1)
         parsed.append((pid, path))
     data.mkdir(parents=True, exist_ok=True)
-    registry = SqliteProjectRegistry(data / "portal-admin.db")
+    registry = open_projects(data)
     known = {p.id for p in registry.load(include_archived=True).projects}
     for pid, path in parsed:
         if pid not in known:
             registry.create(Project(pid, pid, path))
             typer.echo(f"registered project {pid} ({path})")
+    close_r = getattr(registry, "close", None)
+    if callable(close_r):
+        close_r()
 
 
 def _say_which_state(manifest: Path) -> None:

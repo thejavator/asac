@@ -83,6 +83,8 @@ services:
       target: worker
     command:
       - worker
+      - "--multi-project"
+      - "--data=/state/portal"
       - "-f"
       - "/project/asac.yaml"
       - "--poll=1.5"

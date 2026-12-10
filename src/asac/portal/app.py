@@ -16,13 +16,12 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from asac.adapters import open_jobs, state_dir
+from asac.adapters import open_jobs, open_projects, state_dir
 from asac.adapters.admin_sqlite import SqliteAdminStore
 from asac.adapters.artifacts_fs import FsArtifactStore
 from asac.adapters.drafts_sqlite import SqliteDraftStore
 from asac.adapters.forge_factory import forge_from_vars
 from asac.adapters.links_factory import tracker_from_vars, wiki_from_vars
-from asac.adapters.projects_sqlite import SqliteProjectRegistry
 from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import create_run, execute
 from asac.engine.request import RunRequestData
@@ -85,9 +84,7 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
     root = settings.data_dir.resolve()
     session_db = settings.session_db or (root / "portal-sessions.db")
     session_db.parent.mkdir(parents=True, exist_ok=True)
-    registry: ProjectRegistry = settings.projects or SqliteProjectRegistry(
-        session_db.parent / "portal-admin.db"
-    )
+    registry: ProjectRegistry = settings.projects or open_projects(session_db.parent)
     sessions = SessionStore(session_db)
     login_limit = RateLimiter(limit=10, window=60)
     decision_limit = RateLimiter(limit=30, window=60)

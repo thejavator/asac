@@ -27,6 +27,8 @@ from asac.engine.concurrency import ConcurrencyController
 from asac.engine.request import RequestError, RunRequestData
 from asac.ports.forge import Forge
 from asac.ports.jobs import Job, JobQueue
+from asac.ports.projects import Project, ProjectRegistry
+from asac.ports.runner import Runner
 
 KIND = "run"
 MAX_ATTEMPTS = 5
@@ -95,6 +97,106 @@ def prepare_checkout(
     """
     sha = forge.checkout(checkout_dir, branch)
     return checkout_dir, sha
+
+
+def resolve_project(registry: ProjectRegistry, project_id: str | None) -> Project | None:
+    """Resolve an active project from ``registry`` for a queued job."""
+    directory = registry.load(include_archived=False)
+    if project_id:
+        for p in directory.projects:
+            if p.id == project_id:
+                return p
+        raise ValueError(f"unknown or archived project '{project_id}' in registry")
+    if len(directory.projects) == 1:
+        return directory.projects[0]
+    return None
+
+
+def execute_run_request(
+    req: RunRequest,
+    *,
+    registry: ProjectRegistry | None = None,
+    fallback_manifest: Path | None = None,
+    runner: Runner | None = None,
+    forge_override: Forge | None = None,
+) -> Outcome:
+    """Execute one ``RunRequest``, resolving its project dynamically when a registry is provided.
+
+    Supports both single-project workers (``fallback_manifest``) and multi-project worker pools
+    sharing a ``ProjectRegistry`` (SQLite or PostgreSQL) without restarting containers.
+    """
+    from asac.adapters import state_dir
+    from asac.adapters.forge_factory import forge_from_vars
+    from asac.adapters.vars_file import FileVarsStore
+    from asac.engine.apply import create_run, execute
+    from asac.engine.run_state import RunState
+    from asac.engine.runtime import make_context, project_root, store_for
+    from asac.loader.load import load_manifest
+
+    proj_key = req.project_id
+    resolved: Project | None = None
+    if registry is not None:
+        resolved = resolve_project(registry, proj_key)
+        if resolved is not None and not proj_key:
+            proj_key = resolved.id
+
+    manifest_path = resolved.manifest if resolved is not None else fallback_manifest
+    if manifest_path is None:
+        raise ValueError(
+            "worker has no manifest to run: pass --file or register projects in ProjectRegistry"
+        )
+
+    run_root = project_root(manifest_path)
+    forge: Forge | None = forge_override
+    repo_target = req.repo or (
+        resolved.repo if resolved is not None and not manifest_path.is_file() else None
+    )
+    if repo_target:
+        sdir = state_dir(run_root, proj_key)
+        if forge is None:
+            vars_path = run_root / "asac.vars.yaml"
+            forge = forge_from_vars(FileVarsStore(vars_path), sdir / "forge-cache")
+        if forge is None:
+            raise ValueError(f"job requests repo '{repo_target}' but no forge is configured")
+        checkout_dir = sdir / "checkouts" / (proj_key or "default")
+        run_root, _ = prepare_checkout(forge, checkout_dir, req.branch)
+        manifest_path = run_root / "asac.yaml"
+
+    run_manifest = load_manifest(manifest_path)
+    if req.pipeline not in run_manifest.pipelines:
+        raise ValueError(f"unknown pipeline '{req.pipeline}'")
+
+    run_store = store_for(manifest_path, proj_key)
+    ctx = make_context(
+        run_manifest,
+        req.pipeline,
+        run_store,
+        run_root,
+        req.harness,
+        runner=runner,
+        project=proj_key,
+        forge=forge,
+    )
+    try:
+        create_run(ctx, req.run_id, request=req.request)
+        if (
+            req.request is not None
+            and req.request.source in ("jira", "github", "gitlab")
+            and req.request.key
+            and RunState(run_store.audit(req.run_id)).trigger is None
+        ):
+            run_store.append_audit(
+                req.run_id,
+                "worker",
+                "run.triggered",
+                clock.now_iso(),
+                detail=f"{req.request.source}:{req.request.key}:issue_opened",
+            )
+        return execute(ctx, req.run_id)
+    finally:
+        close_s = getattr(run_store, "close", None)
+        if callable(close_s):
+            close_s()
 
 
 def enqueue_run(queue: JobQueue, request: RunRequest) -> int:

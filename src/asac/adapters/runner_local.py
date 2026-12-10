@@ -227,13 +227,30 @@ def runner_from_vars(
     if kind == "kubernetes":
         from asac.adapters.runner_k8s import KubernetesRunner
 
+        raw_uid = os.environ.get("ASAC_RUNNER_K8S_UID") or values.get("runner_k8s_uid")
+        run_as_user: int | None
+        if raw_uid is None or raw_uid == "":
+            run_as_user = 10001
+        elif str(raw_uid).lower() in ("auto", "openshift", "none"):
+            run_as_user = None
+        else:
+            run_as_user = int(raw_uid)
         return KubernetesRunner(
             image=image,
-            namespace=values.get("runner_k8s_namespace", "asac"),
-            context=values.get("runner_k8s_context") or None,
-            pvc=values.get("runner_k8s_pvc") or None,
-            secret=values.get("runner_k8s_secret") or None,
+            namespace=os.environ.get("ASAC_RUNNER_K8S_NAMESPACE")
+            or values.get("runner_k8s_namespace", "asac"),
+            context=os.environ.get("ASAC_RUNNER_K8S_CONTEXT")
+            or values.get("runner_k8s_context")
+            or None,
+            pvc=os.environ.get("ASAC_RUNNER_K8S_PVC") or values.get("runner_k8s_pvc") or None,
+            secret=os.environ.get("ASAC_RUNNER_K8S_SECRET")
+            or values.get("runner_k8s_secret")
+            or None,
             env=dict.fromkeys(names, "") | env,
+            cpus=os.environ.get("ASAC_RUNNER_CPUS") or values.get("runner_cpus", "1"),
+            memory=os.environ.get("ASAC_RUNNER_MEMORY") or values.get("runner_memory", "512Mi"),
+            run_as_user=run_as_user,
+            worktree_for=worktree_for,
         )
     network = os.environ.get("ASAC_RUNNER_NETWORK") or values.get("runner_network", "none")
     cpus = os.environ.get("ASAC_RUNNER_CPUS") or values.get("runner_cpus", "1")
