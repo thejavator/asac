@@ -24,6 +24,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from asac.adapters.sdd_memory_sqlite import (
+    MemoryProposal,
+    MemoryScope,
+    MemoryStatus,
+    SpecMessage,
+    SpecQuestion,
+    SpecSession,
+    SqliteSddMemoryStore,
+)
 from asac.clock import parse_ts
 from asac.engine.apply import Forbidden, decide_gate
 from asac.engine.pipeline_edit import (
@@ -266,6 +275,114 @@ class OnboardOut(BaseModel):
     project: ProjectAdminOut
     status: Literal["active", "imported"]
     files_created: list[str] = []
+
+
+class MemoryProposalIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=4000)
+    scope: MemoryScope = "project"
+    category: str = Field(default="convention", max_length=60)
+    source_run_id: str | None = None
+    source_step: str | None = None
+    source_sha: str | None = None
+    review_due_at: str | None = None
+
+
+class MemoryProposalOut(BaseModel):
+    memory_id: str
+    project_id: str
+    scope: MemoryScope
+    category: str
+    title: str
+    body: str
+    source_run_id: str | None = None
+    source_step: str | None = None
+    source_sha: str | None = None
+    status: MemoryStatus
+    decided_by: str | None = None
+    decided_at: str | None = None
+    review_due_at: str | None = None
+    created_at: str
+
+
+class SpecCreateIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    request: str = Field(min_length=1, max_length=10000)
+    source_ref: str | None = None
+    spec_level: int = Field(default=3, ge=1, le=3)
+    active_skills: list[str] = ["grill-me", "write-a-prd", "vertical-slice"]
+
+
+class SpecMessageIn(BaseModel):
+    content: str = Field(min_length=1, max_length=10000)
+    spec_md: str | None = None
+    intent_md: str | None = None
+    plan_md: str | None = None
+
+
+class SpecResolveIn(BaseModel):
+    decision: str = Field(min_length=1, max_length=2000)
+
+
+class SpecEscalateIn(BaseModel):
+    target_role: str = Field(default="tech_lead", min_length=1, max_length=60)
+
+
+class SpecLaunchIn(BaseModel):
+    pipeline: str = Field(min_length=1, max_length=80)
+    run_id: str | None = None
+
+
+class SpecMessageOut(BaseModel):
+    seq: int
+    author: str
+    role: str
+    content: str
+    at: str
+
+
+class SpecQuestionOut(BaseModel):
+    question_id: str
+    code: str
+    title: str
+    body: str
+    owner_role: str
+    recommendation: str
+    status: Literal["open", "escalated", "resolved"]
+    decision: str | None = None
+    decided_by: str | None = None
+    decided_at: str | None = None
+
+
+class SpecSessionOut(BaseModel):
+    spec_id: str
+    project_id: str
+    source_ref: str | None = None
+    title: str
+    spec_level: int
+    active_skills: list[str]
+    status: Literal["grilling", "needs_dev", "ready", "in_run", "archived"]
+    spec_sha256: str | None = None
+    intent_md: str
+    spec_md: str
+    plan_md: str
+    run_id: str | None = None
+    cost_usd: float = 0.0
+    created_by: str
+    created_at: str
+    updated_at: str
+
+
+class SpecDetailOut(BaseModel):
+    session: SpecSessionOut
+    messages: list[SpecMessageOut]
+    questions: list[SpecQuestionOut]
+
+
+class SpecLaunchOut(BaseModel):
+    spec: SpecSessionOut
+    run_id: str
+    pipeline: str
 
 
 class ProjectFiguresOut(BaseModel):
@@ -710,6 +827,7 @@ class ApiDeps:
     login_options: Callable[[], LoginOptions]
     #: runs a job without blocking the request (a thread in the portal, inline in tests)
     spawn: Callable[[Callable[[], None]], None] = lambda fn: fn()
+    sdd_memory: SqliteSddMemoryStore | None = None
 
 
 def _problem(status: int, title: str, detail: str | None = None) -> JSONResponse:
@@ -980,7 +1098,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 AgentConfigOut(
                     name=name,
                     harness=ag.harness,
-                    skill=ag.skill,
+                    skill=", ".join(ag.skill_list()),
                     tools=list(ag.tools),
                 )
                 for name, ag in manifest.agents.items()
@@ -1185,7 +1303,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
                             project_name=p.name,
                             agent=ag_name,
                             harness=ag.harness,
-                            skill=ag.skill,
+                            skill=", ".join(ag.skill_list()),
                             tools=list(ag.tools),
                         )
                     )
@@ -2212,6 +2330,378 @@ def create_api(deps: ApiDeps) -> FastAPI:
             status="active" if body.mode == "create" else "imported",
             files_created=sorted(files_created),
         )
+
+    # --- L9 Governed Memory & SDD Spec Studio (Phase 2 bis) ---------------------------------
+
+    MEMORY_APPROVERS = frozenset({"tech_lead", "owner", "admin"})
+    SPEC_CONTRIBUTORS = frozenset({"product_owner", "developer", "tech_lead", "owner", "admin"})
+
+    def _sdd_store() -> SqliteSddMemoryStore:
+        if deps.sdd_memory is None:
+            raise HTTPException(503, "SDD & Memory store is not configured")
+        return deps.sdd_memory
+
+    def _mem_out(m: MemoryProposal) -> MemoryProposalOut:
+        return MemoryProposalOut(**m.__dict__)
+
+    def _spec_out(s: SpecSession) -> SpecSessionOut:
+        return SpecSessionOut(
+            spec_id=s.spec_id,
+            project_id=s.project_id,
+            source_ref=s.source_ref,
+            title=s.title,
+            spec_level=s.spec_level,
+            active_skills=list(s.active_skills),
+            status=s.status,
+            spec_sha256=s.spec_sha256,
+            intent_md=s.intent_md,
+            spec_md=s.spec_md,
+            plan_md=s.plan_md,
+            run_id=s.run_id,
+            cost_usd=s.cost_usd,
+            created_by=s.created_by,
+            created_at=s.created_at,
+            updated_at=s.updated_at,
+        )
+
+    def _spec_detail_out(
+        s: SpecSession, msgs: list[SpecMessage], qs: list[SpecQuestion]
+    ) -> SpecDetailOut:
+        return SpecDetailOut(
+            session=_spec_out(s),
+            messages=[
+                SpecMessageOut(seq=m.seq, author=m.author, role=m.role, content=m.content, at=m.at)
+                for m in msgs
+            ],
+            questions=[
+                SpecQuestionOut(
+                    question_id=q.question_id,
+                    code=q.code,
+                    title=q.title,
+                    body=q.body,
+                    owner_role=q.owner_role,
+                    recommendation=q.recommendation,
+                    status=q.status,
+                    decision=q.decision,
+                    decided_by=q.decided_by,
+                    decided_at=q.decided_at,
+                )
+                for q in qs
+            ],
+        )
+
+    def _require_csrf(data: dict[str, Any], csrf: str) -> None:
+        if not secrets.compare_digest(str(data.get("csrf", "")), csrf):
+            raise HTTPException(403, "invalid CSRF token")
+
+    @api.get("/memory", response_model=list[MemoryProposalOut], operation_id="listOrgMemory")
+    def list_org_memory(
+        request: Request, status: MemoryStatus | None = None
+    ) -> list[MemoryProposalOut]:
+        _, data = deps.session(request)
+        d = deps.directory()
+        claims = user_roles(data)
+        visible_ids = {p.id for p in d.projects if deps.visible(p, d, claims)}
+        items = _sdd_store().list_memory(status=status)
+        return [_mem_out(m) for m in items if m.scope == "org" or m.project_id in visible_ids]
+
+    @api.get(
+        "/projects/{pid}/memory",
+        response_model=list[MemoryProposalOut],
+        operation_id="listProjectMemory",
+    )
+    def list_project_memory(
+        request: Request, pid: str, status: MemoryStatus | None = None
+    ) -> list[MemoryProposalOut]:
+        _, project, _, _ = deps.scope(request, pid)
+        return [_mem_out(m) for m in _sdd_store().list_memory(project_id=project.id, status=status)]
+
+    @api.post(
+        "/projects/{pid}/memory",
+        response_model=MemoryProposalOut,
+        status_code=201,
+        operation_id="proposeMemory",
+    )
+    def propose_memory(
+        request: Request,
+        pid: str,
+        body: MemoryProposalIn,
+        x_csrf_token: str = Header(""),
+    ) -> MemoryProposalOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        claims = user_roles(data)
+        if not ((roles | claims) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "proposing memory notes requires a contributor role")
+        if body.scope == "org" and "admin" not in claims:
+            raise HTTPException(403, "org-scoped memory notes require admin role")
+        item = _sdd_store().propose_memory(
+            project_id=project.id,
+            title=body.title,
+            body=body.body,
+            at=deps.now(),
+            scope=body.scope,
+            category=body.category,
+            source_run_id=body.source_run_id,
+            source_step=body.source_step,
+            source_sha=body.source_sha,
+            review_due_at=body.review_due_at,
+        )
+        deps.admin.append_event(
+            who_of(request), "memory.proposed", deps.now(), f"{project.id}: {item.memory_id}"
+        )
+        return _mem_out(item)
+
+    def _decide_memory_item(
+        request: Request,
+        memory_id: str,
+        decision: Literal["approved", "dismissed"],
+        csrf: str,
+    ) -> MemoryProposalOut:
+        _, data = deps.session(request)
+        _require_csrf(data, csrf)
+        claims = user_roles(data)
+        store = _sdd_store()
+        existing = store.get_memory(memory_id)
+        if existing is None:
+            raise HTTPException(404, "unknown memory proposal")
+        d = deps.directory()
+        proj = next((p for p in d.projects if p.id == existing.project_id), None)
+        proj_roles = deps.roles_in(proj, d, claims) if proj is not None else set()
+        if not ((proj_roles | claims) & MEMORY_APPROVERS):
+            raise HTTPException(403, "deciding memory proposals requires tech_lead, owner or admin")
+        who = who_of(request)
+        updated = store.decide_memory(memory_id, decision, who, deps.now())
+        assert updated is not None
+        deps.admin.append_event(
+            who, f"memory.{decision}", deps.now(), f"{existing.project_id}: {memory_id}"
+        )
+        return _mem_out(updated)
+
+    @api.post(
+        "/memory/{memory_id}/approve",
+        response_model=MemoryProposalOut,
+        operation_id="approveMemory",
+    )
+    def approve_memory(
+        request: Request, memory_id: str, x_csrf_token: str = Header("")
+    ) -> MemoryProposalOut:
+        return _decide_memory_item(request, memory_id, "approved", x_csrf_token)
+
+    @api.post(
+        "/memory/{memory_id}/dismiss",
+        response_model=MemoryProposalOut,
+        operation_id="dismissMemory",
+    )
+    def dismiss_memory(
+        request: Request, memory_id: str, x_csrf_token: str = Header("")
+    ) -> MemoryProposalOut:
+        return _decide_memory_item(request, memory_id, "dismissed", x_csrf_token)
+
+    @api.get(
+        "/projects/{pid}/specs",
+        response_model=list[SpecSessionOut],
+        operation_id="listSpecs",
+    )
+    def list_specs(request: Request, pid: str) -> list[SpecSessionOut]:
+        _, project, _, _ = deps.scope(request, pid)
+        return [_spec_out(s) for s in _sdd_store().list_specs(project.id)]
+
+    @api.post(
+        "/projects/{pid}/specs",
+        response_model=SpecDetailOut,
+        status_code=201,
+        operation_id="createSpec",
+    )
+    def create_spec(
+        request: Request, pid: str, body: SpecCreateIn, x_csrf_token: str = Header("")
+    ) -> SpecDetailOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(
+                403, "creating an SDD session requires product_owner, developer, or admin"
+            )
+        who = who_of(request)
+        session = _sdd_store().create_spec(
+            project_id=project.id,
+            title=body.title,
+            request_text=body.request,
+            created_by=who,
+            at=deps.now(),
+            source_ref=body.source_ref,
+            spec_level=body.spec_level,
+            active_skills=tuple(body.active_skills or ["grill-me"]),
+        )
+        deps.admin.append_event(who, "spec.created", deps.now(), f"{project.id}: {session.spec_id}")
+        detail = _sdd_store().get_spec(session.spec_id)
+        assert detail is not None
+        return _spec_detail_out(*detail)
+
+    @api.get(
+        "/projects/{pid}/specs/{spec_id}",
+        response_model=SpecDetailOut,
+        operation_id="getSpec",
+    )
+    def get_spec(request: Request, pid: str, spec_id: str) -> SpecDetailOut:
+        _, project, _, _ = deps.scope(request, pid)
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        return _spec_detail_out(*detail)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/messages",
+        response_model=SpecDetailOut,
+        operation_id="postSpecMessage",
+    )
+    def post_spec_message(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        body: SpecMessageIn,
+        x_csrf_token: str = Header(""),
+    ) -> SpecDetailOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot post messages in Spec Studio")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        _sdd_store().add_spec_message(
+            spec_id,
+            author=who_of(request),
+            role="dev" if ("tech_lead" in roles or "developer" in roles) else "user",
+            content=body.content,
+            at=deps.now(),
+            spec_md=body.spec_md,
+            intent_md=body.intent_md,
+            plan_md=body.plan_md,
+        )
+        refreshed = _sdd_store().get_spec(spec_id)
+        assert refreshed is not None
+        return _spec_detail_out(*refreshed)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/questions/{qid}/resolve",
+        response_model=SpecDetailOut,
+        operation_id="resolveSpecQuestion",
+    )
+    def resolve_spec_question(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        qid: str,
+        body: SpecResolveIn,
+        x_csrf_token: str = Header(""),
+    ) -> SpecDetailOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot resolve SDD questions")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        who = who_of(request)
+        updated = _sdd_store().resolve_question(spec_id, qid, body.decision, who, deps.now())
+        if updated is None:
+            raise HTTPException(404, "unknown question")
+        deps.admin.append_event(
+            who, "spec.question_resolved", deps.now(), f"{project.id}: {spec_id}/{qid}"
+        )
+        refreshed = _sdd_store().get_spec(spec_id)
+        assert refreshed is not None
+        return _spec_detail_out(*refreshed)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/questions/{qid}/escalate",
+        response_model=SpecDetailOut,
+        operation_id="escalateSpecQuestion",
+    )
+    def escalate_spec_question(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        qid: str,
+        body: SpecEscalateIn,
+        x_csrf_token: str = Header(""),
+    ) -> SpecDetailOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot escalate SDD questions")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        who = who_of(request)
+        updated = _sdd_store().escalate_question(spec_id, qid, body.target_role, who, deps.now())
+        if updated is None:
+            raise HTTPException(404, "unknown question")
+        deps.admin.append_event(
+            who,
+            "spec.question_escalated",
+            deps.now(),
+            f"{project.id}: {spec_id}/{qid} -> {body.target_role}",
+        )
+        refreshed = _sdd_store().get_spec(spec_id)
+        assert refreshed is not None
+        return _spec_detail_out(*refreshed)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/launch-run",
+        response_model=SpecLaunchOut,
+        status_code=201,
+        operation_id="launchSpecRun",
+    )
+    def launch_spec_run(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        body: SpecLaunchIn,
+        x_csrf_token: str = Header(""),
+    ) -> SpecLaunchOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        claims = user_roles(data)
+        if not ((roles | claims) & RUN_STARTERS):
+            raise HTTPException(
+                403, "starting a run requires developer, product_owner, owner or admin"
+            )
+        who = who_of(request)
+        if is_service_actor(who):
+            raise HTTPException(403, "service accounts cannot launch runs from Spec Studio")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        spec = detail[0]
+        if spec.status != "ready":
+            raise HTTPException(
+                422, f"spec session must be 'ready' before launching a run (is '{spec.status}')"
+            )
+        manifest = load_manifest(project.manifest)
+        if body.pipeline not in manifest.pipelines:
+            raise HTTPException(422, f"unknown pipeline '{body.pipeline}'")
+        rid = body.run_id or f"run_{body.pipeline}_{spec.spec_id}"
+        combined = f"{spec.spec_md}\n\n---\n\n{spec.plan_md}"
+        req_data = from_text(combined, source="web", author=who)
+        with deps.open_store(project) as store:
+            try:
+                deps.create(store, project, body.pipeline, rid, who, req_data)
+            except StateError as exc:
+                raise HTTPException(409, str(exc)) from None
+
+        def _job() -> None:
+            with deps.open_store(project) as s:
+                deps.resume(s, project, rid)
+
+        deps.spawn(_job)
+        launched = _sdd_store().mark_spec_launched(spec_id, rid, deps.now())
+        assert launched is not None
+        deps.admin.append_event(
+            who, "spec.launched_run", deps.now(), f"{project.id}: {spec_id} -> {rid}"
+        )
+        return SpecLaunchOut(spec=_spec_out(launched), run_id=rid, pipeline=body.pipeline)
 
     @api.post("/admin/projects/{pid}/archive", status_code=204, operation_id="archiveProject")
     def archive_project(request: Request, pid: str, x_csrf_token: str = Header("")) -> None:

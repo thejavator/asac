@@ -374,13 +374,14 @@ def _complete(ctx: Context, run_id: str, sid: str, step: Step, approved_by: str 
 
 def _run_step(ctx: Context, run_id: str, sid: str, step: Step) -> Outcome | None:
     agent = ctx.manifest.agents[step.agent]
-    skill_key = agent.skill
+    skill_keys = agent.skill_list()
     task = {
         "step": sid,
         "capability": step.capability,
         "agent": step.agent,
         "mode": step.mode,
-        "skill": skill_key,
+        "skill": skill_keys[0],
+        "skills": skill_keys,
         "produces": list(step.producesEvidence),
     }
     ctx.store.set_step_status(run_id, sid, "running")
@@ -417,7 +418,7 @@ def _run_harness(
     if state.awaiting_relaunch(sid):
         _audit(ctx, run_id, "attempt.after_rejection", sid,
                f"launch {state.rejection_attempts(sid) + 1}")  # fmt: skip
-    skill_key = task["skill"]
+    skill_keys = list(task.get("skills") or [task["skill"]])
     permission = permission_for(step)
     task["permission"] = permission
     if ctx.root is not None:
@@ -433,7 +434,8 @@ def _run_harness(
     try:
         with ctx.lock:  # a harness instance holds per-step state: set-up and run go one at a time
             harness = ctx.harness_for(step.agent, run_id)
-            harness.mount(skill_key)
+            for sk in skill_keys:
+                harness.mount(sk)
             wanted = list(ctx.manifest.agents[step.agent].tools)
             harness.tools(wanted)
             exposed = [t for t in wanted if ctx.manifest.providers[t].mcp is not None]

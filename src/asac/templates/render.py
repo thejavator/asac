@@ -18,7 +18,7 @@ agents: {{}}
 pipelines: {{}}
 """
 
-TEMPLATES: tuple[str, ...] = ("minimal", "feature", "bugfix-tdd", "bootstrap")
+TEMPLATES: tuple[str, ...] = ("minimal", "feature", "bugfix-tdd", "bootstrap", "sdd-feature")
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,15 @@ TEMPLATE_CATALOG: tuple[TemplateInfo, ...] = (
         name="Day-0 Architecture & Bootstrap",
         description="Produce ARCHITECTURE.md ADR (tech_lead gate), scaffold project, and review.",
         pipelines=("bootstrap",),
+    ),
+    TemplateInfo(
+        id="sdd-feature",
+        name="SDD Feature (Grill-Me + TDD Contract)",
+        description=(
+            "Composable SDD skills (grill-me, write-a-prd, vertical-slice, tdd-contract) "
+            "with locked test contract."
+        ),
+        pipelines=("sdd-feature",),
     ),
     TemplateInfo(
         id="minimal",

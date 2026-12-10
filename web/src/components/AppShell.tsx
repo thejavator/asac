@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  ChartColumn, ChevronsUpDown, DollarSign, FolderOpen, GitBranch, Inbox, LogOut, Moon, Play, Plus,
-  ScrollText, Search, Settings, ShieldCheck, SlidersHorizontal, Sun, TriangleAlert,
+  BookOpen, ChartColumn, ChevronsUpDown, DollarSign, FolderOpen, GitBranch, Inbox, LogOut,
+  MessageSquare, Moon, Play, Plus, ScrollText, Search, Settings, ShieldCheck, SlidersHorizontal,
+  Sun, TriangleAlert,
 } from "lucide-react";
 import { type ComponentType, useEffect, useState } from "react";
 import { api, csrfHeader, unwrap, type Schema } from "@/api/client";
@@ -114,9 +115,11 @@ export function AppShell({
 
   const projectItems: Item[] = project
     ? [
+        { to: `/p/${project.id}/specs`, label: "Specs & Chat", icon: MessageSquare, current: here === "specs" },
         { to: `/p/${project.id}/runs`, label: "Runs", icon: Play, current: here === "runs", badge: project.active_runs || undefined },
         { to: `/p/${project.id}/decisions`, label: "Inbox", icon: Inbox, current: here === "decisions", badge: mine, tone: "info" },
         { to: `/p/${project.id}/errors`, label: "Errors", icon: TriangleAlert, current: here === "errors", badge: project.problem_runs, tone: "bad" },
+        { to: `/p/${project.id}/memory`, label: "Memory", icon: BookOpen, current: here === "memory" },
         { to: `/p/${project.id}/pipeline`, label: "Pipeline", icon: GitBranch, current: here === "pipeline" },
         {
           to: `/p/${project.id}/settings`,
@@ -135,10 +138,11 @@ export function AppShell({
       to: "/",
       label: "Projects",
       icon: FolderOpen,
-      current: !project && first !== "decisions" && first !== "costs" && first !== "admin" && first !== "overview",
+      current: !project && first !== "decisions" && first !== "costs" && first !== "memory" && first !== "admin" && first !== "overview",
       badge: projects.length || undefined,
     },
     { to: "/costs", label: "Costs & Budgets", icon: DollarSign, current: first === "costs", badge: orgSpendBadge },
+    { to: "/memory", label: "Memory (org)", icon: BookOpen, current: first === "memory" },
     { to: "/overview", label: "Overview", icon: ChartColumn, current: first === "overview" },
     { to: "/admin", label: "Administration", icon: Settings, current: first === "admin" },
   ];

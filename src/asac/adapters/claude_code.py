@@ -358,7 +358,7 @@ class ClaudeCodeHarness:
         if inside and not skill.ref.startswith("registry"):
             out += ["## How to do this", src.read_text(encoding="utf-8").strip(), ""]
         # An agent that lists instructions gets only those; with none listed, all apply.
-        wanted = [a.instructions for a in m.agents.values() if a.skill == name]
+        wanted = [a.instructions for a in m.agents.values() if name in a.skill_list()]
         limited = bool(wanted) and all(wanted)
         allowed = {r for lst in wanted for r in lst}
         for inst in m.instructions:

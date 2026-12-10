@@ -22,6 +22,7 @@ from asac.adapters.artifacts_fs import FsArtifactStore
 from asac.adapters.drafts_sqlite import SqliteDraftStore
 from asac.adapters.forge_factory import forge_from_vars
 from asac.adapters.links_factory import tracker_from_vars, wiki_from_vars
+from asac.adapters.sdd_memory_sqlite import SqliteSddMemoryStore
 from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import create_run, execute
 from asac.engine.request import RunRequestData
@@ -378,6 +379,7 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
             probe=probe_url,
             admin=admin,
             drafts=SqliteDraftStore(session_db.parent / "portal-admin.db"),
+            sdd_memory=SqliteSddMemoryStore(session_db.parent / "portal-admin.db"),
             tracker=tracker_for,
             wiki=settings.wiki_factory
             or (lambda p: wiki_from_vars(FileVarsStore(p.manifest.parent / "asac.vars.yaml"))),
