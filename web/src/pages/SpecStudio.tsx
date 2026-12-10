@@ -85,6 +85,21 @@ export function SpecStudioPage({ pid, specId, go }: { pid: string; specId?: stri
     onSuccess: () => {
       setChatInput("");
       void qc.invalidateQueries({ queryKey: ["spec", pid, specId] });
+      void qc.invalidateQueries({ queryKey: ["specs", pid] });
+    },
+  });
+
+  const regrill = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST("/projects/{pid}/specs/{spec_id}/grill", {
+          params: { path: { pid, spec_id: specId! } },
+          headers: csrfHeader(),
+        }),
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["spec", pid, specId] });
+      void qc.invalidateQueries({ queryKey: ["specs", pid] });
     },
   });
 
@@ -232,12 +247,24 @@ export function SpecStudioPage({ pid, specId, go }: { pid: string; specId?: stri
             { label: specId },
           ]}
         />
-        <Button variant="outline" size="sm" onClick={() => go(`/p/${pid}/specs`)}>
-          <ArrowLeft className="size-3.5" /> All specs
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={regrill.isPending || postMsg.isPending}
+            onClick={() => regrill.mutate()}
+          >
+            <Sparkles className="size-3.5 text-primary" />
+            {regrill.isPending ? "Grilling repo…" : "Ask AI analyst"}
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => go(`/p/${pid}/specs`)}>
+            <ArrowLeft className="size-3.5" /> All specs
+          </Button>
+        </div>
       </div>
 
       {detailQ.isError && <ErrorAlert title="Could not load spec session">{detailQ.error.message}</ErrorAlert>}
+      {regrill.error && <ErrorAlert title="AI analyst turn failed">{regrill.error.message}</ErrorAlert>}
       {detailQ.isPending && <Skeleton className="h-72" />}
 
       {detail && session && (
@@ -248,6 +275,11 @@ export function SpecStudioPage({ pid, specId, go }: { pid: string; specId?: stri
             badge={
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge state={specTone(session.status)}>{session.status}</StatusBadge>
+                {session.cost_usd > 0 && (
+                  <Badge variant="secondary" className="font-mono text-xs">
+                    ${session.cost_usd.toFixed(4)}
+                  </Badge>
+                )}
                 {session.spec_sha256 && (
                   <Badge variant="outline" className="font-mono text-xs">{session.spec_sha256.slice(0, 18)}…</Badge>
                 )}
@@ -347,6 +379,11 @@ export function SpecStudioPage({ pid, specId, go }: { pid: string; specId?: stri
                       <Markdown>{m.content}</Markdown>
                     </div>
                   ))}
+                  {(postMsg.isPending || regrill.isPending) && (
+                    <div className="rounded-xl border border-primary/30 bg-primary/[0.04] px-3 py-2 text-xs text-primary">
+                      AI analyst is inspecting the repository &amp; approved memory (readonly)…
+                    </div>
+                  )}
                   <form
                     className="flex items-end gap-2 pt-2"
                     onSubmit={(e) => {
@@ -360,7 +397,7 @@ export function SpecStudioPage({ pid, specId, go }: { pid: string; specId?: stri
                       value={chatInput}
                       onChange={(e) => setChatInput(e.target.value)}
                     />
-                    <Button type="submit" disabled={postMsg.isPending || !chatInput.trim()}>
+                    <Button type="submit" disabled={postMsg.isPending || regrill.isPending || !chatInput.trim()}>
                       <Send className="size-4" />
                     </Button>
                   </form>

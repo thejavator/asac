@@ -315,6 +315,7 @@ class SqliteSddMemoryStore:
         source_ref: str | None = None,
         spec_level: int = 3,
         active_skills: tuple[str, ...] = ("grill-me", "write-a-prd", "vertical-slice"),
+        seed_defaults: bool = True,
     ) -> SpecSession:
         sid = f"spec_{uuid.uuid4().hex[:8]}"
         intent_md = (
@@ -326,10 +327,9 @@ class SqliteSddMemoryStore:
             f"# {title}\n\n"
             f"{request_text.strip()}\n\n"
             "## Acceptance criteria\n"
-            "- Pending resolution of Q1 (business boundary) and Q2 (technical contract).\n\n"
+            "- Pending resolution of open grill-me questions.\n\n"
             "## Flagged concerns\n"
-            "- Q1: Confirm business acceptance boundaries & error handling.\n"
-            "- Q2: Confirm technical contract, test coverage, and backwards compatibility.\n"
+            "- Initial analysis in progress.\n"
         )
         plan_md = (
             f"# Vertical Plan: {title}\n\n"
@@ -363,42 +363,45 @@ class SqliteSddMemoryStore:
                 "VALUES (?, ?, 'user', ?, ?)",
                 (sid, created_by, request_text.strip(), at),
             )
-            self._db.execute(
-                "INSERT INTO spec_messages (spec_id, author, role, content, at) "
-                "VALUES (?, 'SDD Analyst (readonly)', 'agent', ?, ?)",
-                (
-                    sid,
-                    "Round 1 ready. I drafted `INTENT.md`, `SPEC.md`, and `PLAN.md`. "
-                    "Resolve Q1 (business) and Q2 (technical) to freeze the spec digest.",
-                    at,
-                ),
-            )
-            q1_id = f"{sid}_q1"
-            q2_id = f"{sid}_q2"
-            self._db.execute(
-                "INSERT INTO spec_questions "
-                "(question_id, spec_id, code, title, body, owner_role, recommendation, status) "
-                "VALUES (?, ?, 'Q1', ?, ?, 'product_owner', ?, 'open')",
-                (
-                    q1_id,
-                    sid,
-                    "Business acceptance criteria & edge cases",
-                    f"Confirm expected nominal and invalid-input behavior for '{title}'.",
-                    "Reject invalid inputs with explicit validation errors; preserve existing API.",
-                ),
-            )
-            self._db.execute(
-                "INSERT INTO spec_questions "
-                "(question_id, spec_id, code, title, body, owner_role, recommendation, status) "
-                "VALUES (?, ?, 'Q2', ?, ?, 'tech_lead', ?, 'open')",
-                (
-                    q2_id,
-                    sid,
-                    "Technical design & test contract",
-                    "Confirm module boundaries, backwards compatibility, and required unit tests.",
-                    "Keep changes isolated to the vertical slice with full unit test coverage.",
-                ),
-            )
+            if seed_defaults:
+                self._db.execute(
+                    "INSERT INTO spec_messages (spec_id, author, role, content, at) "
+                    "VALUES (?, 'SDD Analyst (readonly)', 'agent', ?, ?)",
+                    (
+                        sid,
+                        "Round 1 ready. I drafted `INTENT.md`, `SPEC.md`, and `PLAN.md`. "
+                        "Resolve Q1 (business) and Q2 (technical) to freeze the spec digest.",
+                        at,
+                    ),
+                )
+                q1_id = f"{sid}_q1"
+                q2_id = f"{sid}_q2"
+                self._db.execute(
+                    "INSERT INTO spec_questions "
+                    "(question_id, spec_id, code, title, body, owner_role, recommendation, status) "
+                    "VALUES (?, ?, 'Q1', ?, ?, 'product_owner', ?, 'open')",
+                    (
+                        q1_id,
+                        sid,
+                        "Business acceptance criteria & edge cases",
+                        f"Confirm expected nominal and invalid-input behavior for '{title}'.",
+                        "Reject invalid inputs with explicit validation errors; "
+                        "preserve existing API.",
+                    ),
+                )
+                self._db.execute(
+                    "INSERT INTO spec_questions "
+                    "(question_id, spec_id, code, title, body, owner_role, recommendation, status) "
+                    "VALUES (?, ?, 'Q2', ?, ?, 'tech_lead', ?, 'open')",
+                    (
+                        q2_id,
+                        sid,
+                        "Technical design & test contract",
+                        "Confirm module boundaries, backwards compatibility, "
+                        "and required unit tests.",
+                        "Keep changes isolated to the vertical slice with full unit test coverage.",
+                    ),
+                )
             row = self._db.execute(
                 "SELECT * FROM spec_sessions WHERE spec_id = ?", (sid,)
             ).fetchone()
@@ -490,7 +493,9 @@ class SqliteSddMemoryStore:
         assert updated is not None
         return self._session_row(updated)
 
-    def _recompute_spec_status(self, spec_id: str, at: str) -> SpecSession:
+    def _recompute_spec_status(
+        self, spec_id: str, at: str, *, rebuild_spec_md: bool = True
+    ) -> SpecSession:
         row = self._db.execute(
             "SELECT * FROM spec_sessions WHERE spec_id = ?", (spec_id,)
         ).fetchone()
@@ -508,25 +513,32 @@ class SqliteSddMemoryStore:
         else:
             next_status = "grilling"
 
-        # Refresh SPEC.md acceptance criteria & concerns from resolved questions
-        resolved_lines = [
-            f"- **{q['code']} ({q['title']}):** {q['decision']} *(signed by {q['decided_by']})*"
-            for q in qs
-            if q["status"] == "resolved"
-        ]
-        open_lines = [
-            f"- **{q['code']} ({q['owner_role']}):** {q['title']} [{q['status']}]"
-            for q in qs
-            if q["status"] != "resolved"
-        ]
-        spec_md = (
-            f"# {row['title']}\n\n"
-            "## Acceptance criteria\n"
-            + ("\n".join(resolved_lines) if resolved_lines else "- Pending decision resolution.")
-            + "\n\n## Flagged concerns\n"
-            + ("\n".join(open_lines) if open_lines else "- None (all branches resolved).")
-            + "\n"
-        )
+        if rebuild_spec_md:
+            # Refresh SPEC.md acceptance criteria & concerns from resolved questions
+            resolved_lines = [
+                f"- **{q['code']} ({q['title']}):** {q['decision']} *(signed by {q['decided_by']})*"
+                for q in qs
+                if q["status"] == "resolved"
+            ]
+            open_lines = [
+                f"- **{q['code']} ({q['owner_role']}):** {q['title']} [{q['status']}]"
+                for q in qs
+                if q["status"] != "resolved"
+            ]
+            spec_md = (
+                f"# {row['title']}\n\n"
+                "## Acceptance criteria\n"
+                + (
+                    "\n".join(resolved_lines)
+                    if resolved_lines
+                    else "- Pending decision resolution."
+                )
+                + "\n\n## Flagged concerns\n"
+                + ("\n".join(open_lines) if open_lines else "- None (all branches resolved).")
+                + "\n"
+            )
+        else:
+            spec_md = str(row["spec_md"])
         digest = (
             _spec_digest(str(row["intent_md"]), spec_md, str(row["plan_md"]))
             if next_status in ("ready", "in_run")
@@ -542,6 +554,52 @@ class SqliteSddMemoryStore:
         ).fetchone()
         assert updated is not None
         return self._session_row(updated)
+
+    def apply_grill_turn(
+        self,
+        spec_id: str,
+        *,
+        author: str,
+        reply: str,
+        questions: tuple[tuple[str, str, str, str, str], ...],
+        at: str,
+        intent_md: str | None = None,
+        spec_md: str | None = None,
+        plan_md: str | None = None,
+        cost_usd: float = 0.0,
+    ) -> SpecSession | None:
+        """Persist one AI grill-me analyst turn (reply, new questions, updated docs, spend)."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM spec_sessions WHERE spec_id = ?", (spec_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            self._db.execute(
+                "INSERT INTO spec_messages (spec_id, author, role, content, at) "
+                "VALUES (?, ?, 'agent', ?, ?)",
+                (spec_id, author, reply.strip(), at),
+            )
+            for code, title, body, owner_role, recommendation in questions:
+                qid = f"{spec_id}_{code.lower()}_{uuid.uuid4().hex[:4]}"
+                self._db.execute(
+                    "INSERT INTO spec_questions "
+                    "(question_id, spec_id, code, title, body, owner_role, recommendation, status) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, 'open')",
+                    (qid, spec_id, code, title, body, owner_role, recommendation),
+                )
+            new_intent = intent_md if intent_md is not None else str(row["intent_md"])
+            new_spec = spec_md if spec_md is not None else str(row["spec_md"])
+            new_plan = plan_md if plan_md is not None else str(row["plan_md"])
+            new_cost = round(float(row["cost_usd"]) + max(0.0, float(cost_usd)), 6)
+            self._db.execute(
+                "UPDATE spec_sessions SET intent_md=?, spec_md=?, plan_md=?, "
+                "cost_usd=?, updated_at=? WHERE spec_id=?",
+                (new_intent, new_spec, new_plan, new_cost, at, spec_id),
+            )
+            return self._recompute_spec_status(
+                spec_id, at, rebuild_spec_md=(spec_md is None and bool(questions))
+            )
 
     def resolve_question(
         self, spec_id: str, question_id: str, decision: str, decided_by: str, at: str

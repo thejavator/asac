@@ -57,6 +57,7 @@ from asac.engine.products import (
 from asac.engine.request import RequestError, RunRequestData, from_text
 from asac.engine.run_state import RunState
 from asac.engine.runtime import recorded_workspace
+from asac.engine.sdd_griller import SpecGriller
 from asac.governance.floor import (
     GateMode,
     GovernanceError,
@@ -923,6 +924,7 @@ class ApiDeps:
     spawn: Callable[[Callable[[], None]], None] = lambda fn: fn()
     sdd_memory: SqliteSddMemoryStore | None = None
     products: SqliteProductStore | None = None
+    spec_griller: SpecGriller | None = None
 
 
 def _problem(status: int, title: str, detail: str | None = None) -> JSONResponse:
@@ -2602,6 +2604,62 @@ def create_api(deps: ApiDeps) -> FastAPI:
         _, project, _, _ = deps.scope(request, pid)
         return [_spec_out(s) for s in _sdd_store().list_specs(project.id)]
 
+    def _run_grill_turn(
+        project: Project,
+        spec_id: str,
+        user_message: str,
+        *,
+        who: str,
+        is_initial: bool,
+    ) -> None:
+        if deps.spec_griller is None:
+            return
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None:
+            return
+        session, messages, questions = detail
+        manifest = load_manifest(project.manifest)
+        vars_values: dict[str, Any] = {}
+        vars_path = project.manifest.parent / "asac.vars.yaml"
+        if vars_path.is_file():
+            with suppress(Exception):
+                from asac.loader.load import load_vars
+
+                vars_values = dict(load_vars(vars_path).values)
+        approved_memory = _sdd_store().list_memory(project_id=project.id, status="approved")
+        turn = deps.spec_griller.run_turn(
+            project_root=project.manifest.parent,
+            manifest=manifest,
+            vars_values=vars_values,
+            session=session,
+            messages=messages,
+            questions=questions,
+            approved_memory=approved_memory,
+            user_message=user_message,
+            is_initial=is_initial,
+        )
+        author = f"SDD Analyst (readonly · {turn.provider})"
+        _sdd_store().apply_grill_turn(
+            spec_id,
+            author=author,
+            reply=turn.reply,
+            questions=tuple(
+                (q.code, q.title, q.body, q.owner_role, q.recommendation) for q in turn.questions
+            ),
+            at=deps.now(),
+            intent_md=turn.intent_md,
+            spec_md=turn.spec_md,
+            plan_md=turn.plan_md,
+            cost_usd=turn.cost_usd,
+        )
+        deps.admin.append_event(
+            who,
+            "spec.grilled",
+            deps.now(),
+            f"{project.id}: {spec_id} mode={turn.mode} provider={turn.provider} "
+            f"tokens={turn.tokens} cost_usd={turn.cost_usd:.6f}",
+        )
+
     @api.post(
         "/projects/{pid}/specs",
         response_model=SpecDetailOut,
@@ -2627,8 +2685,10 @@ def create_api(deps: ApiDeps) -> FastAPI:
             source_ref=body.source_ref,
             spec_level=body.spec_level,
             active_skills=tuple(body.active_skills or ["grill-me"]),
+            seed_defaults=(deps.spec_griller is None),
         )
         deps.admin.append_event(who, "spec.created", deps.now(), f"{project.id}: {session.spec_id}")
+        _run_grill_turn(project, session.spec_id, body.request, who=who, is_initial=True)
         detail = _sdd_store().get_spec(session.spec_id)
         assert detail is not None
         return _spec_detail_out(*detail)
@@ -2664,15 +2724,55 @@ def create_api(deps: ApiDeps) -> FastAPI:
         detail = _sdd_store().get_spec(spec_id)
         if detail is None or detail[0].project_id != project.id:
             raise HTTPException(404, "unknown spec session")
+        who = who_of(request)
         _sdd_store().add_spec_message(
             spec_id,
-            author=who_of(request),
+            author=who,
             role="dev" if ("tech_lead" in roles or "developer" in roles) else "user",
             content=body.content,
             at=deps.now(),
             spec_md=body.spec_md,
             intent_md=body.intent_md,
             plan_md=body.plan_md,
+        )
+        if (
+            deps.spec_griller is not None
+            and body.content.strip()
+            and body.spec_md is None
+            and body.intent_md is None
+            and body.plan_md is None
+        ):
+            _run_grill_turn(project, spec_id, body.content, who=who, is_initial=False)
+        refreshed = _sdd_store().get_spec(spec_id)
+        assert refreshed is not None
+        return _spec_detail_out(*refreshed)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/grill",
+        response_model=SpecDetailOut,
+        operation_id="regrillSpec",
+    )
+    def regrill_spec(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        x_csrf_token: str = Header(""),
+    ) -> SpecDetailOut:
+        """Run an on-demand readonly AI grill-me round against the repo and approved memory."""
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot trigger AI grilling in Spec Studio")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        _run_grill_turn(
+            project,
+            spec_id,
+            "Review all resolved decisions, open questions, approved memory, and repo code; "
+            "surface any remaining ambiguity or update INTENT.md, SPEC.md, and PLAN.md.",
+            who=who_of(request),
+            is_initial=False,
         )
         refreshed = _sdd_store().get_spec(spec_id)
         assert refreshed is not None

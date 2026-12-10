@@ -28,6 +28,7 @@ from asac.engine.apply import create_run, execute
 from asac.engine.products import SqliteProductStore
 from asac.engine.request import RunRequestData
 from asac.engine.runtime import make_context, open_store, project_root
+from asac.engine.sdd_griller import LiveSpecGriller, SpecGriller
 from asac.loader.load import load_manifest
 from asac.portal.oidc import Identity, OidcClient, OidcConfig, OidcError, new_verifier
 from asac.portal.probe import probe_url
@@ -71,6 +72,8 @@ class PortalSettings:
     #: queue mode (Docker/hosted): Start/Resume/Approve enqueue a job onto the shared JobQueue so
     #: an isolated worker executes the steps (keeping docker.sock & LLM keys out of the portal).
     enqueue_runs: bool = False
+    #: optional custom SDD SpecGriller (default: LiveSpecGriller readonly harness/API/fallback)
+    spec_griller: SpecGriller | None = None
 
 
 def dev_mode_allowed() -> bool:
@@ -382,6 +385,7 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
             drafts=SqliteDraftStore(session_db.parent / "portal-admin.db"),
             sdd_memory=SqliteSddMemoryStore(session_db.parent / "portal-admin.db"),
             products=SqliteProductStore(session_db.parent / "portal-admin.db"),
+            spec_griller=settings.spec_griller or LiveSpecGriller(harness=settings.harness),
             tracker=tracker_for,
             wiki=settings.wiki_factory
             or (lambda p: wiki_from_vars(FileVarsStore(p.manifest.parent / "asac.vars.yaml"))),
