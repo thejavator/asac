@@ -431,10 +431,106 @@ tbody tr.clickable:hover td { background: #fafafa; }
 }
 .toast.show { display: block; }
 
+/* ---------- Spec Studio & SDD Chat ---------- */
+.studio-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.skill-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 16px; border-radius: var(--r-card); border: 1px solid var(--border); background: var(--sidebar);
+}
+.skill-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.skill-pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface);
+  font: 400 12px var(--mono); color: var(--ink-2); transition: all .12s;
+}
+.skill-pill:hover { border-color: var(--primary); color: var(--ink); }
+.skill-pill.active { background: var(--primary-wash); border-color: #a5b4fc; color: var(--primary); font-weight: 500; }
+
+.chat-card { display: flex; flex-direction: column; overflow: hidden; }
+.chat-stream {
+  padding: 18px 20px; display: grid; gap: 16px; max-height: 620px; overflow-y: auto;
+  background: linear-gradient(180deg, #ffffff 0%, #fafafa 100%);
+}
+.msg { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 11px; align-items: start; }
+.msg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 5px; font-size: 12.5px; }
+.msg-head b { font-weight: 500; color: var(--ink); }
+.msg-head time { font: 400 11px var(--mono); color: var(--ink-3); }
+.msg-bubble {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: 12px 14px; font-size: 13.5px; line-height: 1.55; display: grid; gap: 8px;
+}
+.msg.user .msg-bubble { background: #f8f9ff; border-color: #e0e7ff; }
+.msg.dev .msg-bubble { background: #f0fdf9; border-color: #a7f3d0; }
+.msg-bubble p { margin: 0; }
+.msg-bubble code { font: 400 12px var(--mono); background: rgba(79,70,229,.08); color: #3730a3; padding: 1px 5px; border-radius: 5px; }
+.fact-strip {
+  display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--border);
+  font: 400 11.5px var(--mono); color: var(--ink-2);
+}
+
+.grill-card {
+  border: 1px solid #c7d2fe; background: #ffffff; border-radius: 12px; padding: 13px 14px;
+  display: grid; gap: 10px; box-shadow: 0 2px 8px -4px rgba(79,70,229,.18);
+}
+.grill-card.resolved { border-color: #a7f3d0; background: #f6fef9; box-shadow: none; }
+.grill-card.escalated { border-color: #fcd34d; background: #fffdf5; }
+.grill-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.grill-rec {
+  background: var(--primary-wash); border-left: 3px solid var(--primary); border-radius: 0 8px 8px 0;
+  padding: 8px 10px; font-size: 12.5px; color: var(--ink);
+}
+.grill-card.resolved .grill-rec { background: var(--ok-wash); border-left-color: var(--ok); }
+.grill-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+.propose-run-card {
+  border: 1.5px solid var(--primary); background: var(--primary-wash); border-radius: 14px;
+  padding: 16px; display: grid; gap: 12px;
+}
+.propose-run-card.launched { border-color: var(--ok); background: var(--ok-wash); }
+.propose-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.propose-grid label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.propose-grid select {
+  height: 34px; border: 1px solid #c7d2fe; border-radius: 8px; background: var(--surface);
+  padding: 0 9px; font-size: 12.5px; color: var(--ink);
+}
+
+.chat-composer {
+  border-top: 1px solid var(--border); padding: 14px 18px; background: var(--surface); display: grid; gap: 10px;
+}
+.quick-prompts { display: flex; gap: 6px; flex-wrap: wrap; }
+.quick-prompts button {
+  border: 1px solid var(--border); background: var(--sidebar); color: var(--ink-2);
+  border-radius: 999px; padding: 4px 10px; font-size: 12px; transition: all .12s;
+}
+.quick-prompts button:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); background: var(--primary-wash); }
+.composer-row { display: flex; gap: 8px; align-items: flex-end; }
+.composer-row textarea {
+  flex: 1; border: 1px solid var(--border-strong); border-radius: 10px; padding: 9px 12px;
+  font-size: 13.5px; resize: none; min-height: 42px; background: var(--surface);
+}
+
+.sdd-chain { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sdd-step {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); font: 400 11.5px var(--mono); color: var(--ink-2);
+}
+.sdd-step.ok { border-color: #a7f3d0; background: var(--ok-wash); color: var(--ok); }
+.sdd-step.active { border-color: #a5b4fc; background: var(--primary-wash); color: var(--primary); font-weight: 500; }
+.sdd-step.warn { border-color: #fde68a; background: var(--warn-wash); color: var(--warn-ink); }
+.sdd-arrow { color: var(--ink-3); font-size: 12px; }
+
+.check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.check-list li {
+  display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px;
+  border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-size: 12.5px;
+}
+.check-list li.warn { border-color: #fde68a; background: var(--warn-wash); color: var(--warn-ink); }
+.check-list li.ok { border-color: #d1fae5; background: #f8fffc; }
+
 @media (max-width: 1180px) {
   .kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .proj-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .two, .two-eq, .three-eq { grid-template-columns: minmax(0,1fr); }
+  .two, .two-eq, .three-eq, .studio-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 900px) {
   body { padding: 0; }
@@ -475,7 +571,8 @@ tbody tr.clickable:hover td { background: #fafafa; }
     <div>
       <div class="eyebrow"><span>Projet</span><span class="aside" id="sideProjTag">enterprise</span></div>
       <ul class="nav">
-        <li><button data-route="runs"><svg class="icon sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>Runs<span class="badge">2</span></button></li>
+        <li><button data-route="specs"><svg class="icon sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>Specs &amp; Chat<span id="bProjSpecs" class="badge info">2</span></button></li>
+        <li><button data-route="runs"><svg class="icon sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>Runs<span id="bProjRuns" class="badge">3</span></button></li>
         <li><button data-route="project-inbox"><svg class="icon sm" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Inbox<span id="bProjInbox" class="badge info">1</span></button></li>
         <li><button data-route="errors"><svg class="icon sm" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></svg>Errors<span class="badge bad">1</span></button></li>
         <li><button data-route="project-memory"><svg class="icon sm" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 3 2 5 3 6v3a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-3c1-1 3-3 3-6a7 7 0 0 0-7-7Z"/></svg>Mémoire<span id="bProjMem" class="badge warn">2</span></button></li>
@@ -529,15 +626,15 @@ tbody tr.clickable:hover td { background: #fafafa; }
 
     <!-- PERSONA FOOTER -->
     <div class="me">
-      <span id="meAvatar" class="avatar lg c1">TL</span>
+      <span id="meAvatar" class="avatar lg c2">PO</span>
       <div class="me-info">
         <select id="roleSelect" aria-label="Changer de rôle">
-          <option value="tech_lead">Tech Lead</option>
-          <option value="product_owner">Product Owner</option>
-          <option value="admin">Admin</option>
+          <option value="product_owner" selected>Product Owner</option>
+          <option value="tech_lead">Dev / Tech Lead</option>
           <option value="manager">Manager (FinOps)</option>
+          <option value="admin">Admin</option>
         </select>
-        <span id="meSub">tech_lead · enterprise-showcase</span>
+        <span id="meSub">product_owner · enterprise-showcase</span>
       </div>
     </div>
   </aside>
@@ -548,11 +645,49 @@ tbody tr.clickable:hover td { background: #fafafa; }
       <nav id="crumbs" class="crumbs" aria-label="Breadcrumb"></nav>
       <div class="right">
         <span style="display:inline-flex;align-items:center;gap:6px"><i class="dot"></i>Worker Docker actif</span>
+        <button class="btn sm" onclick="openNewSpecModal()">✦ Affiner une spec</button>
         <button class="btn primary sm" onclick="openStartModal()">+ Start a run</button>
       </div>
     </header>
 
     <main id="viewRoot" class="content"></main>
+  </div>
+</div>
+
+<!-- New Spec Session Modal -->
+<div id="newSpecModal" class="modal-bg">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2 style="margin:0;font:500 18px var(--sans)">Nouvel affinage SDD (Chat agent)</h2>
+      <button class="btn sm" onclick="closeNewSpecModal()">Fermer</button>
+    </div>
+    <label style="display:grid;gap:6px;font-size:13px">
+      <span>Source (Ticket importé ou idée libre)</span>
+      <select id="newSpecSource">
+        <option value="Jira PAY-161 · Avoir partiel sur facture acquittée">Jira PAY-161 · Avoir partiel sur facture acquittée</option>
+        <option value="GitHub #52 · Limiter les tentatives de code promo">GitHub #52 · Limiter les tentatives de code promo</option>
+        <option value="Demande libre (Portail)">Demande libre (sans ticket)</option>
+      </select>
+    </label>
+    <label style="display:grid;gap:6px;font-size:13px">
+      <span>Titre de la spec / US</span>
+      <input id="newSpecTitle" type="text" placeholder="Ex. Générer un avoir partiel avec recalcul prorata TVA" />
+    </label>
+    <label style="display:grid;gap:6px;font-size:13px">
+      <span>Skill pack ASAC monté sur le worker (readonly)</span>
+      <select id="newSpecSkill">
+        <option value="grill-me">grill-me@1.2 — Arbre de décision PO ↔ Dev (recommandé)</option>
+        <option value="write-a-prd">write-a-prd@1.0 — Cadrage produit &amp; tranches verticales</option>
+        <option value="tdd-contract">tdd-contract@1.1 — Spec exécutable (specLevel 3)</option>
+      </select>
+    </label>
+    <div class="notice" style="padding:10px 12px;font-size:12px">
+      L'agent lit le dépôt <span class="mono">main</span> + la Mémoire OKF en <b>readonly</b>. Aucun code n'est modifié tant qu'un run n'est pas confirmé.
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn" onclick="closeNewSpecModal()">Annuler</button>
+      <button class="btn primary" onclick="createNewSpecSession()">Démarrer le chat SDD →</button>
+    </div>
   </div>
 </div>
 
@@ -574,9 +709,12 @@ tbody tr.clickable:hover td { background: #fafafa; }
       <span>Request (écrite dans REQUEST.md)</span>
       <textarea rows="3" placeholder="Décris la fonctionnalité ou la correction attendue…"></textarea>
     </label>
-    <div style="display:flex;justify-content:flex-end;gap:8px">
-      <button class="btn" onclick="closeStartModal()">Annuler</button>
-      <button class="btn primary" onclick="closeStartModal();toast('Run mis en file PostgreSQL — pris en charge par le worker Docker')">Lancer le run</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <button class="btn sm" onclick="closeStartModal();openNewSpecModal()">✦ Affiner d'abord avec grill-me →</button>
+      <div class="btns">
+        <button class="btn" onclick="closeStartModal()">Annuler</button>
+        <button class="btn primary" onclick="closeStartModal();toast('Run mis en file PostgreSQL — pris en charge par le worker Docker')">Lancer le run</button>
+      </div>
     </div>
   </div>
 </div>
@@ -585,9 +723,9 @@ tbody tr.clickable:hover td { background: #fafafa; }
 
 <script>
 const state = {
-  route: "run-detail",
+  route: "spec-studio",
   project: "enterprise-showcase",
-  role: "tech_lead",
+  role: "product_owner",
   runId: "run_feature_0002",
   runTab: "steps",
   selectedStep: "review",
@@ -597,10 +735,242 @@ const state = {
   projectConfigTab: "general",
   memoryTab: "pending",
   adminTab: "members",
+  specId: "spec_004",
+  specFilter: "all",
+  specPanelTab: "spec",
+  proposePipeline: "feature-sdd",
+  proposeMode: "delegate",
+  specs: [
+    {
+      id: "spec_004",
+      project: "enterprise-showcase",
+      title: "Paiement fractionné 3× sans frais dès 150 € HT",
+      source: "Jira PAY-158",
+      status: "grilling",
+      specLevel: 3,
+      round: "Round 2/3",
+      activeSkills: ["grill-me", "tdd-contract"],
+      cost: "0,14 $",
+      budget: "2,00 $",
+      sha: "draft-4e91a2",
+      runId: null,
+      updated: "il y a 2 min",
+      intentGoals: [
+        "Augmenter la conversion panier B2B au-dessus de 150 € HT sans friction commerciale.",
+        "Garantir une comptabilité exacte au centime (la somme des 3 échéances = TTC exact)."
+      ],
+      acceptanceCriteria: [
+        "Éligible uniquement lorsque `amount_ht >= 150.00` après remise éventuelle (`apply_discount`).",
+        "Les 3 échéances sont calculées à partir du TTC arrondi au centime (règle mémoire `m1`).",
+        "Entrées invalides (`NaN`, `±inf`, montant négatif) lèvent `ValueError`."
+      ],
+      plannedFiles: [
+        "app/billing.py",
+        "app/installments.py",
+        "tests/test_installments.py"
+      ],
+      questions: [
+        {
+          id: "q1",
+          code: "Q1",
+          title: "Affectation du centime résiduel (ex. 100,00 € / 3)",
+          body: "Sur un montant TTC non divisible par 3 (ex. 200,00 € → 66,66 € × 3 = 199,98 €), sur quelle échéance porte l'écart de +0,02 € ?",
+          recommendation: "Porter le centime résiduel sur la 1re échéance (66,68 € puis 66,66 € et 66,66 €) pour sécuriser l'encaissement initial et simplifier le rapprochement comptable.",
+          ownerRole: "product_owner",
+          status: "open",
+          decision: null,
+          decidedBy: null,
+          addsCriteria: "Centime résiduel porté sur la 1re échéance (`sum(installments) == total_ttc`, écart max 0,02 € sur E1)."
+        },
+        {
+          id: "q2",
+          code: "Q2",
+          title: "Persistance des échéances & idempotence webhook",
+          body: "J'ai vérifié `app/billing.py` : aujourd'hui tout est sans état (fonctions pures). Faut-il livrer uniquement le moteur de calcul pur dans ce run, ou ajouter une table `installment_schedules` + clé d'idempotence ?",
+          recommendation: "Tranche verticale 1 : livrer d'abord la fonction pure `compute_installments()` + contrat tests exécutables (`specLevel 3`), et ouvrir une spec dédiée pour la persistance DB.",
+          ownerRole: "tech_lead",
+          status: "open",
+          decision: null,
+          decidedBy: null,
+          addsCriteria: "Périmètre v1 strictement sans état : `compute_installments(amount_ht, discount_pct=0, rate=0.20)` dans `app/installments.py`, sans migration DB."
+        }
+      ],
+      messages: [
+        {
+          role: "product_owner",
+          author: "S. Leroy (PO)",
+          time: "21:18",
+          text: "On veut proposer le paiement en 3× sans frais à partir de 150 € HT (ticket `Jira PAY-158`). Je veux être sûr qu'on n'oublie aucun cas limite avec les remises et la TVA."
+        },
+        {
+          role: "agent",
+          author: "analyst · grill-me@1.2",
+          time: "21:18",
+          text: "J'ai inspecté le dépôt (`main`) et la Mémoire OKF avant de te poser des questions. Les faits vérifiés sont déjà intégrés dans `SPEC.md` à droite — il ne reste que **2 décisions** sur la frontière de l'arbre (`Q1` métier pour le PO, `Q2` technique pour le Dev/Tech Lead).",
+          checkedFacts: [
+            "lu app/billing.py (apply_discount + vat)",
+            "lu Mémoire m1 : arrondi HT avant TVA",
+            "lu Mémoire m5 : docs/specs/<run_id>/SPEC.md"
+          ]
+        }
+      ]
+    },
+    {
+      id: "spec_003",
+      project: "enterprise-showcase",
+      title: "Export PDF avec récapitulatif TVA multi-taux",
+      source: "GitHub #47",
+      status: "ready",
+      specLevel: 3,
+      round: "Frontière vide",
+      activeSkills: ["grill-me", "vertical-slice"],
+      cost: "0,22 $",
+      budget: "2,00 $",
+      sha: "c84d91f0",
+      runId: null,
+      updated: "il y a 45 min",
+      intentGoals: [
+        "Permettre aux clients multi-produits de télécharger une facture PDF conforme avec ventilation par taux de TVA (5,5 %, 10 %, 20 %)."
+      ],
+      acceptanceCriteria: [
+        "Ventilation HT / TVA / TTC groupée par taux croissant, arrondie au centime par ligne.",
+        "Total TTC du récapitulatif strictement égal à la somme des lignes facturées.",
+        "Génération déterministe sans police externe réseau (sandbox Docker offline)."
+      ],
+      plannedFiles: [
+        "app/billing.py",
+        "app/pdf_summary.py",
+        "tests/test_pdf_summary.py"
+      ],
+      questions: [
+        {
+          id: "q3_1",
+          code: "Q1",
+          title: "Ordre d'affichage des taux de TVA",
+          body: "Trier par taux croissant ou par montant décroissant ?",
+          recommendation: "Taux croissant (5,5 %, 10 %, 20 %), standard comptable FR.",
+          ownerRole: "product_owner",
+          status: "resolved",
+          decision: "Taux croissant (5,5 %, 10 %, 20 %), standard comptable FR.",
+          decidedBy: "Product Owner (OIDC)"
+        },
+        {
+          id: "q3_2",
+          code: "Q2",
+          title: "Librairie PDF compatible conteneur sans réseau",
+          body: "WeasyPrint ou génération pure Python légère ?",
+          recommendation: "Générateur pur Python sans dépendances système externes pour rester dans l'image `asac-agent` standard.",
+          ownerRole: "tech_lead",
+          status: "resolved",
+          decision: "Générateur pur Python sans dépendances système externes.",
+          decidedBy: "Dev / Tech Lead (OIDC)"
+        }
+      ],
+      messages: [
+        {
+          role: "product_owner",
+          author: "S. Leroy (PO)",
+          time: "20:20",
+          text: "On a besoin d'un récapitulatif TVA multi-taux sur l'export PDF (`GitHub #47`)."
+        },
+        {
+          role: "tech_lead",
+          author: "M. Diallo (Dev)",
+          time: "20:32",
+          text: "Validé côté tech : pas de binaire natif lourd dans le runner, on part sur un générateur pur Python + tests de non-régression."
+        },
+        {
+          role: "agent",
+          author: "analyst · grill-me@1.2",
+          time: "20:33",
+          text: "Toutes les branches de l'arbre de décision sont tranchées (`flagged_concerns: 0`). La spec est figée (`sha256:c84d91f0`) et prête à lancer un run SDD.",
+          checkedFacts: ["spec_doc verified", "plan_doc verified (3 fichiers)"]
+        }
+      ]
+    },
+    {
+      id: "spec_002",
+      project: "enterprise-showcase",
+      title: "apply_discount(amount_ht, discount_pct) dans app/billing.py",
+      source: "Web request",
+      status: "in_run",
+      specLevel: 3,
+      round: "Verrouillée",
+      activeSkills: ["grill-me"],
+      cost: "0,16 $",
+      budget: "2,00 $",
+      sha: "81f09a2c",
+      runId: "run_feature_0002",
+      updated: "il y a 3 h",
+      intentGoals: [
+        "Appliquer une remise commerciale en pourcentage avant calcul de la TVA."
+      ],
+      acceptanceCriteria: [
+        "Remise appliquée sur HT avant TVA, arrondie au centime.",
+        "`amount_ht < 0`, `discount_pct` hors `[0, 100]`, `NaN` ou `±inf` lèvent `ValueError`."
+      ],
+      plannedFiles: ["app/billing.py", "tests/test_billing.py"],
+      questions: [],
+      messages: [
+        {
+          role: "agent",
+          author: "analyst · grill-me@1.2",
+          time: "16:35",
+          text: "Spec validée par le PO et transmise au run `run_feature_0002` (`sha256:81f09a2c`)."
+        }
+      ]
+    },
+    {
+      id: "spec_005",
+      project: "api-billing",
+      title: "Webhook Stripe : idempotence & retry DLQ",
+      source: "Jira PAY-149",
+      status: "needs_dev",
+      specLevel: 2,
+      round: "Attente Dev",
+      activeSkills: ["grill-me", "write-a-prd"],
+      cost: "0,19 $",
+      budget: "2,00 $",
+      sha: "draft-9a12b4",
+      runId: null,
+      updated: "il y a 25 min",
+      intentGoals: [
+        "Éviter tout double encaissement lors des renvois de webhooks Stripe."
+      ],
+      acceptanceCriteria: [
+        "Déduplication par `event.id` conservé 72h minimum.",
+        "Échec après 5 tentatives déplacé en DLQ avec alerte."
+      ],
+      plannedFiles: ["src/webhooks/stripe.py", "tests/test_stripe_webhook.py"],
+      questions: [
+        {
+          id: "q5_1",
+          code: "Q1",
+          title: "Stockage de la clé d'idempotence (Redis vs Postgres)",
+          body: "Le PO a renvoyé cette décision au Dev : faut-il réutiliser Postgres (`UNIQUE(event_id)`) ou le cluster Redis existant ?",
+          recommendation: "Postgres avec contrainte `UNIQUE(event_id)` dans la même transaction que la mise à jour facture (garantie atomique).",
+          ownerRole: "tech_lead",
+          status: "escalated",
+          decision: null,
+          decidedBy: null,
+          addsCriteria: "Clé d'idempotence `UNIQUE(event_id)` stockée dans Postgres dans la transaction métier."
+        }
+      ],
+      messages: [
+        {
+          role: "product_owner",
+          author: "S. Leroy (PO)",
+          time: "20:55",
+          text: "J'ai validé la rétention 72h et l'alerte DLQ, mais je renvoie le choix Redis vs Postgres au Dev."
+        }
+      ]
+    }
+  ],
   decisions: [
     {
       id: "gate_run_feature_0002_review",
       runId: "run_feature_0002",
+      specRef: "spec_002",
       project: "enterprise-showcase",
       pipeline: "feature",
       step: "review",
@@ -716,12 +1086,25 @@ function renderMd(raw) {
   return `<div class="md-box">${out.join("")}</div>`;
 }
 
+function openSpecQuestions(scope) {
+  const out = [];
+  for (const sp of state.specs) {
+    if (scope !== "org" && sp.project !== state.project) continue;
+    for (const q of sp.questions) {
+      if (q.status === "escalated" || (q.status === "open" && q.ownerRole === "tech_lead")) {
+        out.push({ spec: sp, q });
+      }
+    }
+  }
+  return out;
+}
+
 function syncChrome() {
   const roleMap = {
-    tech_lead: { init: "TL", cls: "c1", sub: `tech_lead · ${state.project}` },
+    tech_lead: { init: "TL", cls: "c1", sub: `dev / tech_lead · ${state.project}` },
     product_owner: { init: "PO", cls: "c2", sub: `product_owner · ${state.project}` },
     admin: { init: "AD", cls: "c3", sub: "admin · Organisation" },
-    manager: { init: "MG", cls: "c2", sub: "manager · FinOps agrégé" }
+    manager: { init: "MG", cls: "c2", sub: "manager · FinOps & SDD" }
   }[state.role];
   const av = document.getElementById("meAvatar");
   av.textContent = roleMap.init;
@@ -729,13 +1112,25 @@ function syncChrome() {
   document.getElementById("meSub").textContent = roleMap.sub;
   document.getElementById("sideProjTag").textContent = state.project.split("-")[0];
 
-  document.getElementById("bProjInbox").textContent = state.decisions.filter((d) => d.status === "pending" && d.project === state.project).length;
-  document.getElementById("bOrgInbox").textContent = state.decisions.filter((d) => d.status === "pending").length;
+  const projActiveSpecs = state.specs.filter((s) => s.project === state.project && s.status !== "in_run").length;
+  const projRuns = state.decisions.filter((d) => d.project === state.project).length;
+  const projQ = openSpecQuestions("project").length;
+  const orgQ = openSpecQuestions("org").length;
+
+  const bSpecs = document.getElementById("bProjSpecs");
+  if (bSpecs) bSpecs.textContent = projActiveSpecs;
+  const bRuns = document.getElementById("bProjRuns");
+  if (bRuns) bRuns.textContent = projRuns;
+  document.getElementById("bProjInbox").textContent = state.decisions.filter((d) => d.status === "pending" && d.project === state.project).length + projQ;
+  document.getElementById("bOrgInbox").textContent = state.decisions.filter((d) => d.status === "pending").length + orgQ;
   document.getElementById("bProjMem").textContent = state.memories.filter((m) => m.status === "pending" && m.project === state.project).length;
   document.getElementById("bOrgMem").textContent = state.memories.filter((m) => m.status === "pending").length;
 
   document.querySelectorAll(".nav button").forEach((b) => {
-    const active = b.dataset.route === state.route || (state.route === "run-detail" && b.dataset.route === (state.cameFromInbox ? "org-inbox" : "runs"));
+    const active =
+      b.dataset.route === state.route ||
+      (state.route === "run-detail" && b.dataset.route === (state.cameFromInbox ? "org-inbox" : "runs")) ||
+      (state.route === "spec-studio" && b.dataset.route === "specs");
     if (active) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
@@ -743,8 +1138,11 @@ function syncChrome() {
   const c = document.getElementById("crumbs");
   if (state.route === "run-detail") {
     c.innerHTML = `${state.cameFromInbox ? `<button onclick="go('org-inbox')">Inbox</button><span class="sep">/</span>` : `<button onclick="go('projects')">Projets</button><span class="sep">/</span><button onclick="go('runs')">${state.project}</button><span class="sep">/</span>`}<span class="cur">${state.runId}</span>`;
+  } else if (state.route === "spec-studio") {
+    c.innerHTML = `<button onclick="go('projects')">Projets</button><span class="sep">/</span><button onclick="go('specs')">${state.project} · Specs</button><span class="sep">/</span><span class="cur">${state.specId}</span>`;
   } else {
     const names = {
+      specs: "Specs & Chat SDD",
       runs: "Runs", "project-inbox": "Inbox projet", "org-inbox": "Inbox globale",
       errors: "Errors", "project-memory": "Mémoire projet", "org-memory": "Mémoire organisation",
       "project-detail": "Détail & Config", audit: "Audit trail",
@@ -754,24 +1152,483 @@ function syncChrome() {
   }
 }
 
-/* ==================== 1. INBOX (FULL WIDTH -> NO LEFT LIST) ==================== */
-function viewInbox(scope) {
-  const pending = state.decisions.filter((d) => d.status === "pending" && (scope === "org" || d.project === state.project));
-  const list = state.inboxFilter === "mine" ? pending.filter((d) => d.roleRequired === state.role || state.role === "admin") : pending;
+/* ==================== 0. SPECS & SDD STUDIO (PO <-> DEV CHAT + GRILL-ME) ==================== */
+function specStatusChip(sp) {
+  if (sp.status === "in_run") return `<span class="chip ok dot-lead">En run · ${sp.runId}</span>`;
+  if (sp.status === "ready") return `<span class="chip ok dot-lead">Prête pour run</span>`;
+  if (sp.status === "needs_dev") return `<span class="chip warn dot-lead">Attente Dev</span>`;
+  return `<span class="chip info dot-lead">En affinage · ${sp.round}</span>`;
+}
+
+function buildSpecMarkdown(sp) {
+  const openConcerns = sp.questions.filter((q) => q.status !== "resolved");
+  const lines = [
+    `### # ${sp.title}`,
+    `Source : \`${sp.source}\` · \`specLevel: ${sp.specLevel}\` · empreinte \`sha256:${sp.sha}\``,
+    `### Critères d'acceptation (${sp.acceptanceCriteria.length})`,
+    ...sp.acceptanceCriteria.map((c) => `- ${c}`),
+    `### Flagged concerns (${openConcerns.length})`
+  ];
+  if (openConcerns.length === 0) {
+    lines.push(`- Aucun point bloquant restant — frontière de décision vide.`);
+  } else {
+    for (const q of openConcerns) {
+      lines.push(`- **${q.code} (${q.ownerRole === "tech_lead" ? "Dev" : "PO"}) :** ${q.title}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function viewSpecs() {
+  const pool = state.specs.filter((s) => s.project === state.project);
+  const filtered = state.specFilter === "all" ? pool : pool.filter((s) => {
+    if (state.specFilter === "active") return s.status === "grilling" || s.status === "needs_dev";
+    if (state.specFilter === "ready") return s.status === "ready";
+    if (state.specFilter === "in_run") return s.status === "in_run";
+    return true;
+  });
+  const readyCount = pool.filter((s) => s.status === "ready").length;
+  const activeCount = pool.filter((s) => s.status === "grilling" || s.status === "needs_dev").length;
+  const isManager = state.role === "manager";
 
   return `
     <div class="head-row">
       <div>
-        <div class="title"><h1>${scope === "org" ? "Inbox décisions" : `Inbox · ${state.project}`}</h1><span class="chip info">${pending.length} en attente</span></div>
-        <p class="lede">Liste pleine largeur. Cliquer sur une décision ouvre <b>directement son écran de Run</b> en pleine page avec la carte de décision intégrée — sans colonne latérale compressée.</p>
+        <div class="title"><h1>Specs &amp; Atelier SDD · ${state.project}</h1><span class="chip info">specLevel 3</span></div>
+        <p class="lede">Espace partagé <b>PO ↔ Dev</b> pour affiner une US ou un ticket via les skills ASAC (<span class="mono">grill-me</span>, <span class="mono">write-a-prd</span>, <span class="mono">tdd-contract</span>) avant de verrouiller la spec et proposer un run.</p>
+      </div>
+      <div class="btns">
+        ${state.role === "tech_lead" ? `<button class="btn" onclick="toast('CLI : asac spec list --project ${state.project}')">CLI : asac spec</button>` : ""}
+        <button class="btn primary" ${isManager ? "disabled" : ""} onclick="openNewSpecModal()">✦ Nouvelle spec (Chat)</button>
+      </div>
+    </div>
+
+    ${isManager ? `<div class="notice">Vue Manager : vous suivez l'avancement SDD, le taux de specs vérifiées et les budgets d'affinage, sans éditer les threads métier/tech.</div>` : ""}
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="label">SpecLevel projet</div>
+        <div class="inner">
+          <div class="value">Niveau 3</div>
+          <div class="sub"><span class="good">Spec exécutable</span> · tests protégés</div>
+          <div class="barline"><span class="chip mono">intent_doc</span><span class="chip mono">spec_doc</span></div>
+        </div>
+      </div>
+      <div class="kpi">
+        <div class="label">En affinage (PO ↔ Dev)</div>
+        <div class="inner">
+          <div class="value" style="color:var(--primary)">${activeCount}</div>
+          <div class="sub">${readyCount} prête(s) à lancer un run</div>
+          <div class="barline"><span class="chip info">worker readonly</span></div>
+        </div>
+      </div>
+      <div class="kpi">
+        <div class="label">Skills SDD actifs</div>
+        <div class="inner">
+          <div class="value">4 <small>signés</small></div>
+          <div class="sub">grill-me · write-a-prd · vertical-slice · tdd</div>
+          <div class="barline"><span class="chip ok">Ed25519</span><span class="chip mono">Portail = CLI</span></div>
+        </div>
+      </div>
+      <div class="kpi">
+        <div class="label">Impact qualité SDD</div>
+        <div class="inner">
+          <div class="value">82 %</div>
+          <div class="sub"><span class="good">+36 pts</span> validés au 1er tour vs requête brute</div>
+          <div class="barline"><div class="ticks"><i style="width:82%"></i></div><span class="pct">0,19 $/spec</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="seg-row">
+      <div class="seg">
+        <button aria-current="${state.specFilter === 'all' ? 'page' : ''}" onclick="setSpecFilter('all')">Toutes <span class="n">${pool.length}</span></button>
+        <button aria-current="${state.specFilter === 'active' ? 'page' : ''}" onclick="setSpecFilter('active')">En affinage <span class="n">${activeCount}</span></button>
+        <button aria-current="${state.specFilter === 'ready' ? 'page' : ''}" onclick="setSpecFilter('ready')">Prêtes <span class="n">${readyCount}</span></button>
+        <button aria-current="${state.specFilter === 'in_run' ? 'page' : ''}" onclick="setSpecFilter('in_run')">En run</button>
+      </div>
+      <span class="chip mono">Registre local + OCI · même skill en CLI et portail</span>
+    </div>
+
+    <div class="card">
+      <div class="tbl-wrap flush">
+        <table>
+          <thead><tr><th>Spec / Ticket</th><th>Skills montés</th><th>Questions ouvertes</th><th>Statut SDD</th><th>Coût</th><th style="text-align:right">Action</th></tr></thead>
+          <tbody>
+            ${filtered.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:32px">Aucune spec dans ce filtre pour ${state.project}.</td></tr>` : filtered.map((sp) => {
+              const openQ = sp.questions.filter((q) => q.status !== "resolved");
+              const devQ = openQ.filter((q) => q.ownerRole === "tech_lead").length;
+              return `
+                <tr class="clickable" onclick="openSpec('${sp.id}')">
+                  <td>
+                    <div class="rowname">
+                      <span class="bar ${sp.status === 'ready' || sp.status === 'in_run' ? 'ok' : sp.status === 'needs_dev' ? 'warn' : ''}"></span>
+                      <div><b>${sp.title}</b><small>${sp.id} · ${sp.source} · ${sp.acceptanceCriteria.length} critères · ${sp.updated}</small></div>
+                    </div>
+                  </td>
+                  <td><div style="display:flex;gap:5px;flex-wrap:wrap">${sp.activeSkills.map((sk) => `<span class="chip mono">${sk}</span>`).join("")}</div></td>
+                  <td>${openQ.length === 0 ? `<span class="chip ok">0 concern</span>` : `<span class="chip warn dot-lead">${openQ.length} ouverte(s)${devQ ? ` · ${devQ} Dev` : ""}</span>`}</td>
+                  <td>${specStatusChip(sp)}</td>
+                  <td class="mono">${sp.cost}</td>
+                  <td style="text-align:right">
+                    <span class="btn sm ${sp.status === 'ready' ? 'primary' : ''}">${sp.status === 'in_run' ? 'Consulter →' : sp.status === 'ready' ? 'Lancer un run →' : 'Ouvrir le Chat →'}</span>
+                  </td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+      <div class="tfoot">
+        <span>Invariant ASAC : toute spec validée est gelée par empreinte <span class="mono">sha256</span> avant d'entrer dans un run.</span>
+        <span class="mono">Worker sandbox : autonomy=readonly</span>
+      </div>
+    </div>
+  `;
+}
+
+function viewSpecStudio() {
+  const sp = state.specs.find((x) => x.id === state.specId) || state.specs.find((x) => x.project === state.project) || state.specs[0];
+  const openQuestions = sp.questions.filter((q) => q.status !== "resolved");
+  const resolvedCount = sp.questions.filter((q) => q.status === "resolved").length;
+  const isReady = openQuestions.length === 0 && sp.status !== "in_run";
+  const isManager = state.role === "manager";
+  const isDev = state.role === "tech_lead" || state.role === "admin";
+  const allSkills = [
+    ["grill-me", "grill-me@1.2", "Arbre de décision par rounds"],
+    ["write-a-prd", "write-a-prd@1.0", "Cadrage produit & objectifs"],
+    ["vertical-slice", "vertical-slice@1.0", "Découpage incrémental"],
+    ["tdd-contract", "tdd-contract@1.1", "Critères exécutables (L3)"]
+  ];
+
+  return `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <button class="btn sm" onclick="go('specs')">← Toutes les specs (${state.project})</button>
+      <div class="sdd-chain">
+        <span class="sdd-step ok">✓ Request (${sp.source})</span>
+        <span class="sdd-arrow">→</span>
+        <span class="sdd-step ok">✓ INTENT.md</span>
+        <span class="sdd-arrow">→</span>
+        <span class="sdd-step ${openQuestions.length === 0 ? 'ok' : 'active'}">${openQuestions.length === 0 ? '✓' : '●'} SPEC.md (${openQuestions.length} open)</span>
+        <span class="sdd-arrow">→</span>
+        <span class="sdd-step ${sp.plannedFiles.length ? 'ok' : ''}">PLAN.md (${sp.plannedFiles.length} fichiers)</span>
+        <span class="sdd-arrow">→</span>
+        <span class="sdd-step ${sp.runId ? 'ok' : isReady ? 'warn' : ''}">${sp.runId ? `✓ ${sp.runId}` : isReady ? '⏳ Prêt pour Run' : '○ Run'}</span>
+      </div>
+    </div>
+
+    <div class="head-row">
+      <div>
+        <div class="title">
+          <h1>${sp.title}</h1>
+          ${specStatusChip(sp)}
+        </div>
+        <ul class="facts">
+          <li><span class="k">Session</span><span class="mono">${sp.id}</span></li>
+          <li><span class="k">Source</span>${sp.source}</li>
+          <li><span class="k">SpecLevel</span><span class="mono">${sp.specLevel}</span></li>
+          <li><span class="k">Digest</span><span class="mono">sha256:${sp.sha}</span></li>
+          <li><span class="k">Budget chat</span><span class="mono">${sp.cost} / ${sp.budget}</span></li>
+        </ul>
+      </div>
+      <div class="btns">
+        <button class="btn sm" onclick="toast('Commande CLI copiée : asac spec pull ${sp.id} --skill grill-me')">CLI : pull en local</button>
+        <button class="btn sm" ${isManager ? "disabled" : ""} onclick="toast('Ticket ${sp.source} mis à jour avec les ${sp.acceptanceCriteria.length} critères d\\'acceptation')">Sync ticket</button>
+        ${sp.runId ? `<button class="btn primary sm" onclick="openRun('${sp.runId}', false)">Ouvrir ${sp.runId} →</button>` : `<button class="btn primary sm" ${(!isReady || isManager) ? "disabled" : ""} onclick="launchRunFromSpec('${sp.id}')">Créer le run →</button>`}
+      </div>
+    </div>
+
+    ${isManager ? `<div class="notice">Lecture seule (Manager) : vous consultez l'avancement SDD et le coût (${sp.cost}) sans modifier le thread. Bascule sur <b>Product Owner</b> ou <b>Dev / Tech Lead</b> en bas à gauche pour interagir.</div>` : ""}
+
+    <!-- SKILL PACK & READONLY CONTEXT BAR -->
+    <div class="skill-bar">
+      <div class="skill-pills">
+        <span style="font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--ink-2);margin-right:4px">Skills actifs</span>
+        ${allSkills.map(([id, label, tip]) => {
+          const active = sp.activeSkills.includes(id);
+          return `<button class="skill-pill ${active ? 'active' : ''}" title="${tip}" ${isManager ? "disabled" : ""} onclick="toggleSpecSkill('${sp.id}', '${id}')">${active ? '✓ ' : '+ '}${label}</button>`;
+        }).join("")}
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span class="chip ok">autonomy: readonly</span>
+        <span class="chip mono">repo@main + Mémoire OKF</span>
+      </div>
+    </div>
+
+    <!-- MAIN SPLIT STUDIO: LEFT CHAT (GRILL-ME) · RIGHT LIVE SDD CONTRACT -->
+    <div class="studio-grid">
+      <!-- LEFT: AGENT CHAT -->
+      <div class="card chat-card">
+        <div class="card-head" style="padding-bottom:14px;border-bottom:1px solid var(--border)">
+          <div>
+            <h2>Chat d'affinage SDD <span class="chip info mono">${sp.activeSkills[0] || 'grill-me'}</span></h2>
+            <p>L'agent explore le code lui-même et te soumet uniquement les décisions à trancher (PO métier &amp; Dev tech).</p>
+          </div>
+          <span class="chip mono">${resolvedCount}/${sp.questions.length} décisions</span>
+        </div>
+
+        <div class="chat-stream" id="chatStream">
+          ${sp.messages.map((m) => {
+            const isAgent = m.role === "agent";
+            const isDevMsg = m.role === "tech_lead";
+            const avCls = isAgent ? "agent" : isDevMsg ? "c1" : "c2";
+            const avTxt = isAgent ? "AI" : isDevMsg ? "TL" : "PO";
+            return `
+              <div class="msg ${isAgent ? '' : isDevMsg ? 'dev' : 'user'}">
+                <span class="avatar ${avCls}">${avTxt}</span>
+                <div>
+                  <div class="msg-head">
+                    <b>${m.author}</b>
+                    <time>${m.time}</time>
+                  </div>
+                  <div class="msg-bubble">
+                    <p>${m.text.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')}</p>
+                    ${m.checkedFacts && m.checkedFacts.length ? `
+                      <div class="fact-strip">
+                        ${m.checkedFacts.map((f) => `<span>✓ ${f}</span>`).join("")}
+                      </div>
+                    ` : ""}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+
+          <!-- INTERACTIVE GRILL-ME FRONTIER CARDS -->
+          ${sp.questions.length > 0 ? `
+            <div class="msg">
+              <span class="avatar agent">AI</span>
+              <div style="display:grid;gap:10px">
+                <div class="msg-head">
+                  <b>Arbre de décision · Frontière courante (${sp.round})</b>
+                  <span class="chip mono">skill: grill-me</span>
+                </div>
+                ${sp.questions.map((q) => {
+                  const isResolved = q.status === "resolved";
+                  const isEscalated = q.status === "escalated";
+                  const roleTag = q.ownerRole === "tech_lead" ? "Dev / Tech Lead" : "Product Owner";
+                  const canResolve = !isManager && (!isEscalated || isDev || q.ownerRole === state.role || state.role === "admin");
+                  return `
+                    <div class="grill-card ${isResolved ? 'resolved' : isEscalated ? 'escalated' : ''}">
+                      <div class="grill-top">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                          <span class="chip ${isResolved ? 'ok' : 'info'} mono">${q.code}</span>
+                          <b style="font-weight:500;font-size:13.5px">${q.title}</b>
+                        </div>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap">
+                          <span class="chip ${q.ownerRole === 'tech_lead' ? 'warn' : 'info'}">${roleTag}</span>
+                          ${isResolved ? `<span class="chip ok">Tranché</span>` : isEscalated ? `<span class="chip warn dot-lead">Dans l'Inbox Dev</span>` : `<span class="chip">Ouverte</span>`}
+                        </div>
+                      </div>
+                      <p style="margin:0;font-size:13px;color:var(--ink-2)">${q.body.replace(/`([^`]+)`/g, '<code style="font:400 12px var(--mono);background:var(--subtle);padding:1px 4px;border-radius:4px">$1</code>')}</p>
+                      <div class="grill-rec">
+                        <b>${isResolved ? "Décision retenue :" : "Recommandation agent :"}</b> ${isResolved ? q.decision : q.recommendation}
+                        ${isResolved && q.decidedBy ? `<div style="margin-top:4px;font:400 11px var(--mono);color:var(--ok)">Signé par ${q.decidedBy}</div>` : ""}
+                      </div>
+                      ${!isResolved ? `
+                        <div class="grill-actions">
+                          <button class="btn sm primary" ${canResolve ? "" : "disabled"} onclick="resolveQuestion('${sp.id}', '${q.id}')">✓ Accepter la recommandation</button>
+                          ${q.ownerRole === "tech_lead" && state.role === "product_owner" && !isEscalated ? `<button class="btn sm" onclick="escalateQuestion('${sp.id}', '${q.id}')">Renvoyer au Dev (Inbox)</button>` : ""}
+                          ${isEscalated && state.role === "product_owner" ? `<span style="font-size:12px;color:var(--warn-ink)">Bascule sur <b>Dev / Tech Lead</b> en bas à gauche pour trancher →</span>` : ""}
+                        </div>
+                      ` : ""}
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          ` : ""}
+
+          <!-- INLINE CHAT ACTION CARD: PROPOSE CREATING A RUN -->
+          ${(isReady || sp.runId) ? `
+            <div class="msg">
+              <span class="avatar agent">AI</span>
+              <div class="propose-run-card ${sp.runId ? 'launched' : ''}">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                  <div>
+                    <div style="font:500 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:${sp.runId ? 'var(--ok)' : 'var(--primary)'}">
+                      ${sp.runId ? "Run créé depuis cette spec" : "Proposition de l'agent · Frontière vide"}
+                    </div>
+                    <b style="font-size:15.5px;font-weight:500;display:block;margin-top:2px">
+                      ${sp.runId ? `Run ${sp.runId} démarré avec SPEC.md gelée` : "La spec est prête — proposer la création d'un run ?"}
+                    </b>
+                  </div>
+                  <span class="chip ${sp.runId ? 'ok' : 'info'} mono">sha256:${sp.sha}</span>
+                </div>
+                <p style="margin:0;font-size:13px;color:var(--ink-2)">
+                  ${sp.runId
+                    ? `Le worktree a reçu <code>SPEC.md</code> (${sp.acceptanceCriteria.length} critères) et <code>PLAN.md</code> (${sp.plannedFiles.length} fichiers) avec empreinte vérifiée. L'étape <code>requirements</code> est pré-validée.`
+                    : `Tous les critères d'acceptation (${sp.acceptanceCriteria.length}) sont vérifiés et <code>flagged_concerns = 0</code>. Le chat propose de créer le run — aucune exécution ne démarre sans ta confirmation explicite.`}
+                </p>
+                ${!sp.runId ? `
+                  <div class="propose-grid">
+                    <label>
+                      <span>Pipeline cible</span>
+                      <select onchange="state.proposePipeline=this.value">
+                        <option value="feature-sdd" ${state.proposePipeline === 'feature-sdd' ? 'selected' : ''}>feature (SDD · spec pré-vérifiée → dev)</option>
+                        <option value="bugfix-tdd" ${state.proposePipeline === 'bugfix-tdd' ? 'selected' : ''}>bugfix-tdd (red test → fix → verify)</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>Mode d'exécution</span>
+                      <select onchange="state.proposeMode=this.value">
+                        <option value="delegate" ${state.proposeMode === 'delegate' ? 'selected' : ''}>delegate (Worker Docker · autonome)</option>
+                        <option value="assist" ${state.proposeMode === 'assist' ? 'selected' : ''}>assist (Dev CLI · worktree local pré-rempli)</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                    <span style="font-size:12px;color:var(--ink-2)">Audit OIDC + transcript archivé + <span class="mono">specLevel: ${sp.specLevel}</span></span>
+                    <div class="btns">
+                      <button class="btn sm" ${isManager ? "disabled" : ""} onclick="toast('PR de spec ouverte : docs/specs/${sp.id}/SPEC.md')">Ouvrir PR de spec</button>
+                      <button class="btn sm primary" ${isManager ? "disabled" : ""} onclick="launchRunFromSpec('${sp.id}')">Confirmer &amp; créer le run →</button>
+                    </div>
+                  </div>
+                ` : `
+                  <div style="display:flex;justify-content:flex-end;gap:8px">
+                    <button class="btn sm primary" onclick="openRun('${sp.runId}', false)">Suivre le run ${sp.runId} →</button>
+                  </div>
+                `}
+              </div>
+            </div>
+          ` : ""}
+        </div>
+
+        <!-- CHAT COMPOSER -->
+        <div class="chat-composer">
+          <div class="quick-prompts">
+            <button ${isManager ? "disabled" : ""} onclick="sendQuickPrompt('${sp.id}', 'Ajoute un critère sur la gestion des codes promo cumulables avec le 3×.')">+ Cas limite code promo</button>
+            <button ${isManager ? "disabled" : ""} onclick="sendQuickPrompt('${sp.id}', 'Propose les tests exécutables specLevel 3 à verrouiller dans tests/')">+ Contrat tests L3</button>
+            <button ${isManager ? "disabled" : ""} onclick="sendQuickPrompt('${sp.id}', 'Finalise les points ouverts avec tes recommandations et propose le run.')">✦ Finaliser &amp; proposer un run</button>
+          </div>
+          <div class="composer-row">
+            <textarea id="chatInput" rows="1" ${isManager ? "disabled" : ""} placeholder="${isManager ? 'Mode Manager : lecture seule' : `Répondre en tant que ${state.role === 'product_owner' ? 'Product Owner' : 'Dev / Tech Lead'} (ex. préciser une règle métier ou un choix d\\'archi)…`}" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChatMessage('${sp.id}');}"></textarea>
+            <button class="btn primary" ${isManager ? "disabled" : ""} onclick="sendChatMessage('${sp.id}')">Envoyer</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: LIVE SDD CONTRACT PANEL -->
+      <div style="display:grid;gap:16px">
+        <div class="card">
+          <div class="card-head" style="padding-bottom:12px">
+            <div>
+              <h2>Contrat SDD temps réel</h2>
+              <p>Parsé et vérifié côté plateforme (<span class="mono">evidence.py</span>).</p>
+            </div>
+            <span class="chip ${openQuestions.length === 0 ? 'ok' : 'warn'}">${openQuestions.length === 0 ? 'spec_doc verified' : 'spec_doc draft'}</span>
+          </div>
+          <div class="card-body" style="display:grid;gap:14px;padding-top:6px">
+            <div class="seg" style="width:100%">
+              <button style="flex:1;justify-content:center" aria-current="${state.specPanelTab === 'spec' ? 'page' : ''}" onclick="setSpecPanelTab('spec')">SPEC.md</button>
+              <button style="flex:1;justify-content:center" aria-current="${state.specPanelTab === 'plan' ? 'page' : ''}" onclick="setSpecPanelTab('plan')">INTENT &amp; PLAN</button>
+              <button style="flex:1;justify-content:center" aria-current="${state.specPanelTab === 'checks' ? 'page' : ''}" onclick="setSpecPanelTab('checks')">Risques (${openQuestions.length})</button>
+            </div>
+
+            ${state.specPanelTab === "spec" ? `
+              ${renderMd(buildSpecMarkdown(sp))}
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-2)">
+                <span>Critères : <b style="color:var(--ink)">${sp.acceptanceCriteria.length}</b></span>
+                <span class="mono">denyWritePaths: [tests/**]</span>
+              </div>
+            ` : state.specPanelTab === "plan" ? `
+              <div style="display:grid;gap:12px">
+                <div>
+                  <div class="eyebrow" style="padding:0;margin-bottom:6px"><span>INTENT.md · Objectifs</span><span class="chip ok">verified</span></div>
+                  <ul class="check-list">
+                    ${sp.intentGoals.map((g) => `<li class="ok"><span style="color:var(--ok);font-weight:600">✓</span><span>${g}</span></li>`).join("")}
+                  </ul>
+                </div>
+                <div>
+                  <div class="eyebrow" style="padding:0;margin-bottom:6px"><span>PLAN.md · Fichiers prévus (plan_diff_match)</span></div>
+                  <ul class="files">
+                    ${sp.plannedFiles.map((f) => `<li class="file"><span class="ficon">F</span><b>${f}</b><span class="chip mono">planned</span><span class="digest">vérifié contre git diff au gate review</span></li>`).join("")}
+                  </ul>
+                </div>
+              </div>
+            ` : `
+              <ul class="check-list">
+                ${sp.questions.length === 0 ? `<li class="ok"><span style="color:var(--ok)">✓</span><span>Aucune question ouverte — spec figée.</span></li>` : sp.questions.map((q) => `
+                  <li class="${q.status === 'resolved' ? 'ok' : 'warn'}">
+                    <span style="font-weight:600">${q.status === 'resolved' ? '✓' : '!'}</span>
+                    <div style="display:grid;gap:2px">
+                      <b>${q.code} · ${q.title}</b>
+                      <span style="font-size:12px;opacity:.88">${q.status === 'resolved' ? `${q.decision} (${q.decidedBy})` : `En attente : ${q.ownerRole === 'tech_lead' ? 'Dev / Tech Lead' : 'Product Owner'}`}</span>
+                    </div>
+                  </li>
+                `).join("")}
+              </ul>
+            `}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div><h2>Pont Portail ↔ CLI (Dev)</h2><p>Le même skill et la même spec circulent sans ressaisie.</p></div>
+          </div>
+          <div class="card-body" style="display:grid;gap:10px">
+            <div class="md-box mono" style="font-size:12px;padding:12px 14px">$ asac spec pull ${sp.id}
+$ asac apply -p feature --spec ${sp.id} --mode assist</div>
+            <div style="font-size:12.5px;color:var(--ink-2)">
+              Un Dev peut répondre ici sur le portail <b>ou</b> tirer la spec dans Claude Code / Cursor / Antigravity avec les mêmes skills montés (<span class="mono">${sp.activeSkills.join(", ")}</span>).
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ==================== 1. INBOX (FULL WIDTH -> NO LEFT LIST) ==================== */
+function viewInbox(scope) {
+  const pending = state.decisions.filter((d) => d.status === "pending" && (scope === "org" || d.project === state.project));
+  const list = state.inboxFilter === "mine" ? pending.filter((d) => d.roleRequired === state.role || state.role === "admin") : pending;
+  const specQs = openSpecQuestions(scope);
+  const filteredSpecQs = state.inboxFilter === "mine" ? specQs.filter(({ q }) => q.ownerRole === state.role || state.role === "admin") : specQs;
+
+  return `
+    <div class="head-row">
+      <div>
+        <div class="title"><h1>${scope === "org" ? "Inbox décisions" : `Inbox · ${state.project}`}</h1><span class="chip info">${pending.length + specQs.length} en attente</span></div>
+        <p class="lede">Gates de runs à signer + <b>questions SDD escaladées (PO ↔ Dev)</b>. Cliquer ouvre directement le Run ou le Spec Studio en pleine page.</p>
       </div>
       <div class="seg">
-        <button aria-current="${state.inboxFilter === 'all' ? 'page' : ''}" onclick="setInboxFilter('all')">Toutes <span class="n">${pending.length}</span></button>
+        <button aria-current="${state.inboxFilter === 'all' ? 'page' : ''}" onclick="setInboxFilter('all')">Toutes <span class="n">${pending.length + specQs.length}</span></button>
         <button aria-current="${state.inboxFilter === 'mine' ? 'page' : ''}" onclick="setInboxFilter('mine')">Pour mon rôle</button>
       </div>
     </div>
 
     ${state.role === "manager" ? `<div class="notice">Périmètre Manager : vous voyez la file des décisions et les SLA, sans accès aux diffs ni au code source.</div>` : ""}
+
+    ${filteredSpecQs.length > 0 ? `
+      <div class="card">
+        <div class="card-head">
+          <div><h2>Questions SDD en attente (Relais PO ↔ Dev)</h2><p>Points techniques ou métier renvoyés depuis le chat <span class="mono">grill-me</span> avant création du run.</p></div>
+          <span class="chip warn">${filteredSpecQs.length} question(s)</span>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Question / Spec</th><th>Projet</th><th>Rôle attendu</th><th>Statut</th><th style="text-align:right">Action</th></tr></thead>
+            <tbody>
+              ${filteredSpecQs.map(({ spec, q }) => `
+                <tr class="clickable" onclick="openSpec('${spec.id}')">
+                  <td>
+                    <div class="rowname">
+                      <span class="bar warn"></span>
+                      <div><b>${q.code} · ${q.title}</b><small>${spec.id} · ${spec.title}</small></div>
+                    </div>
+                  </td>
+                  <td><span class="chip">${spec.project}</span></td>
+                  <td><span class="chip mono">${q.ownerRole}</span></td>
+                  <td><span class="chip warn dot-lead">${q.status === 'escalated' ? 'Escaladée par PO' : 'Attente avis Dev'}</span></td>
+                  <td style="text-align:right"><span class="btn sm primary">Répondre dans le Studio →</span></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : ""}
 
     <div class="card">
       <div class="tbl-wrap flush">
@@ -838,6 +1695,7 @@ function viewRunDetail() {
           <li><span class="k">Run</span><span class="mono">${d.runId}</span></li>
           <li><span class="k">Projet</span>${d.project}</li>
           <li><span class="k">Trigger</span>${d.trigger}</li>
+          ${d.specRef ? `<li style="cursor:pointer" onclick="openSpec('${d.specRef}')"><span class="k">Spec SDD</span><span class="mono" style="color:var(--primary)">${d.specRef} · L3 ↗</span></li>` : ""}
           ${d.pr ? `<li><span class="k">PR</span><span class="mono">${d.pr}</span></li>` : ""}
           <li><span class="k">Created</span><span class="mono">${d.created}</span></li>
         </ul>
@@ -992,6 +1850,31 @@ function viewRunDetail() {
         <div class="card-head"><div><h2>Agent output (Markdown)</h2><p>Résumé humain formaté de chaque étape exécutée automatiquement (autorun ou delegate).</p></div></div>
         <div class="card-body" style="display:grid;gap:18px">
           ${d.steps.filter((s) => s.output).map((s) => `<div style="display:grid;gap:8px"><div class="eyebrow" style="padding:0"><span>${s.label}</span></div>${renderMd(s.output)}</div>`).join("")}
+        </div>
+      </div>
+    ` : state.runTab === "evidence" ? `
+      <div class="two-eq">
+        <div class="card">
+          <div class="card-head"><div><h2>Preuves SDD vérifiées (<span class="mono">evidence.py</span>)</h2><p>Calculées par la plateforme, jamais auto-déclarées par l'agent.</p></div><span class="chip ok">assurance: verified</span></div>
+          <div class="card-body">
+            <ul class="check-list">
+              <li class="ok"><span style="color:var(--ok);font-weight:600">✓</span><div><b>intent_doc</b> <span class="mono" style="font-size:11.5px;color:var(--ink-2)">INTENT.md · sha256:${d.sha}</span></div></li>
+              <li class="ok"><span style="color:var(--ok);font-weight:600">✓</span><div><b>spec_doc</b> <span class="mono" style="font-size:11.5px;color:var(--ink-2)">SPEC.md · flagged_concerns=0</span></div></li>
+              <li class="ok"><span style="color:var(--ok);font-weight:600">✓</span><div><b>plan_doc &amp; plan_diff_match</b> <span class="mono" style="font-size:11.5px;color:var(--ink-2)">matched=true · 0 unplanned file</span></div></li>
+              <li class="ok"><span style="color:var(--ok);font-weight:600">✓</span><div><b>review_tally</b> <span class="mono" style="font-size:11.5px;color:var(--ink-2)">important=0 · nit=1 · independent_context=true</span></div></li>
+            </ul>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h2>Traçabilité Spec → Tests</h2><p>Garde-fou <span class="mono">specLevel 3</span> + <span class="mono">scope.denyWritePaths</span>.</p></div></div>
+          <div class="card-body">
+            <dl class="kv">
+              <div><dt>Spec d'origine</dt><dd class="mono">${d.specRef || "docs/specs/" + d.runId + "/SPEC.md"}</dd></div>
+              <div><dt>Digest approuvé (PO)</dt><dd class="mono">sha256:${d.sha}</dd></div>
+              <div><dt>Tests verrouillés en dev</dt><dd><span class="chip ok">tests/** protégé</span></dd></div>
+              <div><dt>Attestation DSSE</dt><dd><span class="chip mono">in-toto · Ed25519</span></dd></div>
+            </dl>
+          </div>
         </div>
       </div>
     ` : `
@@ -1266,11 +2149,12 @@ function viewCosts() {
           <tbody>
             <tr><td><b>feature</b> (ticket → PR)</td><td class="mono">48</td><td class="mono">141,00 $</td><td class="mono">2,94 $</td><td><span class="chip ok">Vérifié</span></td></tr>
             <tr><td><b>bugfix-tdd</b></td><td class="mono">16</td><td class="mono">41,40 $</td><td class="mono">2,56 $</td><td><span class="chip warn">Mixte (3 déclarés)</span></td></tr>
+            <tr><td><b>Specs &amp; Chat SDD</b> (<span class="mono">grill-me · readonly</span>)</td><td class="mono">18 sessions</td><td class="mono">4,80 $</td><td class="mono">0,27 $</td><td><span class="chip ok">Vérifié · -41 % rejets</span></td></tr>
           </tbody>
         </table>
       </div>
       <div class="tfoot">
-        <span>Le Manager voit les agrégats et budgets, jamais le contenu des diffs ni des notes.</span>
+        <span>Impact SDD (vue Manager) : 0,27 $ d'affinage <span class="mono">grill-me</span> fait passer l'approbation au 1er tour de 46 % à 82 %.</span>
         <button class="btn sm" onclick="openAdmin('budgets')">Éditer les plafonds →</button>
       </div>
     </div>
@@ -1422,6 +2306,8 @@ function render() {
   syncChrome();
   const root = document.getElementById("viewRoot");
   const views = {
+    specs: viewSpecs,
+    "spec-studio": viewSpecStudio,
     "run-detail": viewRunDetail,
     runs: viewRuns,
     "project-inbox": () => viewInbox("project"),
@@ -1436,10 +2322,264 @@ function render() {
     errors: viewErrors,
     audit: viewAudit
   };
-  root.innerHTML = (views[state.route] || viewRunDetail)();
+  root.innerHTML = (views[state.route] || viewSpecStudio)();
+}
+
+function refreshSpecState(sp) {
+  const openQ = sp.questions.filter((q) => q.status !== "resolved");
+  const hasEscalated = openQ.some((q) => q.status === "escalated");
+  if (sp.runId) {
+    sp.status = "in_run";
+    sp.round = "Verrouillée";
+  } else if (openQ.length === 0) {
+    sp.status = "ready";
+    sp.round = "Frontière vide";
+    if (sp.sha.startsWith("draft-")) sp.sha = "f7a3" + sp.id.slice(-3) + "e";
+  } else if (hasEscalated) {
+    sp.status = "needs_dev";
+    sp.round = "Attente Dev";
+  } else {
+    sp.status = "grilling";
+  }
 }
 
 window.go = (r) => { state.route = r; state.cameFromInbox = false; render(); };
+window.setSpecFilter = (f) => { state.specFilter = f; render(); };
+window.setSpecPanelTab = (t) => { state.specPanelTab = t; render(); };
+window.openSpec = (specId) => {
+  const sp = state.specs.find((x) => x.id === specId);
+  if (sp) {
+    state.specId = sp.id;
+    state.project = sp.project;
+    document.getElementById("projectSelect").value = sp.project;
+  }
+  state.route = "spec-studio";
+  render();
+};
+window.toggleSpecSkill = (specId, skillId) => {
+  const sp = state.specs.find((x) => x.id === specId);
+  if (!sp) return;
+  if (sp.activeSkills.includes(skillId)) {
+    if (sp.activeSkills.length === 1) { toast("Au moins un skill SDD doit rester monté."); return; }
+    sp.activeSkills = sp.activeSkills.filter((s) => s !== skillId);
+    toast(`Skill ${skillId} retiré de la session`);
+  } else {
+    sp.activeSkills.push(skillId);
+    toast(`Skill ${skillId} monté sur le worker readonly`);
+  }
+  render();
+};
+window.resolveQuestion = (specId, qId) => {
+  const sp = state.specs.find((x) => x.id === specId);
+  if (!sp) return;
+  const q = sp.questions.find((x) => x.id === qId);
+  if (!q || q.status === "resolved") return;
+  const actor = state.role === "product_owner" ? "Product Owner (OIDC)" : state.role === "tech_lead" ? "Dev / Tech Lead (OIDC)" : "Admin (OIDC)";
+  q.status = "resolved";
+  q.decision = q.recommendation;
+  q.decidedBy = actor;
+  if (q.addsCriteria && !sp.acceptanceCriteria.includes(q.addsCriteria)) {
+    sp.acceptanceCriteria.push(q.addsCriteria);
+  }
+  sp.messages.push({
+    role: state.role === "product_owner" ? "product_owner" : "tech_lead",
+    author: state.role === "product_owner" ? "S. Leroy (PO)" : "M. Diallo (Dev)",
+    time: "à l'instant",
+    text: `**${q.code} validé :** ${q.recommendation}`
+  });
+  refreshSpecState(sp);
+  if (sp.status === "ready") {
+    sp.messages.push({
+      role: "agent",
+      author: `analyst · ${sp.activeSkills[0] || "grill-me"}`,
+      time: "à l'instant",
+      text: `Frontière de l'arbre de décision vide : **${sp.acceptanceCriteria.length} critères d'acceptation** vérifiés, **0 concern bloquant**. Je te propose de créer le run ASAC ci-dessous.`,
+      checkedFacts: [`spec_doc verified (sha256:${sp.sha})`, `plan_doc verified (${sp.plannedFiles.length} fichiers)`]
+    });
+    toast("Spec prête ! Le chat te propose de créer un run.");
+  } else {
+    toast(`${q.code} tranchée et ajoutée à SPEC.md`);
+  }
+  render();
+  const st = document.getElementById("chatStream");
+  if (st) st.scrollTop = st.scrollHeight;
+};
+window.escalateQuestion = (specId, qId) => {
+  const sp = state.specs.find((x) => x.id === specId);
+  if (!sp) return;
+  const q = sp.questions.find((x) => x.id === qId);
+  if (!q) return;
+  q.status = "escalated";
+  sp.messages.push({
+    role: "product_owner",
+    author: "S. Leroy (PO)",
+    time: "à l'instant",
+    text: `Je renvoie **${q.code}** (${q.title}) au **Dev / Tech Lead** dans son Inbox pour trancher l'architecture.`
+  });
+  refreshSpecState(sp);
+  toast(`${q.code} envoyée dans l'Inbox du Dev / Tech Lead`);
+  render();
+};
+window.sendQuickPrompt = (specId, text) => {
+  const el = document.getElementById("chatInput");
+  if (el) el.value = text;
+  sendChatMessage(specId);
+};
+window.sendChatMessage = (specId) => {
+  const sp = state.specs.find((x) => x.id === specId);
+  const el = document.getElementById("chatInput");
+  const text = el ? el.value.trim() : "";
+  if (!sp || !text) return;
+  const isPO = state.role === "product_owner";
+  sp.messages.push({
+    role: isPO ? "product_owner" : "tech_lead",
+    author: isPO ? "S. Leroy (PO)" : "M. Diallo (Dev)",
+    time: "à l'instant",
+    text
+  });
+  const lower = text.toLowerCase();
+  if (lower.includes("finalise") || lower.includes("propose le run")) {
+    for (const q of sp.questions) {
+      if (q.status !== "resolved") {
+        q.status = "resolved";
+        q.decision = q.recommendation;
+        q.decidedBy = isPO ? "Product Owner (OIDC)" : "Dev / Tech Lead (OIDC)";
+        if (q.addsCriteria && !sp.acceptanceCriteria.includes(q.addsCriteria)) {
+          sp.acceptanceCriteria.push(q.addsCriteria);
+        }
+      }
+    }
+    refreshSpecState(sp);
+    sp.messages.push({
+      role: "agent",
+      author: `analyst · ${sp.activeSkills[0] || "grill-me"}`,
+      time: "à l'instant",
+      text: `Toutes les décisions sont enregistrées dans \`SPEC.md\` (\`sha256:${sp.sha}\`). Tu peux maintenant confirmer la création du run ci-dessous.`,
+      checkedFacts: ["spec_doc verified", "flagged_concerns: 0"]
+    });
+  } else if (lower.includes("promo") || lower.includes("cumul")) {
+    const crit = "Code promo cumulable avec le 3× si le montant HT **après remise** reste `>= 150,00 €`.";
+    if (!sp.acceptanceCriteria.includes(crit)) sp.acceptanceCriteria.push(crit);
+    sp.messages.push({
+      role: "agent",
+      author: `analyst · ${sp.activeSkills[0] || "grill-me"}`,
+      time: "à l'instant",
+      text: `Critère ajouté à \`SPEC.md\` : vérification du seuil 150 € HT après appel à \`apply_discount()\`.`,
+      checkedFacts: ["vérifié signature apply_discount dans app/billing.py"]
+    });
+  } else if (lower.includes("test") || lower.includes("l3")) {
+    const crit = "Suite exécutable `tests/test_installments.py` verrouillée par `scope.denyWritePaths` pendant le step `development`.";
+    if (!sp.acceptanceCriteria.includes(crit)) sp.acceptanceCriteria.push(crit);
+    sp.messages.push({
+      role: "agent",
+      author: `analyst · tdd-contract`,
+      time: "à l'instant",
+      text: `J'ai ajouté le contrat exécutable **specLevel 3** dans \`SPEC.md\` et \`PLAN.md\` : les tests d'acceptation seront générés avant l'implémentation et verrouillés en écriture pendant le dev.`,
+      checkedFacts: ["specLevel: 3", "denyWritePaths: [tests/**]"]
+    });
+  } else {
+    const crit = `Précision ${isPO ? "PO" : "Dev"} : ${text}`;
+    sp.acceptanceCriteria.push(crit);
+    sp.messages.push({
+      role: "agent",
+      author: `analyst · ${sp.activeSkills[0] || "grill-me"}`,
+      time: "à l'instant",
+      text: `C'est intégré dans \`SPEC.md\` à droite. Dis-moi si tu veux trancher les questions restantes ou proposer le run.`,
+      checkedFacts: ["SPEC.md mis à jour"]
+    });
+  }
+  render();
+  const st = document.getElementById("chatStream");
+  if (st) st.scrollTop = st.scrollHeight;
+};
+window.launchRunFromSpec = (specId) => {
+  const sp = state.specs.find((x) => x.id === specId);
+  if (!sp || sp.runId) return;
+  const runNum = String(state.decisions.length + 12).padStart(4, "0");
+  const newRunId = `run_${state.proposePipeline === "bugfix-tdd" ? "bugfix" : "feature"}_${runNum}`;
+  sp.runId = newRunId;
+  refreshSpecState(sp);
+  state.decisions.unshift({
+    id: `gate_${newRunId}_review`,
+    runId: newRunId,
+    specRef: sp.id,
+    project: sp.project,
+    pipeline: state.proposePipeline,
+    step: "development",
+    title: sp.title,
+    roleRequired: "tech_lead",
+    sla: "expire dans 24h",
+    sha: sp.sha,
+    tokens: "48 200",
+    cost: sp.cost,
+    pr: null,
+    trigger: `Spec Studio (${sp.id} · ${sp.source})`,
+    created: "2026-12-10T21:29:00Z",
+    status: "pending",
+    steps: [
+      { id: "requirements", label: "requirements (SDD)", status: "done", gate: "pré-vérifié Spec Studio · OIDC", hooks: ["post_step spec-present (verified)", "spec_doc flagged_concerns=0"], files: [{ path: `docs/specs/${newRunId}/SPEC.md`, size: "2.8 KB", digest: `sha256:${sp.sha}` }], output: buildSpecMarkdown(sp) },
+      { id: "development", label: state.proposeMode === "assist" ? "development (CLI assist)" : "development (delegate)", status: "wait", gate: "tech_lead · en cours / validation", hooks: ["pre_tool no-secrets (passed)", "scope denyWritePaths: tests/**"], files: sp.plannedFiles.map((p) => ({ path: p, size: "planned", digest: `plan_doc:${sp.sha}` })), output: `Run créé depuis **${sp.id}** en mode \`${state.proposeMode}\`.\n- Spec gelée \`sha256:${sp.sha}\` injectée dans le worktree.\n- ${sp.acceptanceCriteria.length} critères d'acceptation prêts à implémenter.` },
+      { id: "review", label: "review", status: "idle", gate: "tech_lead", hooks: [], files: [], output: "" },
+      { id: "__merge", label: "Merge PR", status: "idle", gate: "product_owner", hooks: [], files: [], output: "" }
+    ]
+  });
+  toast(`Run ${newRunId} créé avec SPEC.md gelée (sha256:${sp.sha}) !`);
+  render();
+};
+window.openNewSpecModal = () => document.getElementById("newSpecModal").classList.add("open");
+window.closeNewSpecModal = () => document.getElementById("newSpecModal").classList.remove("open");
+window.createNewSpecSession = () => {
+  const src = document.getElementById("newSpecSource").value;
+  const titleInput = document.getElementById("newSpecTitle").value.trim();
+  const skill = document.getElementById("newSpecSkill").value;
+  const title = titleInput || src.split("·")[1]?.trim() || "Nouvelle fonctionnalité à cadrer";
+  const newId = `spec_00${state.specs.length + 3}`;
+  state.specs.unshift({
+    id: newId,
+    project: state.project,
+    title,
+    source: src.split("·")[0].trim(),
+    status: "grilling",
+    specLevel: skill === "tdd-contract" ? 3 : 2,
+    round: "Round 1/3",
+    activeSkills: [skill],
+    cost: "0,04 $",
+    budget: "2,00 $",
+    sha: "draft-1b04c9",
+    runId: null,
+    updated: "à l'instant",
+    intentGoals: [`Cadrer et spécifier « ${title} » sans ambiguïté avant lancement du pipeline.`],
+    acceptanceCriteria: [`Contrat initial importé depuis ${src.split("·")[0].trim()}.`],
+    plannedFiles: ["app/billing.py", "tests/test_billing.py"],
+    questions: [
+      {
+        id: `${newId}_q1`,
+        code: "Q1",
+        title: "Périmètre minimal de la 1re tranche verticale",
+        body: "Souhaites-tu livrer uniquement la logique métier + tests unitaires dans ce run, ou inclure aussi l'endpoint HTTP ?",
+        recommendation: "Commencer par la logique métier pure + tests exécutables (`specLevel 3`), puis brancher l'API sur un second run dédié.",
+        ownerRole: "product_owner",
+        status: "open",
+        decision: null,
+        decidedBy: null,
+        addsCriteria: "Tranche verticale 1 limitée au domaine métier + tests exécutables."
+      }
+    ],
+    messages: [
+      {
+        role: "agent",
+        author: `analyst · ${skill}`,
+        time: "à l'instant",
+        text: `Session **${newId}** démarrée en mode \`readonly\` sur \`${state.project}@main\`. Voici la première question de l'arbre de décision pour verrouiller le périmètre.`,
+        checkedFacts: [`lu ${state.project}@main`, "Mémoire OKF chargée"]
+      }
+    ]
+  });
+  document.getElementById("newSpecTitle").value = "";
+  closeNewSpecModal();
+  openSpec(newId);
+  toast(`Session SDD ${newId} démarrée (${skill})`);
+};
 window.setInboxFilter = (f) => { state.inboxFilter = f; render(); };
 window.openRun = (runId, fromInbox) => {
   const d = state.decisions.find((x) => x.runId === runId);
@@ -1480,7 +2620,15 @@ window.openStartModal = () => document.getElementById("startModal").classList.ad
 window.closeStartModal = () => document.getElementById("startModal").classList.remove("open");
 
 document.querySelectorAll(".nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.route)));
-document.getElementById("projectSelect").addEventListener("change", (e) => { state.project = e.target.value; render(); });
+document.getElementById("projectSelect").addEventListener("change", (e) => {
+  state.project = e.target.value;
+  if (state.route === "spec-studio") {
+    const first = state.specs.find((s) => s.project === state.project);
+    if (first) state.specId = first.id;
+    else state.route = "specs";
+  }
+  render();
+});
 document.getElementById("roleSelect").addEventListener("change", (e) => { state.role = e.target.value; render(); });
 
 render();

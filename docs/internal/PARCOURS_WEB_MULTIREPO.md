@@ -22,7 +22,8 @@ Quatre choix structurants ont été arrêtés :
 | **Issues de secours CLI** | **Symétrie complète Web ↔ CLI sous règle R1** : tout run web peut être inspecté, repris en local (`asac checkout`, `take-over` / `fallback: assist`), soumis (`asac submit --remote`), vérifié (`asac verify`) et approuvé (`asac approve --remote`) depuis un terminal, toujours par connexion HTTPS sortante. |
 | **Routage multi-modèle (L4)** | **Décision native ASAC + port `ModelGateway` + sidecar optionnel `asac-llm-proxy`** : ASAC porte les règles de routage SDLC (`routing:`, OPA `routing.rego`, `critic.distinct`), s'ouvre par port vers toute gateway externe (DSI, LiteLLM, Envoy AI Gateway, Bifrost, Bedrock/Vertex), et propose un micro-proxy optionnel de gouvernance (jeton éphémère par étape, zéro clé dans `asac-agent`, DLP, coupe-circuit budget exact, coût *Vérifié* P8). |
 | **Registre OCI (skills / Golden Paths)** | **Externe via le port existant `Registry` (`OciRegistry`)** : pas de serveur de registre maison ; client OCI Distribution Spec v1.1 (OCI Artifacts) branché sur le registre existant de l'entreprise (Harbor, Artifactory, GHCR, GitLab Registry, ECR, GAR, ou Zot en démo), en conservant la vérification SHA-256 + signature Ed25519 côté ASAC. |
-| **Approche** | Conception formalisée d'abord, puis livraison incrémentale en 5 phases indépendantes (P1 → P5), rétrocompatibles avec `asac.yaml` v0.4 et les parcours A/B/C existants. |
+| **Portail UX & Atelier SDD (PO ↔ Dev)** | **Prototype unifié [portal-shadcn-full.html](../../design/prototype/portal-shadcn-full.html)** : décision intégrée au Run (plus de split-pane), Inbox unifiée (gates + questions SDD escaladées PO ↔ Dev), **Atelier SDD (`Spec Studio` + `grill-me` en `readonly`)** générant `INTENT.md`/`SPEC.md`/`PLAN.md` gelés par `sha256` avant lancement de run, Projets en Grid + Détail Config, Mémoire gouvernée (L9), FinOps Coûts & Budgets et Administration 7 onglets. |
+| **Approche** | Conception formalisée d'abord, puis livraison incrémentale en phases indépendantes (P0 → P5), rétrocompatibles avec `asac.yaml` v0.4 et les parcours A/B/C existants. |
 
 ---
 
@@ -307,9 +308,33 @@ Même principe hexagonal que pour la gateway LLM : **le port `Registry` existe d
 
 ---
 
-## 9. Modèle de données, API et évolutions de la spec
+## 9. Expérience Portail Unifiée & Atelier SDD (PO ↔ Dev)
 
-### 9.1 Persistance PostgreSQL (nouvelles tables du plan de contrôle)
+La maquette interactive de référence est versionnée dans [design/prototype/portal-shadcn-full.html](../../design/prototype/portal-shadcn-full.html) (design `run-detail-shadcn.html`). Elle unifie les écrans existants et deux blocs UX majeurs :
+
+### 9.1 Atelier SDD (`Specs & Chat` → `Spec Studio`, en amont du Run)
+1. **Catalogue `Specs & Atelier SDD`** : vue projet listant les sessions d'affinage (`Toutes`, `En affinage`, `Prêtes`, `En run`), les skills SDD signés actifs (`grill-me`, `write-a-prd`, `vertical-slice`, `tdd-contract`), le `specLevel` projet (niveau 3 : spec exécutable + `tests/**` verrouillé) et le coût par spec.
+2. **`Spec Studio` (`autonomy: readonly`)** :
+   - **Chaîne SDD en fil d'Ariane** : `Request → INTENT.md → SPEC.md → PLAN.md → Run`.
+   - **Chat d'affinage `grill-me` à gauche** : l'agent explore `repo@main` + mémoire approuvée en lecture seule, affiche les faits vérifiés, et ouvre des **cartes de décision typées par rôle** (`Product Owner` vs `Dev / Tech Lead`) avec recommandation argumentée, acceptation signée OIDC ou escalade vers le Dev.
+   - **Contrat SDD temps réel à droite** : aperçu live de `SPEC.md` (`spec_doc draft` → `spec_doc verified`), `INTENT & PLAN` (`plan_diff_match`) et liste des `Risques (N)`.
+3. **Relais PO ↔ Dev dans l'Inbox unifiée** : toute question technique escaladée par le PO apparaît dans l'**Inbox** du Tech Lead à côté des gates de runs ; un clic rouvre directement le `Spec Studio` sur cette question.
+4. **Lancement confirmé depuis une spec gelée (`sha256`)** : lorsque `flagged_concerns = 0`, l'agent propose inline de créer le run (choix pipeline `feature` SDD ou `bugfix-tdd`, mode `delegate` Docker ou `assist` CLI, ou ouverture d'une PR de spec / sync ticket), toujours confirmé par un humain.
+5. **Pont Portail ↔ CLI (`asac spec`)** : `asac spec pull <spec_id> --skill grill-me` et `asac apply -p feature --spec <spec_id> --mode assist` permettent au développeur de reprendre la même spec et les mêmes skills signés en local.
+
+### 9.2 Refonte des écrans de pilotage du Portail
+- **Inbox pleine largeur → Décision intégrée dans `RunDetail`** : suppression du split-pane étroit de la *Decision Room* ; clic sur un item de l'Inbox ouvre le Run pleine page avec la carte **Décision requise** en haut, `← Retour à l'Inbox`, `Décision suivante →`, libellé humain `Merge PR #N` (au lieu de `__merge`), onglet `Output` en Markdown et onglet `Evidence` enrichi (`intent_doc`, `spec_doc`, `plan_doc & plan_diff_match`, `review_tally`, attestation DSSE).
+- **Projets en Grid (+ bascule Tableau)** : cartes avec statut de connexion forge (`Connecté` / `Droits insuffisants` + *Reconnecter*), activité, coût mensuel et Produit parent.
+- **Détail & Config Projet unifié** : 4 onglets (*URLs & Connexions* + probe live, *Variables* avec secrets masqués `${vault.*}`, *Pipeline*, *Gouvernance & Accès*).
+- **Mémoire gouvernée (L9)** : onglets *Propositions* / *Approuvées* / *Écartées*, provenance (`run_id`, étape, commit), portée (`Projet` / `Organisation`), date de revue et promotion OIDC par Tech Lead / Admin.
+- **Coûts & Budgets (FinOps)** : KPI dont **Coût non mesuré (jamais compté comme 0 $)**, graphe journalier, ventilation projet/workflow, badge *Déclaré vs Vérifié (P8)*, vue Manager sans accès aux diffs.
+- **Administration avancée (7 onglets)** : *Membres & rôles*, *Intégrations*, *Agents & LLM*, *Secrets*, *Budgets & Plancher (G11)*, *Concurrence (L5 bis)*, *Webhooks* — bascule automatique en lecture seule hors rôle `Admin`.
+
+---
+
+## 10. Modèle de données, API et évolutions de la spec
+
+### 10.1 Persistance PostgreSQL (nouvelles tables du plan de contrôle)
 Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma de contrôle (`public` ou `asac_control`) :
 - `projects` *(migration de `SqliteProjectRegistry` → `PostgresProjectRegistry`)* : `id`, `name`, `repo_url`, `default_branch`, `manifest_path`, `team`, `access_json`, `status` (`active` | `onboarding_pr_open` | `archived`), `onboarding_pr_url`, `forge_ref`, `tracker_ref`.
 - `products` : `id`, `name`, `description`, `owner_roles_json`, `source_mode` (`portal` | `gitops`), `gitops_repo_url`, `gitops_path`, `gitops_sha`, `created_at`.
@@ -317,10 +342,17 @@ Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma 
 - `initiatives` : `initiative_id`, `product_id`, `title`, `request_sha256`, `contract_digest`, `status`, `trigger_json`, `created_by`, `created_at`.
 - `initiative_children` : `initiative_id`, `project_id`, `run_id`, `wave`, `status`, `pr_url`, `merged_sha`, `contract_digest_used`.
 - `onboarding_jobs` : `job_id`, `mode` (`create` | `import`), `project_id`, `status`, `pr_url`, `error`, `created_by`, `created_at`.
+- `spec_sessions` : `spec_id`, `project_id`, `source_ref`, `title`, `spec_level`, `active_skills_json`, `status` (`grilling` | `needs_dev` | `ready` | `in_run`), `spec_sha256`, `intent_md`, `spec_md`, `plan_json`, `run_id`, `cost_usd`, `created_by`, `updated_at`.
+- `spec_questions` : `question_id`, `spec_id`, `code`, `title`, `body`, `owner_role`, `recommendation`, `status` (`open` | `escalated` | `resolved`), `decision`, `decided_by`, `decided_at`.
+- `memory_proposals` : `memory_id`, `project_id`, `scope` (`project` | `org`), `category`, `title`, `body`, `source_run_id`, `source_step`, `source_sha`, `status` (`pending` | `approved` | `dismissed`), `decided_by`, `review_due_at`, `created_at`.
 - `llm_gateways` : `id`, `kind` (`direct` | `openai_compat` | `anthropic_compat` | `litellm` | `envoy` | `bedrock` | `vertex`), `base_url`, `region`, `allowed_sensitivities_json`, `secret_ref`, `enabled`.
 - `artifact_registries` : `id`, `kind` (`filesystem` | `oci`), `url`, `pubkey_pem`, `require_signature`, `secret_ref`, `enabled`.
 
-### 9.2 Endpoints API REST ajoutés (`/api/v1`)
+### 10.2 Endpoints API REST ajoutés (`/api/v1`)
+- **Atelier SDD & Mémoire & FinOps** :
+  - `GET/POST /projects/{pid}/specs`, `GET /projects/{pid}/specs/{spec_id}`, `POST /projects/{pid}/specs/{spec_id}/messages`, `POST /projects/{pid}/specs/{spec_id}/questions/{qid}/decide|escalate`, `POST /projects/{pid}/specs/{spec_id}/launch-run`.
+  - `GET /projects/{pid}/memory` & `GET /memory` (org), `POST /memory/{id}/approve|dismiss`.
+  - `GET /costs?window=30d` — agrégats FinOps (dépense mensuelle, coût moyen/PR, runs non mesurés, ventilation jour/projet/workflow, niveau *Vérifié vs Déclaré*).
 - **Onboarding Jour 0** :
   - `GET /forge/repositories` — liste les dépôts accessibles d'un connecteur forge.
   - `GET /registry/templates` — liste les Golden Paths signés disponibles dans le registre (`FilesystemRegistry` ou `OciRegistry`).
@@ -340,31 +372,33 @@ Quand `ASAC_STATE_URL` est défini, le plan de contrôle stocke dans le schéma 
   - `POST /projects/{pid}/runs/{run_id}/takeover` — bascule contrôlée en `handoff_local` et renvoie le bundle de contexte (`branch`, `base_sha`, `request`, `brief`, `contracts`).
   - `POST /projects/{pid}/runs/{run_id}/submit` — enregistre le SHA poussé par le poste et met en file la re-vérification worker (P8).
 
-### 9.3 Rétrocompatibilité `asac.yaml`
+### 10.3 Rétrocompatibilité `asac.yaml`
 - **Aucune rupture v0.4** : tous les `asac.yaml` existants fonctionnent tels quels dans un `Product`.
 - Aucun champ multi-repo obligatoire dans le `asac.yaml` d'un dépôt individuel : la topologie inter-dépôts vit au niveau `Product`, ce qui garde chaque dépôt découplé et exécutable indépendamment.
 - Le routage multi-modèle vit en couche 2 (`asac.vars.yaml` / plan de contrôle), sans modifier le manifeste structurel de couche 1.
 
 ---
 
-## 10. Feuille de route phasée (P1 → P5)
+## 11. Feuille de route phasée (P0 → P5)
 
 Chaque phase produit un incrément utilisable et testable de bout en bout, sans régression sur les parcours existants :
 
 | Phase | Contenu clé | Critère d'acceptation (DoD) |
 |---|---|---|
-| **Phase 1 — Fondation Multi-projets & Workers dynamiques** | `PostgresProjectRegistry` (partagé portail + workers) ; worker multi-projets sans `-f` unique (résolution `project_id` → `prepare_checkout` depuis la forge) ; mise à jour `compose.docker-e2e.yaml` pour N projets ; UI libellé lisible pour `__merge`. | Deux projets distincts enregistrés dans l'UI tournent en parallèle sur le même pool de workers Docker sans redémarrer aucun conteneur. |
-| **Phase 2 — Wizard Jour 0 100 % Web (D1/D2/D3) & `OciRegistry`** | Extension `Forge` (`create_repository`, `list_repositories`) ; adaptateur client `OciRegistry` (OCI Artifacts + index + Ed25519) sur le port `Registry` ; jobs `onboard_create` et `onboard_import` ; gabarit `bootstrap` (ADR `ARCHITECTURE.md` → gate `tech_lead` → scaffolding) ; Wizard React dans le portail. | Depuis le navigateur uniquement : (1) créer un nouveau repo depuis un Golden Path publié sur un registre OCI signé (ex. Zot/GHCR) et lancer son run initial, (2) importer un repo existant sans `asac.yaml` → PR d'onboarding ouverte → projet actif après merge. |
-| **Phase 3 — Produits & Initiatives Multi-dépôts** | Tables `products` / `initiatives` ; orchestrateur parent/enfants par vagues ; montage `/contracts:ro` dans `DockerRunner` ; détection `contract.drifted` → `gate.stale` ; PR croisées + verrou `merge_after` ; vue **Initiative** dans la Decision Room. | Un ticket unique sur un Produit `back + front` (2 dépôts Git réels) exécute Phase 0 contrat → 2 runs enfants → 2 PR liées → bloque le merge du `front` tant que `back` n'est pas mergé → merge séquentiel réussi. |
+| **Phase 0 — Refonte UX Portail (socle `portal-shadcn-full.html`)** | Inbox pleine largeur → **Décision intégrée dans `RunDetail`** (suppression split-pane), libellé `Merge PR #N`, **Projets en Grid** + **Détail & Config Projet** (4 onglets), **Coûts & Budgets FinOps** (incl. *Coût non mesuré*), **Administration 7 onglets** (lecture seule hors Admin), onglet **Evidence SDD** enrichi. | Toutes les vues de pilotage fonctionnent sur l'API réelle sans rupture sur la stack Docker actuelle, avec parcours complet Inbox → Run → Approve/Reject → Merge PR. |
+| **Phase 1 — Fondation Multi-projets & Workers dynamiques** | `PostgresProjectRegistry` (partagé portail + workers) ; worker multi-projets sans `-f` unique (résolution `project_id` → `prepare_checkout` depuis la forge) ; mise à jour `compose.docker-e2e.yaml` pour N projets ; durcissement `KubernetesRunner` (Étape 5 : sync `/work`, `/tmp`, RBAC, `NetworkPolicy`). | Deux projets distincts enregistrés dans l'UI tournent en parallèle sur le même pool de workers Docker sans redémarrer aucun conteneur. |
+| **Phase 2 — Wizard Jour 0 (D1/D2/D3) & `OciRegistry`** | Extension `Forge` (`create_repository`, `list_repositories`) ; adaptateur client `OciRegistry` (OCI Artifacts + index + Ed25519) sur le port `Registry` ; jobs `onboard_create` et `onboard_import` ; gabarit `bootstrap` (ADR `ARCHITECTURE.md` → gate `tech_lead` → scaffolding) ; Wizard React dans le portail. | Depuis le navigateur uniquement : (1) créer un nouveau repo depuis un Golden Path publié sur un registre OCI signé (ex. Zot/GHCR) et lancer son run initial, (2) importer un repo existant sans `asac.yaml` → PR d'onboarding ouverte → projet actif après merge. |
+| **Phase 2 bis — Atelier SDD (PO ↔ Dev) & Mémoire gouvernée (L9)** | Backend `spec_sessions` / `spec_questions` + worker `autonomy: readonly` (`grill-me`, `write-a-prd`, `tdd-contract`), relais Inbox PO ↔ Dev, gel `SPEC.md`/`PLAN.md` par `sha256` → création de run confirmée, `asac spec pull` ; backend `memory_proposals` + promotion OIDC vers `.asac/knowledge/` + écran **Mémoire**. | Un PO lance une session `grill-me`, escalade une question tech dans l'Inbox du Tech Lead, le Tech Lead tranche, la spec passe `verified`, le run démarre avec `requirements` pré-validé ; une note mémoire proposée par `review` est promue via l'écran Mémoire. |
+| **Phase 3 — Produits & Initiatives Multi-dépôts (L5)** | Tables `products` / `initiatives` ; orchestrateur parent/enfants par vagues ; montage `/contracts:ro` dans `DockerRunner` ; détection `contract.drifted` → `gate.stale` ; PR croisées + verrou `merge_after` ; vue **Initiative** dans le portail. | Un ticket unique sur un Produit `back + front` (2 dépôts Git réels) exécute Phase 0 contrat → 2 runs enfants → 2 PR liées → bloque le merge du `front` tant que `back` n'est pas mergé → merge séquentiel réussi. |
 | **Phase 4 — Symétrie complète Web ↔ CLI (Escape Hatches)** | OIDC Device Flow (`asac login`), options `--remote` (`status`, `logs`, `gates`, `approve`), bouton **Take over in CLI** + `asac checkout <run_id>` + `asac submit --remote` avec re-vérification worker obligatoire (P8). | Un run démarré dans le portail Docker est repris en local via `asac checkout`, corrigé, poussé et soumis via `asac submit --remote`, re-vérifié automatiquement par le worker (P8), puis mergé depuis le portail ou le CLI. |
 | **Phase 5 — Routage multi-modèle, `ModelGateway` & `asac-llm-proxy` (L4)** | Résolveur `routing:` + `routing.rego` / `providers.rego` + `critic.distinct` (G6) ; port `ModelGateway` (Direct, DSI, LiteLLM, Envoy) ; `asac models list\|test` ; sidecar optionnel `asac-llm-proxy` (jeton éphémère par étape, DLP, coupe-circuit budget exact, coût *Vérifié* P8). | Un pipeline exécute `development` sur un provider A et `review` (`critic.distinct: provider`) sur un provider B via le port `ModelGateway` sans aucune clé API dans les conteneurs `asac-agent`, avec coupure budgétaire temps réel et coût *Vérifié* dans l'audit. |
 
 ---
 
-## 11. Points ouverts à trancher avant chaque phase
+## 12. Points ouverts à trancher avant chaque phase
 
 - **Avant Phase 2** : gestion des secrets forge/registre par projet/organisation dans le portail (référence vers Vault/KMS externe vs chiffrement applicatif KMS en base pour les déploiements Docker autonomes).
 - **Avant Phase 4** : prise en charge d'un mode dev local pour `asac login --portal` quand le portail tourne en `ASAC_ENV=dev` (sans IdP OIDC externe) afin que le parcours de test local reste fluide.
 - **Avant Phase 5** : langage cible du sidecar `asac-llm-proxy` (Python/FastAPI dans le même dépôt pour livrer vite vs binaire Go séparé pour empreinte mémoire minimale en sidecar Kubernetes).
 
-*(Arbitrés le 2026-12-10 : stockage canonique `Product` hybride — PostgreSQL par défaut + GitOps optionnel « Sync from Git », § 5.1 ; routage multi-modèle natif ASAC + port `ModelGateway` externe + sidecar optionnel `asac-llm-proxy`, § 7 ; registre OCI externe via client `OciRegistry` sur le port `Registry`, § 8.)*
+*(Arbitrés le 2026-12-10 : stockage canonique `Product` hybride — PostgreSQL par défaut + GitOps optionnel « Sync from Git », § 5.1 ; routage multi-modèle natif ASAC + port `ModelGateway` externe + sidecar optionnel `asac-llm-proxy`, § 7 ; registre OCI externe via client `OciRegistry` sur le port `Registry`, § 8 ; refonte UX unifiée + Atelier SDD PO ↔ Dev et Mémoire gouvernée L9 alignés sur `design/prototype/portal-shadcn-full.html`, § 9.)*
