@@ -1,0 +1,87 @@
+asac:
+  spec: "0.4"
+  workspace: __NAME__
+
+variables:
+  tool: { type: harness, description: "AI tool that does the work: claude-code, codex, cursor, bob, antigravity" }
+
+providers:
+  llm:
+    source: asac/claude
+    version: "~> 1.0"
+    config: {}
+
+capabilities:
+  architecture_design:
+    description: Produce an ARCHITECTURE.md ADR covering stack, layout, and security choices
+    evidence: [architecture_approved]
+  scaffolding:
+    description: Scaffold the initial repository layout, CI workflow, and smoke tests
+    evidence: [tests_green]
+  code_review:
+    description: Review the initial scaffold against ARCHITECTURE.md
+    evidence: [review_signed]
+
+evidenceTypes:
+  architecture_approved: { description: ARCHITECTURE.md ADR approved by a tech lead }
+  tests_green:           { description: Initial smoke test suite passes }
+  review_signed:         { description: Scaffolding reviewed against ARCHITECTURE.md }
+
+skills:
+  arch:
+    ref: .asac/skills/architecture.md
+    fulfils: architecture_design
+  scaffold:
+    ref: .asac/skills/scaffold.md
+    fulfils: scaffolding
+  review:
+    ref: .asac/skills/review.md
+    fulfils: code_review
+
+agents:
+  architect:
+    skill: arch
+    provider: llm
+    harness: var.tool
+  developer:
+    skill: scaffold
+    provider: llm
+    harness: var.tool
+  reviewer:
+    skill: review
+    provider: llm
+    harness: var.tool
+
+hooks:
+  definitions:
+    no-secrets:   { run: .asac/hooks/no-secrets.sh,   on_fail: block }
+    adr-present:  { run: .asac/hooks/adr-present.sh,  on_fail: block }
+  pre_tool: [no-secrets]
+
+pipelines:
+  bootstrap:
+    description: Day-0 ADR -> tech_lead approval -> project scaffolding -> review
+    steps:
+      architecture:
+        capability: architecture_design
+        agent: architect
+        mode: assist
+        producesEvidence: [architecture_approved]
+        hooks: { post_step: [adr-present] }
+        gate: { type: human, role: tech_lead, timeout: 24h }
+      scaffolding:
+        capability: scaffolding
+        agent: developer
+        mode: assist
+        dependsOn: [architecture]
+        requiresEvidence: [architecture_approved]
+        producesEvidence: [tests_green]
+      review:
+        capability: code_review
+        agent: reviewer
+        mode: assist
+        autonomy: readonly
+        dependsOn: [scaffolding]
+        requiresEvidence: [tests_green]
+        producesEvidence: [review_signed]
+        gate: { type: human, role: tech_lead, timeout: 24h }

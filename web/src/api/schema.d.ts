@@ -573,6 +573,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/registry/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Templates
+         * @description List Golden Path templates available for Day-0 onboarding.
+         */
+        get: operations["listTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/onboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Onboard Project
+         * @description Day-0 onboarding: create a project from a Golden Path or import an existing repo.
+         */
+        post: operations["onboardProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/projects/{pid}/archive": {
         parameters: {
             query?: never;
@@ -1146,6 +1186,49 @@ export interface components {
             /** Organization */
             organization: string;
         };
+        /** OnboardIn */
+        OnboardIn: {
+            /**
+             * Mode
+             * @default create
+             * @enum {string}
+             */
+            mode: "create" | "import";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Target Dir */
+            target_dir: string;
+            /**
+             * Template
+             * @default feature
+             */
+            template: string;
+            /** Team */
+            team?: string | null;
+            /** Repo */
+            repo?: string | null;
+            /**
+             * Access
+             * @default []
+             */
+            access: string[];
+        };
+        /** OnboardOut */
+        OnboardOut: {
+            project: components["schemas"]["ProjectAdminOut"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "imported";
+            /**
+             * Files Created
+             * @default []
+             */
+            files_created: string[];
+        };
         /** OrgFloorIO */
         OrgFloorIO: {
             /**
@@ -1686,6 +1769,22 @@ export interface components {
             id: string;
             /** Status */
             status: string;
+        };
+        /** TemplateOut */
+        TemplateOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Pipelines */
+            pipelines: string[];
+            /**
+             * Source
+             * @default builtin
+             */
+            source: string;
         };
         /** TriggerOut */
         TriggerOut: {
@@ -2944,6 +3043,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectAdminOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateOut"][];
+                };
+            };
+        };
+    };
+    onboardProject: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardOut"];
                 };
             };
             /** @description Validation Error */

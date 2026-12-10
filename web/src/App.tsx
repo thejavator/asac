@@ -61,7 +61,7 @@ export function App() {
   else if (first === "p" && pid && section === "audit") page = <AuditPage pid={pid} go={go} />;
   else if (first === "p" && pid && section === "runs" && id) page = <RunDetailPage pid={pid} runId={id} me={me.data.name} go={go} />;
   else if (first === "p" && pid) page = <RunsPage pid={pid} go={go} />;
-  else page = <ProjectsPage go={go} />;
+  else page = <ProjectsPage isAdmin={isAdmin} go={go} />;
 
   return (
     <AppShell

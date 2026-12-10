@@ -1725,6 +1725,80 @@
         }
       }
     },
+    "/registry/templates": {
+      "get": {
+        "summary": "List Templates",
+        "description": "List Golden Path templates available for Day-0 onboarding.",
+        "operationId": "listTemplates",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateOut"
+                  },
+                  "type": "array",
+                  "title": "Response Listtemplates"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/onboard": {
+      "post": {
+        "summary": "Onboard Project",
+        "description": "Day-0 onboarding: create a project from a Golden Path or import an existing repo.",
+        "operationId": "onboardProject",
+        "parameters": [
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/projects/{pid}/archive": {
       "post": {
         "summary": "Archive Project",
@@ -3518,6 +3592,109 @@
         ],
         "title": "Me"
       },
+      "OnboardIn": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "create",
+              "import"
+            ],
+            "title": "Mode",
+            "default": "create"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,40}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "target_dir": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Target Dir"
+          },
+          "template": {
+            "type": "string",
+            "title": "Template",
+            "default": "feature"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "access": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Access",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "target_dir"
+        ],
+        "title": "OnboardIn"
+      },
+      "OnboardOut": {
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ProjectAdminOut"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "imported"
+            ],
+            "title": "Status"
+          },
+          "files_created": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Files Created",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "project",
+          "status"
+        ],
+        "title": "OnboardOut"
+      },
       "OrgFloorIO": {
         "properties": {
           "tenant_id": {
@@ -5054,6 +5231,42 @@
           "status"
         ],
         "title": "StepOut"
+      },
+      "TemplateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "pipelines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pipelines"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "builtin"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "pipelines"
+        ],
+        "title": "TemplateOut"
       },
       "TriggerOut": {
         "properties": {

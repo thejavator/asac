@@ -89,6 +89,15 @@ class Capabilities:
     webhooks: bool
 
 
+@dataclass(frozen=True)
+class Repository:
+    full_name: str
+    name: str
+    url: str
+    default_branch: str = "main"
+    private: bool = True
+
+
 class Forge(Protocol):
     def capabilities(self) -> Capabilities: ...
     def default_branch(self) -> str: ...

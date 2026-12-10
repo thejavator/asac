@@ -69,6 +69,7 @@ from asac.ports.state import GateError, NotFound, StateError, StateStore
 from asac.ports.tracker import Tracker, TrackerError
 from asac.ports.vars import VarsError, VarsStore
 from asac.ports.wiki import Wiki, WikiError
+from asac.templates.render import TEMPLATE_CATALOG, TEMPLATES, render_template
 
 PROBLEM = "application/problem+json"
 ORG_AUDIT_ROLES = frozenset({"auditor", "manager"})
@@ -240,6 +241,31 @@ class WorkspaceSummaryOut(BaseModel):
     integrations: list[IntegrationSummaryOut]
     agents: list[WorkspaceAgentOut]
     vault_refs: list[WorkspaceVaultRefOut]
+
+
+class TemplateOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    pipelines: list[str]
+    source: str = "builtin"
+
+
+class OnboardIn(BaseModel):
+    mode: Literal["create", "import"] = "create"
+    id: str = Field(pattern=PROJECT_ID.pattern)
+    name: str = Field(min_length=1, max_length=120)
+    target_dir: str = Field(min_length=1, max_length=500)
+    template: str = "feature"
+    team: str | None = Field(default=None, max_length=120)
+    repo: str | None = Field(default=None, max_length=500)
+    access: list[str] = []
+
+
+class OnboardOut(BaseModel):
+    project: ProjectAdminOut
+    status: Literal["active", "imported"]
+    files_created: list[str] = []
 
 
 class ProjectFiguresOut(BaseModel):
@@ -2094,6 +2120,98 @@ def create_api(deps: ApiDeps) -> FastAPI:
             raise HTTPException(404, str(exc)) from None
         deps.admin.append_event(who_of(request), "project.updated", deps.now(), pid)
         return project_out(project)
+
+    @api.get("/registry/templates", response_model=list[TemplateOut], operation_id="listTemplates")
+    def list_templates(request: Request) -> list[TemplateOut]:
+        """List Golden Path templates available for Day-0 onboarding."""
+        deps.session(request)
+        return [
+            TemplateOut(
+                id=t.id,
+                name=t.name,
+                description=t.description,
+                pipelines=list(t.pipelines),
+                source=t.source,
+            )
+            for t in TEMPLATE_CATALOG
+        ]
+
+    @api.post(
+        "/projects/onboard",
+        response_model=OnboardOut,
+        status_code=201,
+        operation_id="onboardProject",
+    )
+    def onboard_project(
+        request: Request, body: OnboardIn, x_csrf_token: str = Header("")
+    ) -> OnboardOut:
+        """Day-0 onboarding: create a project from a Golden Path or import an existing repo."""
+        admin_csrf(request, x_csrf_token)
+        if body.template not in TEMPLATES:
+            raise HTTPException(
+                422, f"unknown template '{body.template}' (available: {', '.join(TEMPLATES)})"
+            )
+        target = Path(body.target_dir).expanduser()
+        if not target.is_absolute():
+            raise HTTPException(422, "target_dir must be an absolute path")
+        manifest_file = target / "asac.yaml"
+        files_created: list[str] = []
+
+        if body.mode == "create":
+            if manifest_file.exists():
+                raise HTTPException(409, f"asac.yaml already exists in {target}")
+            target.mkdir(parents=True, exist_ok=True)
+            rendered = render_template(body.template, body.name)
+            for rel, content in rendered.items():
+                dest = target / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(content, encoding="utf-8")
+                if rel.endswith(".sh"):
+                    dest.chmod(dest.stat().st_mode | 0o111)
+                files_created.append(rel)
+        else:
+            if not target.is_dir():
+                raise HTTPException(422, f"target_dir does not exist: {target}")
+            if not manifest_file.is_file():
+                rendered = render_template(body.template, body.name)
+                for rel, content in rendered.items():
+                    dest = target / rel
+                    if not dest.exists():
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        dest.write_text(content, encoding="utf-8")
+                        if rel.endswith(".sh"):
+                            dest.chmod(dest.stat().st_mode | 0o111)
+                        files_created.append(rel)
+
+        try:
+            load_manifest(manifest_file)
+        except Exception as exc:
+            raise HTTPException(422, f"invalid manifest: {exc}") from None
+
+        project = Project(
+            id=body.id,
+            name=body.name,
+            manifest=manifest_file.resolve(),
+            team=body.team,
+            repo=body.repo,
+            access=frozenset(body.access),
+        )
+        try:
+            deps.registry.create(project)
+        except ProjectError as exc:
+            raise HTTPException(409, str(exc)) from None
+        action = "project.onboarded" if body.mode == "create" else "project.imported"
+        deps.admin.append_event(
+            who_of(request),
+            action,
+            deps.now(),
+            f"{project.id} template={body.template} files={len(files_created)}",
+        )
+        return OnboardOut(
+            project=project_out(project),
+            status="active" if body.mode == "create" else "imported",
+            files_created=sorted(files_created),
+        )
 
     @api.post("/admin/projects/{pid}/archive", status_code=204, operation_id="archiveProject")
     def archive_project(request: Request, pid: str, x_csrf_token: str = Header("")) -> None:

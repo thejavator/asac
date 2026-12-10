@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, ErrorAlert, Page, PageHeader, TableCard } from "../components/app/Page";
 import { Link } from "../components/Link";
+import { OnboardWizard } from "../components/OnboardWizard";
 import { StatusBadge } from "../components/StatusBadge";
 import { usd } from "./overviewView";
 
@@ -22,7 +23,7 @@ function connectionBadge(p: Project) {
   return <StatusBadge state="idle">Local</StatusBadge>;
 }
 
-export function ProjectsPage({ go }: { go: (to: string) => void }) {
+export function ProjectsPage({ isAdmin, go }: { isAdmin?: boolean; go: (to: string) => void }) {
   const q = useQuery({ queryKey: ["projects"], queryFn: () => unwrap(api.GET("/projects")) });
   const [view, setView] = useState<ViewMode>("grid");
   const [search, setSearch] = useState("");
@@ -80,6 +81,7 @@ export function ProjectsPage({ go }: { go: (to: string) => void }) {
                 <List className="size-4" /> Table
               </Button>
             </div>
+            {isAdmin && <OnboardWizard go={go} />}
           </div>
         }
       />
