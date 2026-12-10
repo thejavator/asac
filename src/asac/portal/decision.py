@@ -54,6 +54,61 @@ def started_at(rows: list[AuditRecord]) -> str | None:
     return next((a.at for a in rows if a.action == "run.created"), None)
 
 
+_LOG_TOKEN = re.compile(r"(?:^|\s)log=(\S+)")
+_AGENT_OUT_LIMIT = 16 * 1024
+
+
+def _extract_readable_output(raw: str) -> str:
+    """Extract the readable ``result`` field if ``raw`` is a Claude JSON report, else ``raw``."""
+    from asac.adapters.claude_code import parse_claude_report
+
+    text = raw.strip()
+    if not text:
+        return ""
+    try:
+        report = parse_claude_report(text)
+    except ValueError:
+        return text[:_AGENT_OUT_LIMIT]
+    return (report.result.strip() or text)[:_AGENT_OUT_LIMIT]
+
+
+def agent_output_for_step(
+    rows: list[AuditRecord],
+    step_id: str,
+    state_root: Path | None = None,
+) -> str | None:
+    """Latest readable agent output for ``step_id`` (from ``runner.output`` or ``tool.launched``).
+
+    For runs recorded before ``autorun`` wrote ``runner.output``, safely falls back to reading
+    the ``.log`` file referenced by ``tool.launched`` only when it resides under ``state_root``.
+    """
+    for a in reversed(rows):
+        if a.step_id == step_id and a.action == "runner.output":
+            _, _, body = a.detail.partition("\n")
+            readable = _extract_readable_output(body)
+            if readable:
+                return readable
+    if state_root is None:
+        return None
+    base = state_root.resolve()
+    for a in reversed(rows):
+        if a.step_id == step_id and a.action == "tool.launched":
+            m = _LOG_TOKEN.search(a.detail)
+            if not m:
+                continue
+            try:
+                log_path = Path(m.group(1)).resolve()
+                if not log_path.is_file() or not log_path.is_relative_to(base):
+                    continue
+                raw = log_path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            readable = _extract_readable_output(raw)
+            if readable:
+                return readable
+    return None
+
+
 @dataclass(frozen=True)
 class ChangedFile:
     path: str

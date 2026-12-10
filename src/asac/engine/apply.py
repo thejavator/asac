@@ -461,6 +461,33 @@ def _run_harness(
         for d in launched.get("denials") or []:
             # What the OS sandbox refused the tool, as the tool and srt reported it
             _audit(ctx, run_id, "sandbox.denied", sid, f"{d['kind']} {d['target']}")
+        out_text = str(launched.get("output") or "").strip()
+        if out_text:
+            out_digest = hashlib.sha256(out_text.encode("utf-8")).hexdigest()
+            kept = out_text[:OUTPUT_LIMIT] + (
+                "\n[truncated]" if len(out_text) > OUTPUT_LIMIT else ""
+            )
+            _audit(
+                ctx,
+                run_id,
+                "runner.output",
+                sid,
+                f"exit={launched.get('exit', '0')} sha256={out_digest}\n{kept}",
+            )
+            if ctx.artifacts is not None:
+                try:
+                    art = ctx.artifacts.put(
+                        run_id, sid, f"{sid}-output.md", out_text.encode("utf-8"), now_iso()
+                    )
+                    _audit(
+                        ctx,
+                        run_id,
+                        "artifact.stored",
+                        sid,
+                        f"{art.name} {art.size} sha256={art.sha256}",
+                    )
+                except ArtifactError as exc:
+                    _audit(ctx, run_id, "artifact.refused", sid, str(exc))
     elif result.get("status") == "handoff":
         return _handoff(ctx, run_id, sid, str(result.get("brief", "")))
     if ctx.root is not None and (step.policies or (step.gate and step.gate.policy)):

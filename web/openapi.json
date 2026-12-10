@@ -3417,6 +3417,17 @@
             "type": "array",
             "title": "Files",
             "default": []
+          },
+          "agent_output": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Output"
           }
         },
         "type": "object",
@@ -4154,6 +4165,14 @@
             "type": "array",
             "title": "Files",
             "default": []
+          },
+          "step_outputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Step Outputs",
+            "default": {}
           },
           "spend": {
             "$ref": "#/components/schemas/SpendOut",

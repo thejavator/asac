@@ -49,6 +49,7 @@ from asac.loader.load import load_manifest
 from asac.model import Manifest
 from asac.portal.decision import (
     MAX_PREVIEW_BYTES,
+    agent_output_for_step,
     changed_files,
     checks_from_audit,
     read_commit_file,
@@ -216,6 +217,7 @@ class PendingDecision(GateOut):
     seconds_left: int | None = None  # until the gate is due; negative when late
     checks: list[CheckOut] = []
     files: list[ChangedFileOut] = []  # what the approved commit changed
+    agent_output: str | None = None  # latest readable agent report/output for this step
 
 
 #: audit actions that mean something went wrong or needs a person (the Errors page)
@@ -309,6 +311,7 @@ class RunDetail(BaseModel):
     run: RunOut
     artifacts: list[ArtifactOut] = []
     files: list[RunFileOut] = []
+    step_outputs: dict[str, str] = {}
     spend: SpendOut = SpendOut(tokens=0, cost_usd=0.0)
     trigger: TriggerOut | None = None
     request: RequestOut | None = None
@@ -756,6 +759,10 @@ def create_api(deps: ApiDeps) -> FastAPI:
             return []
         return changed_files(work, g.subject, p.manifest.parent) if work is not None else []
 
+    def _state_root(project: Project) -> Path | None:
+        base = getattr(deps.artifacts(project), "base", None)
+        return base.parent if isinstance(base, Path) else None
+
     def decision_item(p: Project, g: Any, base: GateOut) -> PendingDecision:
         """A pending gate with what the person needs: urgency, cost, commit and checks."""
         try:
@@ -777,6 +784,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
             seconds_left=left,
             checks=[CheckOut(**c.__dict__) for c in checks_from_audit(rows, g.step_id)],
             files=[ChangedFileOut(**f.__dict__) for f in files_of(p, g, rows)],
+            agent_output=agent_output_for_step(rows, g.step_id, _state_root(p)),
         )
 
     @api.get("/decisions", response_model=list[PendingDecision], operation_id="listDecisions")
@@ -1018,9 +1026,17 @@ def create_api(deps: ApiDeps) -> FastAPI:
             run_state = RunState(audit_rows)
             rec_req = run_state.request
             rec_cr = run_state.change_request
+            sroot = _state_root(project)
+            step_ids = topo_order(pipe.steps) if pipe else list(store.list_steps(run_id))
+            step_outputs: dict[str, str] = {}
+            for sid in step_ids:
+                out_txt = agent_output_for_step(audit_rows, sid, sroot)
+                if out_txt:
+                    step_outputs[sid] = out_txt
             return RunDetail(
                 artifacts=artifacts_of(project, run_id),
                 files=run_files_of(project, store, run_id, audit_rows, run_gates),
+                step_outputs=step_outputs,
                 spend=spend_of(audit_rows),
                 run=run_out(store, run_id, topo_order(pipe.steps) if pipe else None),
                 trigger=trigger_out(project, audit_rows),

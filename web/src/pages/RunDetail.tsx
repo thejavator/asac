@@ -62,6 +62,7 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
   if (!data) return <RunSkeleton />;
 
   const { run, evidence, gates, audit, artifacts, spend } = data;
+  const stepOutputs = data.step_outputs ?? {};
   const committedFiles = (data.files ?? []).filter((f) => !f.mounted);
   const [runTone, runText] = runState(run.status);
   const done = run.steps.filter((s) => s.status === "completed").length;
@@ -75,8 +76,9 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
 
   const label: Record<Tab, string> = { steps: "Steps", output: "Output", deliverables: "Deliverables", hooks: "Hooks", evidence: "Evidence", audit: "Audit" };
   const totalDeliverables = committedFiles.length + artifacts.length;
+  const outputCount = Math.max(outputs.length, Object.keys(stepOutputs).length);
   const count: Record<Tab, number | undefined> = {
-    steps: undefined, output: outputs.length || undefined, deliverables: totalDeliverables || undefined,
+    steps: undefined, output: outputCount || undefined, deliverables: totalDeliverables || undefined,
     hooks: hooks.length || undefined, evidence: evidence.length, audit: audit.length,
   };
 
@@ -276,8 +278,10 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
                 {hooks.filter((h) => h.step_id === current).map((h) => <HookRow key={h.seq} h={h} />)}
               </StepSection>
 
-              <StepSection title="Runner output" icon={<Terminal className="size-4" />} empty="No runner output for this step.">
-                {outputs.filter((o) => o.step_id === current).map((o) => <OutputBlock key={o.seq} detail={o.detail} />)}
+              <StepSection title="Agent output" icon={<Terminal className="size-4" />} empty="No agent output recorded for this step.">
+                {current && stepOutputs[current]
+                  ? [<OutputBlock key={`out-${current}`} detail={`output\n${stepOutputs[current]}`} />]
+                  : outputs.filter((o) => o.step_id === current).map((o) => <OutputBlock key={o.seq} detail={o.detail} />)}
               </StepSection>
 
               <StepSection title="Files" icon={<FileDown className="size-4" />} empty="No file was stored by this step.">
@@ -324,14 +328,25 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
         {/* OUTPUT */}
         <TabsContent value="output">
           <Card>
-            <CardHeader><CardTitle>Runner output</CardTitle><CardDescription>What each step printed while it ran.</CardDescription></CardHeader>
+            <CardHeader><CardTitle>Agent output</CardTitle><CardDescription>What each step reported when executed automatically by ASAC (autorun or delegate).</CardDescription></CardHeader>
             <CardContent className="grid gap-4">
-              {outputs.length === 0 ? <Empty>No step has run in a runner yet.</Empty> : outputs.map((o) => (
-                <div key={o.seq} className="grid gap-2">
-                  <p className="text-sm"><b>{o.step_id}</b> <span className="font-mono text-muted-foreground">{o.detail.split("\n")[0]}</span></p>
-                  <OutputBlock detail={o.detail} />
-                </div>
-              ))}
+              {Object.keys(stepOutputs).length > 0 ? (
+                Object.entries(stepOutputs).map(([sid, text]) => (
+                  <div key={sid} className="grid gap-2">
+                    <p className="text-sm font-medium">{sid}</p>
+                    <OutputBlock detail={`output\n${text}`} />
+                  </div>
+                ))
+              ) : outputs.length === 0 ? (
+                <Empty>No automated agent output has been recorded yet.</Empty>
+              ) : (
+                outputs.map((o) => (
+                  <div key={o.seq} className="grid gap-2">
+                    <p className="text-sm"><b>{o.step_id}</b> <span className="font-mono text-muted-foreground">{o.detail.split("\n")[0]}</span></p>
+                    <OutputBlock detail={o.detail} />
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
         </TabsContent>

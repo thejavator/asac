@@ -1111,6 +1111,8 @@ export interface components {
              * @default []
              */
             files: components["schemas"]["ChangedFileOut"][];
+            /** Agent Output */
+            agent_output?: string | null;
         };
         /** Persona */
         Persona: {
@@ -1351,6 +1353,13 @@ export interface components {
              * @default []
              */
             files: components["schemas"]["RunFileOut"][];
+            /**
+             * Step Outputs
+             * @default {}
+             */
+            step_outputs: {
+                [key: string]: string;
+            };
             /**
              * @default {
              *       "tokens": 0,

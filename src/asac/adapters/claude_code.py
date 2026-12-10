@@ -228,11 +228,15 @@ class ClaudeCodeHarness:
             report = parse_claude_report(done.stdout)
         except ValueError:
             launched["cost"] = "unknown"  # no report: the cost cannot be checked
+            if done.stdout.strip():
+                launched["output"] = done.stdout.strip()
             return launched
         if report.is_error:
             raise HarnessError(f"'{cmd[0]}' reported an error; see {log}")
         launched["tokens"] = report.tokens
         launched["cost_usd"] = report.cost_usd
+        if report.result.strip():
+            launched["output"] = report.result.strip()
         if report.cost_usd is None:
             launched["cost"] = "unknown"
         return launched

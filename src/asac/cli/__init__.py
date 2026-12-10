@@ -1076,6 +1076,9 @@ def portal(
 
         personas = {
             "po": Identity("dev-po", "Dev PO", frozenset({"product_owner"})),
+            "tech_lead": Identity("dev-tl", "Dev Tech Lead", frozenset({"tech_lead", "developer"})),
+            "qa": Identity("dev-qa", "Dev QA", frozenset({"qa_engineer"})),
+            "security": Identity("dev-sec", "Dev Security", frozenset({"security_officer"})),
             "auditor": Identity("dev-auditor", "Dev Auditor", frozenset({"auditor", "manager"})),
             "dev": Identity("dev-dev", "Dev Developer", frozenset({"developer"})),
             "admin": Identity("dev-admin", "Dev Admin", frozenset({"admin"})),
@@ -1134,6 +1137,9 @@ def _portal_local(manifest: Path, host: str, port: int, harness: str | None) -> 
         registry.create(Project(pid, path.parent.name, path))
     personas = {
         "po": Identity("local-po", "Product owner", frozenset({"product_owner"})),
+        "tech_lead": Identity("local-tl", "Tech lead", frozenset({"tech_lead", "developer"})),
+        "qa": Identity("local-qa", "QA engineer", frozenset({"qa_engineer"})),
+        "security": Identity("local-sec", "Security officer", frozenset({"security_officer"})),
         "dev": Identity("local-dev", "Developer", frozenset({"developer"})),
         "auditor": Identity("local-auditor", "Auditor", frozenset({"auditor", "manager"})),
         "admin": Identity("local-admin", "Admin", frozenset({"admin"})),

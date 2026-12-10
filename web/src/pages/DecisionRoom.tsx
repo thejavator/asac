@@ -154,6 +154,18 @@ export function DecisionRoom({ pid, me, go }: { pid?: string; me: string; go: (t
               </Card>
             )}
 
+            {gate.agent_output && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Agent report</CardTitle>
+                  <CardDescription>Summary produced by the agent for step {gate.step_id}.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <Output>{gate.agent_output}</Output>
+                </CardContent>
+              </Card>
+            )}
+
             {gate.files.length > 0 && (
               <Card>
                 <CardHeader><CardTitle>What this step changed</CardTitle></CardHeader>

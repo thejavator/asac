@@ -693,3 +693,46 @@ def test_read_artifact_and_committed_deliverable_content_in_portal(org: Path) ->
         ).status_code
         == 404
     )
+
+
+def test_agent_output_from_autorun_log_surfaces_in_run_detail_and_decision_room(org: Path) -> None:
+    import json
+
+    from asac.adapters import state_dir
+
+    c = inline_client(org, "alice")
+    h = {"X-CSRF-Token": csrf(c)}
+    run_id = c.post(
+        "/api/v1/projects/payments/runs", json={"pipeline": "feature"}, headers=h
+    ).json()["run_id"]
+
+    # Simulate a pre-existing autorun .log inside the project's state directory.
+    root = org.parent / "payments"
+    log_path = state_dir(root, "payments") / "briefs" / run_id / "requirements.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    report = {
+        "type": "result",
+        "is_error": False,
+        "total_cost_usd": 0.12,
+        "usage": {"input_tokens": 100, "output_tokens": 50},
+        "result": "## Review summary\nAll acceptance criteria look clean.",
+    }
+    log_path.write_text(json.dumps(report) + "\n[SandboxDebug] ok\n", encoding="utf-8")
+    with open_store(root / "asac.yaml", "payments") as store:
+        store.append_audit(
+            run_id,
+            "portal",
+            "tool.launched",
+            "2026-01-01T00:02:00Z",
+            "requirements",
+            f"srt exit=0 log={log_path} sha256={'a' * 64}",
+        )
+
+    # RunDetail.step_outputs exposes the readable Claude report.
+    detail = c.get(f"/api/v1/projects/payments/runs/{run_id}").json()
+    assert "All acceptance criteria look clean." in detail["step_outputs"]["requirements"]
+
+    # Decision Room pending decision exposes the same report in agent_output.
+    decisions = c.get("/api/v1/decisions", params={"project": "payments"}).json()
+    match = next(d for d in decisions if d["run_id"] == run_id)
+    assert "All acceptance criteria look clean." in match["agent_output"]
