@@ -889,6 +889,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/runs/{run_id}/takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Takeover Run
+         * @description Hand a portal run over to the developer's local CLI (outbound pull under R1).
+         */
+        post: operations["takeoverRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/runs/{run_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remote Submit Run
+         * @description Accept a commit pushed from a workstation and trigger mandatory worker P8 replay.
+         */
+        post: operations["remoteSubmitRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/projects/{pid}/archive": {
         parameters: {
             query?: never;
@@ -2110,6 +2150,33 @@ export interface components {
             /** Pr Url */
             pr_url?: string | null;
         };
+        /** RemoteSubmitIn */
+        RemoteSubmitIn: {
+            /** Commit Sha */
+            commit_sha: string;
+            /** Step Id */
+            step_id?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** RemoteSubmitOut */
+        RemoteSubmitOut: {
+            /** Run Id */
+            run_id: string;
+            /** Project Id */
+            project_id: string;
+            /** Commit Sha */
+            commit_sha: string;
+            /**
+             * Verification Status
+             * @default queued_for_worker_p8
+             * @constant
+             */
+            verification_status: "queued_for_worker_p8";
+        };
         /** RequestOut */
         RequestOut: {
             /** Source */
@@ -2390,6 +2457,28 @@ export interface components {
             id: string;
             /** Status */
             status: string;
+        };
+        /** TakeoverBundleOut */
+        TakeoverBundleOut: {
+            /** Run Id */
+            run_id: string;
+            /** Project Id */
+            project_id: string;
+            /** Pipeline */
+            pipeline: string;
+            /** Branch */
+            branch?: string | null;
+            /** Base Sha */
+            base_sha?: string | null;
+            /** Step Id */
+            step_id?: string | null;
+            /**
+             * Request Title
+             * @default
+             */
+            request_title: string;
+            /** Cli Command */
+            cli_command: string;
         };
         /** TemplateOut */
         TemplateOut: {
@@ -4398,6 +4487,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InitiativeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    takeoverRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeoverBundleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remoteSubmitRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoteSubmitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteSubmitOut"];
                 };
             };
             /** @description Validation Error */

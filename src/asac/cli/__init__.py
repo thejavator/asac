@@ -756,8 +756,44 @@ def submit(
     file: ManifestOpt = Path("asac.yaml"),
     by: Annotated[str | None, typer.Option("--by", help="Who hands the step back.")] = None,
     harness: HarnessOpt = None,
+    remote: Annotated[
+        bool,
+        typer.Option(
+            "--remote", help="Submit a pushed commit SHA to a remote portal for P8 verification."
+        ),
+    ] = False,
+    portal: Annotated[
+        str | None, typer.Option("--portal", help="Remote portal URL for --remote.")
+    ] = None,
+    project: Annotated[
+        str | None, typer.Option("--project", help="Project id on the remote portal.")
+    ] = None,
+    sha: Annotated[
+        str | None, typer.Option("--sha", help="Pushed commit SHA for --remote.")
+    ] = None,
+    note: Annotated[str, typer.Option("--note", help="Optional note for --remote.")] = "",
 ) -> None:
     """Hand back the step you worked on. Its checks run; its evidence is recorded if they pass."""
+    if remote:
+        from asac.cli.remote import RemoteError, RemotePortalClient
+
+        url = portal or os.environ.get("ASAC_PORTAL_URL")
+        pid = project or os.environ.get("ASAC_PROJECT")
+        if not url or not pid or not sha:
+            typer.echo(
+                "error: --remote requires --portal URL, --project ID, and --sha COMMIT", err=True
+            )
+            raise typer.Exit(EXIT_ERROR)
+        try:
+            res = RemotePortalClient(url).submit_remote(pid, run_id, sha, note=note)
+        except RemoteError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
+        typer.echo(
+            f"submitted {res['commit_sha'][:12]} for {res['run_id']} ({res['verification_status']})"
+        )
+        return
+
     from asac.engine.apply import submit_step
     from asac.engine.runtime import make_context, project_root
     from asac.ports.state import NotFound, StateError
@@ -778,6 +814,60 @@ def submit(
         raise typer.Exit(EXIT_ERROR) from None
     _report(outcome, file)
     raise typer.Exit(int(outcome.code))
+
+
+@app.command()
+def login(
+    portal: Annotated[str, typer.Option("--portal", help="Portal base URL (https://...).")],
+    persona: Annotated[
+        str | None,
+        typer.Option("--persona", help="Dev persona id when the portal runs with ASAC_ENV=dev."),
+    ] = None,
+) -> None:
+    """Authenticate the CLI to a remote ASAC portal (outbound only, R1)."""
+    from asac.cli.remote import RemoteError, RemotePortalClient
+
+    if not persona:
+        typer.echo(f"Open {portal.rstrip('/')}/login in your browser to sign in via OIDC.")
+        return
+    try:
+        prof = RemotePortalClient(portal).login_dev(persona)
+    except RemoteError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    typer.echo(f"signed in to {prof.portal_url} as {prof.user_name}")
+
+
+@app.command()
+def checkout(
+    run_id: Annotated[str, typer.Argument(help="Run id to take over locally.")],
+    portal: Annotated[
+        str | None, typer.Option("--portal", help="Portal base URL (or ASAC_PORTAL_URL).")
+    ] = None,
+    project: Annotated[
+        str | None, typer.Option("--project", help="Project id (or ASAC_PROJECT).")
+    ] = None,
+) -> None:
+    """Take over a portal run in your local terminal/IDE (outbound pull under R1)."""
+    from asac.cli.remote import RemoteError, RemotePortalClient
+
+    url = portal or os.environ.get("ASAC_PORTAL_URL")
+    pid = project or os.environ.get("ASAC_PROJECT")
+    if not url or not pid:
+        typer.echo("error: checkout requires --portal URL and --project ID", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    try:
+        bundle = RemotePortalClient(url).takeover(pid, run_id)
+    except RemoteError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    typer.echo(f"run {bundle['run_id']} ({bundle['pipeline']}) handed off to local CLI")
+    if bundle.get("branch"):
+        typer.echo(f"  git fetch origin {bundle['branch']} && git checkout {bundle['branch']}")
+    typer.echo(
+        f"when done, push your commit and run:\n"
+        f"  asac submit {bundle['run_id']} --remote --portal {url} --project {pid} --sha <HEAD>"
+    )
 
 
 @evidence_app.command("show")

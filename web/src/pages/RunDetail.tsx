@@ -59,6 +59,10 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
     mutationFn: () => unwrap(api.POST("/projects/{pid}/runs/{run_id}/resume", { params: { path: { pid, run_id: runId } }, headers: csrfHeader() })),
     onSuccess: () => qc.invalidateQueries(),
   });
+  const takeover = useMutation({
+    mutationFn: () => unwrap(api.POST("/projects/{pid}/runs/{run_id}/takeover", { params: { path: { pid, run_id: runId } }, headers: csrfHeader() })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["run", pid, runId] }),
+  });
   const [comment, setComment] = useState("");
   const [selectedGateId, setSelectedGateId] = useState<string | null>(requestedGateId);
   const [tab, setTab] = useState<Tab>("steps");
@@ -212,6 +216,17 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {run.status !== "completed" && run.status !== "killed" && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={takeover.isPending}
+              onClick={() => takeover.mutate()}
+            >
+              <Terminal className="size-4" />
+              {takeover.isPending ? "Preparing…" : "Take over in CLI"}
+            </Button>
+          )}
           {problem && (
             <Button onClick={() => resume.mutate()} disabled={resume.isPending}>
               <RotateCcw className="size-4" />
@@ -242,6 +257,28 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
         <Alert variant="destructive" role="alert">
           <AlertTitle>Could not resume the run</AlertTitle>
           <AlertDescription>{resume.error.message}</AlertDescription>
+        </Alert>
+      )}
+
+      {takeover.data && (
+        <Alert className="border-primary/40 bg-primary/[0.04]">
+          <Terminal className="text-primary" />
+          <AlertTitle>Run handed off to local CLI (outbound pull under R1)</AlertTitle>
+          <AlertDescription className="grid gap-1.5">
+            <p className="text-xs text-muted-foreground">
+              Run this command on your workstation to continue locally, then push and submit for worker P8 re-verification:
+            </p>
+            <code className="block rounded-md border bg-card px-3 py-2 font-mono text-xs">
+              {takeover.data.cli_command}
+            </code>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {takeover.isError && (
+        <Alert variant="destructive" role="alert">
+          <AlertTitle>Could not take over the run</AlertTitle>
+          <AlertDescription>{takeover.error.message}</AlertDescription>
         </Alert>
       )}
 

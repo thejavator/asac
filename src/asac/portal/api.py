@@ -455,6 +455,30 @@ class RecordMergeIn(BaseModel):
     pr_url: str | None = None
 
 
+class TakeoverBundleOut(BaseModel):
+    run_id: str
+    project_id: str
+    pipeline: str
+    branch: str | None = None
+    base_sha: str | None = None
+    step_id: str | None = None
+    request_title: str = ""
+    cli_command: str
+
+
+class RemoteSubmitIn(BaseModel):
+    commit_sha: str = Field(min_length=7, max_length=64)
+    step_id: str | None = None
+    note: str = Field(default="", max_length=500)
+
+
+class RemoteSubmitOut(BaseModel):
+    run_id: str
+    project_id: str
+    commit_sha: str
+    verification_status: Literal["queued_for_worker_p8"] = "queued_for_worker_p8"
+
+
 class ProjectFiguresOut(BaseModel):
     """One project's figures. Every number is declared: it comes from the project's own runs."""
 
@@ -2982,6 +3006,98 @@ def create_api(deps: ApiDeps) -> FastAPI:
             f"{init_id}/{project_id} sha={body.merged_sha[:12]}",
         )
         return _init_out(p, updated)
+
+    # --- Web <-> CLI Escape Hatches under R1 (Phase 4) --------------------------------------
+
+    @api.post(
+        "/projects/{pid}/runs/{run_id}/takeover",
+        response_model=TakeoverBundleOut,
+        operation_id="takeoverRun",
+    )
+    def takeover_run(
+        request: Request, pid: str, run_id: str, x_csrf_token: str = Header("")
+    ) -> TakeoverBundleOut:
+        """Hand a portal run over to the developer's local CLI (outbound pull under R1)."""
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & RUN_STARTERS):
+            raise HTTPException(403, "taking over a run requires developer, owner or admin")
+        who = who_of(request)
+        with deps.open_store(project) as store:
+            try:
+                rec = store.get_run(run_id)
+            except NotFound:
+                raise HTTPException(404, "unknown run") from None
+            rows = store.audit(run_id)
+            rs = RunState(rows)
+            steps = store.list_steps(run_id)
+            active_step = next(
+                (sid for sid, st in steps.items() if st not in ("completed", "pending")),
+                next(iter(steps), None),
+            )
+            store.append_audit(
+                run_id,
+                who,
+                "run.handoff_local",
+                deps.now(),
+                step_id=active_step,
+                detail=f"branch={rs.branch or '-'} base={rs.base_sha or '-'}",
+            )
+        cli_cmd = f"asac checkout {run_id} --project {project.id}"
+        return TakeoverBundleOut(
+            run_id=run_id,
+            project_id=project.id,
+            pipeline=rec.pipeline,
+            branch=rs.branch,
+            base_sha=rs.base_sha,
+            step_id=active_step,
+            request_title=rs.request.title if rs.request else "",
+            cli_command=cli_cmd,
+        )
+
+    @api.post(
+        "/projects/{pid}/runs/{run_id}/submit",
+        response_model=RemoteSubmitOut,
+        operation_id="remoteSubmitRun",
+    )
+    def remote_submit_run(
+        request: Request,
+        pid: str,
+        run_id: str,
+        body: RemoteSubmitIn,
+        x_csrf_token: str = Header(""),
+    ) -> RemoteSubmitOut:
+        """Accept a commit pushed from a workstation and trigger mandatory worker P8 replay."""
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & RUN_STARTERS):
+            raise HTTPException(403, "submitting a run requires developer, owner or admin")
+        who = who_of(request)
+        with deps.open_store(project) as store:
+            try:
+                store.get_run(run_id)
+            except NotFound:
+                raise HTTPException(404, "unknown run") from None
+            store.append_audit(
+                run_id,
+                who,
+                "step.submitted_remote",
+                deps.now(),
+                step_id=body.step_id,
+                detail=f"sha={body.commit_sha} assurance=declared note={body.note}".strip(),
+            )
+
+        def _verify_and_resume() -> None:
+            with deps.open_store(project) as s:
+                deps.resume(s, project, run_id)
+
+        deps.spawn(_verify_and_resume)
+        return RemoteSubmitOut(
+            run_id=run_id,
+            project_id=project.id,
+            commit_sha=body.commit_sha,
+            verification_status="queued_for_worker_p8",
+        )
 
     @api.post("/admin/projects/{pid}/archive", status_code=204, operation_id="archiveProject")
     def archive_project(request: Request, pid: str, x_csrf_token: str = Header("")) -> None:
