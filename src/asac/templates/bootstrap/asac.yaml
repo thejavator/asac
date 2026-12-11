@@ -3,7 +3,10 @@ asac:
   workspace: __NAME__
 
 variables:
-  tool: { type: harness, description: "AI tool that does the work: claude-code, codex, cursor, bob, antigravity" }
+  tool:
+    type: harness
+    description: "AI tool that does the work: claude-code, codex, cursor, bob, antigravity"
+    default: claude-code
 
 providers:
   llm:
@@ -18,14 +21,25 @@ capabilities:
   scaffolding:
     description: Scaffold the initial repository layout, CI workflow, and smoke tests
     evidence: [tests_green]
+  specification_engineering:
+    description: Refine user story intent, acceptance criteria, and vertical plan via SDD grill-me
+    evidence: [spec_reviewed]
+  implementation:
+    description: Implement the verified contract with locked tests
+    evidence: [tests_green]
+  bug_reproduction:
+    description: Write a failing regression test that reproduces the reported bug
+    evidence: [bug_reproduced]
   code_review:
-    description: Review the initial scaffold against ARCHITECTURE.md
+    description: Independent readonly review against ARCHITECTURE.md or SPEC.md
     evidence: [review_signed]
 
 evidenceTypes:
   architecture_approved: { description: ARCHITECTURE.md ADR approved by a tech lead }
-  tests_green:           { description: Initial smoke test suite passes }
-  review_signed:         { description: Scaffolding reviewed against ARCHITECTURE.md }
+  spec_reviewed:         { description: "SDD contract (INTENT.md, SPEC.md, PLAN.md) approved" }
+  bug_reproduced:        { description: Failing regression test reproduces the bug }
+  tests_green:           { description: Automated test suite passes }
+  review_signed:         { description: Independent readonly code review approved }
 
 skills:
   arch:
@@ -34,6 +48,21 @@ skills:
   scaffold:
     ref: .asac/skills/scaffold.md
     fulfils: scaffolding
+  grill-me:
+    ref: .asac/skills/grill-me.md
+    fulfils: specification_engineering
+  write-a-prd:
+    ref: .asac/skills/write-a-prd.md
+    fulfils: specification_engineering
+  vertical-slice:
+    ref: .asac/skills/vertical-slice.md
+    fulfils: specification_engineering
+  tdd-contract:
+    ref: .asac/skills/tdd-contract.md
+    fulfils: implementation
+  reproduce:
+    ref: .asac/skills/reproduce.md
+    fulfils: bug_reproduction
   review:
     ref: .asac/skills/review.md
     fulfils: code_review
@@ -43,8 +72,20 @@ agents:
     skill: arch
     provider: llm
     harness: var.tool
-  developer:
+  analyst:
+    skills: [grill-me, write-a-prd, vertical-slice]
+    provider: llm
+    harness: var.tool
+  scaffolder:
     skill: scaffold
+    provider: llm
+    harness: var.tool
+  developer:
+    skill: tdd-contract
+    provider: llm
+    harness: var.tool
+  bug-hunter:
+    skill: reproduce
     provider: llm
     harness: var.tool
   reviewer:
@@ -56,11 +97,13 @@ hooks:
   definitions:
     no-secrets:   { run: .asac/hooks/no-secrets.sh,   on_fail: block }
     adr-present:  { run: .asac/hooks/adr-present.sh,  on_fail: block }
+    spec-present: { run: .asac/hooks/spec-present.sh, on_fail: block }
+    tests-green:  { run: .asac/hooks/tests-green.sh,  on_fail: block }
   pre_tool: [no-secrets]
 
 pipelines:
   bootstrap:
-    description: Day-0 ADR -> tech_lead approval -> project scaffolding -> review
+    description: Day-0 ADR -> tech_lead approval -> project scaffolding -> readonly review
     steps:
       architecture:
         capability: architecture_design
@@ -71,17 +114,80 @@ pipelines:
         gate: { type: human, role: tech_lead, timeout: 24h }
       scaffolding:
         capability: scaffolding
-        agent: developer
+        agent: scaffolder
         mode: assist
         dependsOn: [architecture]
         requiresEvidence: [architecture_approved]
         producesEvidence: [tests_green]
+        hooks: { post_step: [tests-green] }
       review:
         capability: code_review
         agent: reviewer
         mode: assist
         autonomy: readonly
         dependsOn: [scaffolding]
+        requiresEvidence: [tests_green]
+        producesEvidence: [review_signed]
+        gate: { type: human, role: tech_lead, timeout: 24h }
+
+  feature:
+    description: Day-N SDD feature delivery (grill-me + PRD + vertical-slice -> TDD loop -> review)
+    steps:
+      requirements:
+        capability: specification_engineering
+        agent: analyst
+        mode: assist
+        scope:
+          denyWritePaths: ["app/**", "src/**", "tests/**"]
+        producesEvidence: [spec_reviewed]
+        hooks: { post_step: [spec-present] }
+        gate: { type: human, role: product_owner, timeout: 24h }
+      development:
+        capability: implementation
+        agent: developer
+        mode: assist
+        dependsOn: [requirements]
+        requiresEvidence: [spec_reviewed]
+        producesEvidence: [tests_green]
+        loop: { max_iterations: 3, until: [tests-green] }
+        hooks: { post_step: [tests-green] }
+      review:
+        capability: code_review
+        agent: reviewer
+        mode: assist
+        autonomy: readonly
+        dependsOn: [development]
+        requiresEvidence: [tests_green]
+        producesEvidence: [review_signed]
+        gate: { type: human, role: tech_lead, timeout: 24h }
+
+  bugfix-tdd:
+    description: Day-N TDD bugfix (reproduce failing test -> minimal fix -> readonly review)
+    steps:
+      reproduce:
+        capability: bug_reproduction
+        agent: bug-hunter
+        mode: assist
+        scope:
+          denyWritePaths: ["app/**", "src/**"]
+        producesEvidence: [bug_reproduced]
+      fix:
+        capability: implementation
+        agent: developer
+        mode: assist
+        dependsOn: [reproduce]
+        requiresEvidence: [bug_reproduced]
+        producesEvidence: [tests_green]
+        scope:
+          denyWritePaths: ["tests/**"]
+        loop: { max_iterations: 3, until: [tests-green] }
+        hooks: { post_step: [tests-green] }
+      review:
+        capability: code_review
+        agent: reviewer
+        mode: assist
+        autonomy: readonly
+        dependsOn: [fix]
         requiresEvidence: [tests_green]
         producesEvidence: [review_signed]
         gate: { type: human, role: tech_lead, timeout: 24h }

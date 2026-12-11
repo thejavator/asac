@@ -57,6 +57,7 @@ class _JourneySpecGriller:
         approved_memory: list[MemoryProposal],
         user_message: str,
         is_initial: bool = False,
+        grill_mode: str = "grill",
     ) -> GrillTurnResult:
         del project_root, manifest, vars_values, session, messages, user_message
         self.seen_memories.append([m.title for m in approved_memory])

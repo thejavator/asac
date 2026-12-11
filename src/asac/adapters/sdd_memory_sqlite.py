@@ -73,7 +73,9 @@ CREATE TABLE IF NOT EXISTS spec_questions (
     status TEXT NOT NULL DEFAULT 'open',
     decision TEXT,
     decided_by TEXT,
-    decided_at TEXT
+    decided_at TEXT,
+    message_seq INTEGER,
+    escalated_by TEXT
 );
 """
 
@@ -119,6 +121,16 @@ class SpecQuestion:
     decision: str | None
     decided_by: str | None
     decided_at: str | None
+    message_seq: int | None = None
+    escalated_by: str | None = None
+
+
+@dataclass(frozen=True)
+class EscalatedQuestion:
+    question: SpecQuestion
+    project_id: str
+    spec_title: str
+    updated_at: str
 
 
 @dataclass(frozen=True)
@@ -157,6 +169,14 @@ class SqliteSddMemoryStore:
         self._db.execute("PRAGMA foreign_keys=ON")
         with self._lock:
             self._db.executescript(_SCHEMA)
+            cols = {
+                str(r["name"])
+                for r in self._db.execute("PRAGMA table_info(spec_questions)").fetchall()
+            }
+            if "message_seq" not in cols:
+                self._db.execute("ALTER TABLE spec_questions ADD COLUMN message_seq INTEGER")
+            if "escalated_by" not in cols:
+                self._db.execute("ALTER TABLE spec_questions ADD COLUMN escalated_by TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -290,6 +310,9 @@ class SqliteSddMemoryStore:
         )
 
     def _question_row(self, r: sqlite3.Row) -> SpecQuestion:
+        keys = r.keys()
+        mseq = r["message_seq"] if "message_seq" in keys else None
+        esc_by = r["escalated_by"] if "escalated_by" in keys else None
         return SpecQuestion(
             question_id=str(r["question_id"]),
             spec_id=str(r["spec_id"]),
@@ -302,6 +325,8 @@ class SqliteSddMemoryStore:
             decision=r["decision"],
             decided_by=r["decided_by"],
             decided_at=r["decided_at"],
+            message_seq=int(mseq) if mseq is not None else None,
+            escalated_by=str(esc_by) if esc_by else None,
         )
 
     def create_spec(
@@ -364,7 +389,7 @@ class SqliteSddMemoryStore:
                 (sid, created_by, request_text.strip(), at),
             )
             if seed_defaults:
-                self._db.execute(
+                cur_msg = self._db.execute(
                     "INSERT INTO spec_messages (spec_id, author, role, content, at) "
                     "VALUES (?, 'SDD Analyst (readonly)', 'agent', ?, ?)",
                     (
@@ -374,12 +399,13 @@ class SqliteSddMemoryStore:
                         at,
                     ),
                 )
+                msg_seq = cur_msg.lastrowid
                 q1_id = f"{sid}_q1"
                 q2_id = f"{sid}_q2"
                 self._db.execute(
                     "INSERT INTO spec_questions "
-                    "(question_id, spec_id, code, title, body, owner_role, recommendation, status) "
-                    "VALUES (?, ?, 'Q1', ?, ?, 'product_owner', ?, 'open')",
+                    "(question_id, spec_id, code, title, body, owner_role, recommendation, "
+                    "status, message_seq) VALUES (?, ?, 'Q1', ?, ?, 'product_owner', ?, 'open', ?)",
                     (
                         q1_id,
                         sid,
@@ -387,12 +413,13 @@ class SqliteSddMemoryStore:
                         f"Confirm expected nominal and invalid-input behavior for '{title}'.",
                         "Reject invalid inputs with explicit validation errors; "
                         "preserve existing API.",
+                        msg_seq,
                     ),
                 )
                 self._db.execute(
                     "INSERT INTO spec_questions "
-                    "(question_id, spec_id, code, title, body, owner_role, recommendation, status) "
-                    "VALUES (?, ?, 'Q2', ?, ?, 'tech_lead', ?, 'open')",
+                    "(question_id, spec_id, code, title, body, owner_role, recommendation, "
+                    "status, message_seq) VALUES (?, ?, 'Q2', ?, ?, 'tech_lead', ?, 'open', ?)",
                     (
                         q2_id,
                         sid,
@@ -400,6 +427,7 @@ class SqliteSddMemoryStore:
                         "Confirm module boundaries, backwards compatibility, "
                         "and required unit tests.",
                         "Keep changes isolated to the vertical slice with full unit test coverage.",
+                        msg_seq,
                     ),
                 )
             row = self._db.execute(
@@ -567,26 +595,57 @@ class SqliteSddMemoryStore:
         spec_md: str | None = None,
         plan_md: str | None = None,
         cost_usd: float = 0.0,
+        resolved_questions: tuple[tuple[str, str], ...] = (),
+        resolved_by: str | None = None,
+        resolver_roles: frozenset[str] = frozenset(),
     ) -> SpecSession | None:
-        """Persist one AI grill-me analyst turn (reply, new questions, updated docs, spend)."""
+        """Persist one AI grill-me analyst turn (reply, inline questions, auto-resolutions)."""
         with self._lock:
             row = self._db.execute(
                 "SELECT * FROM spec_sessions WHERE spec_id = ?", (spec_id,)
             ).fetchone()
             if row is None:
                 return None
-            self._db.execute(
+
+            # Apply natural chat resolutions attributed to the human message author (D3 + D4 RBAC)
+            any_resolved = False
+            if resolved_questions and resolved_by:
+                for code, decision in resolved_questions:
+                    qrow = self._db.execute(
+                        "SELECT * FROM spec_questions WHERE spec_id = ? AND UPPER(code) = UPPER(?)",
+                        (spec_id, code.strip()),
+                    ).fetchone()
+                    if qrow is None or str(qrow["status"]) == "resolved":
+                        continue
+                    if str(qrow["status"]) == "escalated" and not (
+                        resolver_roles & {str(qrow["owner_role"]), "admin", "owner"}
+                    ):
+                        continue
+                    self._db.execute(
+                        "UPDATE spec_questions SET status='resolved', decision=?, decided_by=?, "
+                        "decided_at=? WHERE question_id=?",
+                        (decision.strip(), resolved_by, at, qrow["question_id"]),
+                    )
+                    self._db.execute(
+                        "INSERT INTO spec_messages (spec_id, author, role, content, at) "
+                        "VALUES (?, ?, 'decision', ?, ?)",
+                        (spec_id, resolved_by, f"Resolved {qrow['code']}: {decision.strip()}", at),
+                    )
+                    any_resolved = True
+
+            cur_msg = self._db.execute(
                 "INSERT INTO spec_messages (spec_id, author, role, content, at) "
                 "VALUES (?, ?, 'agent', ?, ?)",
                 (spec_id, author, reply.strip(), at),
             )
+            msg_seq = cur_msg.lastrowid
             for code, title, body, owner_role, recommendation in questions:
                 qid = f"{spec_id}_{code.lower()}_{uuid.uuid4().hex[:4]}"
                 self._db.execute(
                     "INSERT INTO spec_questions "
-                    "(question_id, spec_id, code, title, body, owner_role, recommendation, status) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, 'open')",
-                    (qid, spec_id, code, title, body, owner_role, recommendation),
+                    "(question_id, spec_id, code, title, body, owner_role, recommendation, "
+                    "status, message_seq) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)",
+                    (qid, spec_id, code, title, body, owner_role, recommendation, msg_seq),
                 )
             new_intent = intent_md if intent_md is not None else str(row["intent_md"])
             new_spec = spec_md if spec_md is not None else str(row["spec_md"])
@@ -598,8 +657,43 @@ class SqliteSddMemoryStore:
                 (new_intent, new_spec, new_plan, new_cost, at, spec_id),
             )
             return self._recompute_spec_status(
-                spec_id, at, rebuild_spec_md=(spec_md is None and bool(questions))
+                spec_id, at, rebuild_spec_md=(spec_md is None and (bool(questions) or any_resolved))
             )
+
+    def get_question(self, spec_id: str, question_id: str) -> SpecQuestion | None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM spec_questions WHERE spec_id = ? AND question_id = ?",
+                (spec_id, question_id),
+            ).fetchone()
+        return None if row is None else self._question_row(row)
+
+    def list_escalated_questions(
+        self, project_ids: set[str] | None = None
+    ) -> list[EscalatedQuestion]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT q.*, s.project_id AS s_project_id, s.title AS s_title, "
+                "s.updated_at AS s_updated_at "
+                "FROM spec_questions q "
+                "JOIN spec_sessions s ON s.spec_id = q.spec_id "
+                "WHERE q.status = 'escalated' AND s.status != 'archived' "
+                "ORDER BY s.updated_at ASC, q.rowid ASC"
+            ).fetchall()
+        out: list[EscalatedQuestion] = []
+        for r in rows:
+            pid = str(r["s_project_id"])
+            if project_ids is not None and pid not in project_ids:
+                continue
+            out.append(
+                EscalatedQuestion(
+                    question=self._question_row(r),
+                    project_id=pid,
+                    spec_title=str(r["s_title"]),
+                    updated_at=str(r["s_updated_at"]),
+                )
+            )
+        return out
 
     def resolve_question(
         self, spec_id: str, question_id: str, decision: str, decided_by: str, at: str
@@ -628,9 +722,9 @@ class SqliteSddMemoryStore:
     ) -> SpecSession | None:
         with self._lock:
             cur = self._db.execute(
-                "UPDATE spec_questions SET status='escalated', owner_role=? "
+                "UPDATE spec_questions SET status='escalated', owner_role=?, escalated_by=? "
                 "WHERE spec_id=? AND question_id=?",
-                (target_role, spec_id, question_id),
+                (target_role, by, spec_id, question_id),
             )
             if cur.rowcount != 1:
                 return None
@@ -644,6 +738,89 @@ class SqliteSddMemoryStore:
                 (spec_id, by, f"Escalated {code} to {target_role} (visible in Inbox).", at),
             )
             return self._recompute_spec_status(spec_id, at)
+
+    def reopen_question(
+        self, spec_id: str, question_id: str, by: str, at: str
+    ) -> SpecSession | None:
+        """Reopen a resolved question for challenge, invalidating spec_sha256 (D5)."""
+        with self._lock:
+            srow = self._db.execute(
+                "SELECT status FROM spec_sessions WHERE spec_id = ?", (spec_id,)
+            ).fetchone()
+            if srow is None:
+                return None
+            if str(srow["status"]) == "in_run":
+                raise ValueError("cannot reopen a question once the spec is in_run")
+            cur = self._db.execute(
+                "UPDATE spec_questions SET status='open', decision=NULL, decided_by=NULL, "
+                "decided_at=NULL, escalated_by=NULL WHERE spec_id=? AND question_id=?",
+                (spec_id, question_id),
+            )
+            if cur.rowcount != 1:
+                return None
+            q = self._db.execute(
+                "SELECT code FROM spec_questions WHERE question_id=?", (question_id,)
+            ).fetchone()
+            code = str(q["code"]) if q else question_id
+            self._db.execute(
+                "INSERT INTO spec_messages (spec_id, author, role, content, at) "
+                "VALUES (?, ?, 'reopen', ?, ?)",
+                (spec_id, by, f"Reopened {code} for challenge (spec digest invalidated).", at),
+            )
+            return self._recompute_spec_status(spec_id, at)
+
+    def update_documents(
+        self,
+        spec_id: str,
+        *,
+        by: str,
+        at: str,
+        intent_md: str | None = None,
+        spec_md: str | None = None,
+        plan_md: str | None = None,
+    ) -> SpecSession | None:
+        """Directly edit INTENT.md / SPEC.md / PLAN.md and recompute spec_sha256 if ready (D5)."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM spec_sessions WHERE spec_id = ?", (spec_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            if str(row["status"]) == "in_run":
+                raise ValueError("cannot edit documents once the spec is in_run")
+            new_intent = intent_md if intent_md is not None else str(row["intent_md"])
+            new_spec = spec_md if spec_md is not None else str(row["spec_md"])
+            new_plan = plan_md if plan_md is not None else str(row["plan_md"])
+            changed_docs = [
+                label
+                for label, val in (
+                    ("INTENT.md", intent_md),
+                    ("SPEC.md", spec_md),
+                    ("PLAN.md", plan_md),
+                )
+                if val is not None
+            ]
+            digest = (
+                _spec_digest(new_intent, new_spec, new_plan)
+                if str(row["status"]) == "ready"
+                else None
+            )
+            self._db.execute(
+                "UPDATE spec_sessions SET intent_md=?, spec_md=?, plan_md=?, "
+                "spec_sha256=?, updated_at=? WHERE spec_id=?",
+                (new_intent, new_spec, new_plan, digest, at, spec_id),
+            )
+            if changed_docs:
+                self._db.execute(
+                    "INSERT INTO spec_messages (spec_id, author, role, content, at) "
+                    "VALUES (?, ?, 'edit', ?, ?)",
+                    (spec_id, by, f"Edited {', '.join(changed_docs)} directly.", at),
+                )
+            updated = self._db.execute(
+                "SELECT * FROM spec_sessions WHERE spec_id = ?", (spec_id,)
+            ).fetchone()
+        assert updated is not None
+        return self._session_row(updated)
 
     def mark_spec_launched(self, spec_id: str, run_id: str, at: str) -> SpecSession | None:
         with self._lock:
@@ -668,6 +845,7 @@ class SqliteSddMemoryStore:
 
 
 __all__ = [
+    "EscalatedQuestion",
     "MemoryProposal",
     "SpecMessage",
     "SpecQuestion",

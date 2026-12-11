@@ -386,6 +386,7 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
             sdd_memory=SqliteSddMemoryStore(session_db.parent / "portal-admin.db"),
             products=SqliteProductStore(session_db.parent / "portal-admin.db"),
             spec_griller=settings.spec_griller or LiveSpecGriller(harness=settings.harness),
+            enqueue_runs=settings.enqueue_runs,
             tracker=tracker_for,
             wiki=settings.wiki_factory
             or (lambda p: wiki_from_vars(FileVarsStore(p.manifest.parent / "asac.vars.yaml"))),

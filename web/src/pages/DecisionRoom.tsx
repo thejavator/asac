@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CheckCircle2, Clock, ShieldAlert } from "lucide-react";
+import { ArrowRight, CheckCircle2, Clock, MessageSquareWarning, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { api, unwrap } from "../api/client";
 import { Badge } from "@/components/ui/badge";
@@ -13,20 +13,33 @@ import { Crumbs, Empty, ErrorAlert, Page, PageHeader, TableCard } from "../compo
 import { StatusBadge } from "../components/StatusBadge";
 import { dueText, money } from "./decisionView";
 
-/** Full-width Inbox of pending decisions. Clicking any item opens the full RunDetail decision view. */
+type InboxFilter = "all" | "gate" | "spec_escalation";
+
+/** Full-width Inbox of pending run gates and escalated SDD questions (D4). */
 export function DecisionRoom({ pid, go }: { pid?: string; me?: string; go: (to: string) => void }) {
   const [onlyMine, setOnlyMine] = useState(false);
+  const [kindFilter, setKindFilter] = useState<InboxFilter>("all");
   const gates = useQuery({
     queryKey: ["decisions", pid ?? "all", onlyMine],
     queryFn: () => unwrap(api.GET("/decisions", { params: { query: { project: pid, mine: onlyMine } } })),
     refetchInterval: 15_000,
   });
-  const list = gates.data ?? [];
-  const canDecideCount = list.filter((g) => g.can_decide).length;
-  const lateCount = list.filter((g) => g.seconds_left != null && g.seconds_left < 0).length;
+  const allItems = gates.data ?? [];
+  const gateCount = allItems.filter((g) => g.kind !== "spec_escalation").length;
+  const escalationCount = allItems.filter((g) => g.kind === "spec_escalation").length;
+  const list = kindFilter === "all"
+    ? allItems
+    : allItems.filter((g) => (g.kind ?? "gate") === kindFilter);
+  const canDecideCount = allItems.filter((g) => g.can_decide).length;
+  const lateCount = allItems.filter((g) => g.seconds_left != null && g.seconds_left < 0).length;
 
-  const openDecision = (g: (typeof list)[number]) => {
+  const openDecision = (g: (typeof allItems)[number]) => {
     const from = pid ? "project-inbox" : "inbox";
+    if (g.kind === "spec_escalation" && g.spec_id) {
+      const qParam = g.question_id ? `question=${encodeURIComponent(g.question_id)}&` : "";
+      go(`/p/${g.project_id}/specs/${g.spec_id}?${qParam}from=${from}`);
+      return;
+    }
     go(`/p/${g.project_id}/runs/${g.run_id}?gate=${encodeURIComponent(g.gate_id)}&from=${from}`);
   };
 
@@ -50,17 +63,42 @@ export function DecisionRoom({ pid, go }: { pid?: string; me?: string; go: (to: 
         badge={
           gates.data && (
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">{list.length} waiting</Badge>
+              <Badge variant="secondary">{allItems.length} waiting</Badge>
               {canDecideCount > 0 && <StatusBadge state="wait">{canDecideCount} for you</StatusBadge>}
               {lateCount > 0 && <StatusBadge state="bad">{lateCount} overdue</StatusBadge>}
             </div>
           )
         }
         actions={
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={onlyMine} onCheckedChange={(v) => setOnlyMine(v === true)} />
-            Only what I can sign
-          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-lg border bg-card p-0.5 text-xs">
+              {(
+                [
+                  ["all", `All (${allItems.length})`],
+                  ["gate", `Run Gates (${gateCount})`],
+                  ["spec_escalation", `SDD Escalations (${escalationCount})`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setKindFilter(key)}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 font-medium transition-colors",
+                    kindFilter === key
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={onlyMine} onCheckedChange={(v) => setOnlyMine(v === true)} />
+              Only what I can sign
+            </label>
+          </div>
         }
       />
 
@@ -127,7 +165,16 @@ export function DecisionRoom({ pid, go }: { pid?: string; me?: string; go: (to: 
                         />
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium">Approve {stepLabel(g.step_id)}</span>
+                            {g.kind === "spec_escalation" ? (
+                              <>
+                                <Badge variant="secondary" className="gap-1 font-mono text-[11px] text-primary">
+                                  <MessageSquareWarning className="size-3" /> SDD · {g.question_code ?? g.step_id}
+                                </Badge>
+                                <span className="font-medium">{g.question_title ?? g.spec_title ?? "SDD question"}</span>
+                              </>
+                            ) : (
+                              <span className="font-medium">Approve {stepLabel(g.step_id)}</span>
+                            )}
                             {g.can_decide ? (
                               <StatusBadge state="wait">Action required</StatusBadge>
                             ) : (
@@ -135,8 +182,17 @@ export function DecisionRoom({ pid, go }: { pid?: string; me?: string; go: (to: 
                             )}
                           </div>
                           <div className="mt-0.5 font-mono text-xs text-muted-foreground">
-                            {g.gate_id}
-                            {g.subject && <> · commit {g.subject.slice(0, 10)}</>}
+                            {g.kind === "spec_escalation" ? (
+                              <>
+                                {g.spec_title}
+                                {g.escalated_by && <> · escalated by {g.escalated_by}</>}
+                              </>
+                            ) : (
+                              <>
+                                {g.gate_id}
+                                {g.subject && <> · commit {g.subject.slice(0, 10)}</>}
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>

@@ -317,6 +317,7 @@ class _StubLiveGriller:
         approved_memory: list[MemoryProposal],
         user_message: str,
         is_initial: bool = False,
+        grill_mode: str = "grill",
     ) -> GrillTurnResult:
         self.calls.append(
             {

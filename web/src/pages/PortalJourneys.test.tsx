@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { api } from "../api/client";
 import { CostsPage } from "./Costs";
+import { DecisionRoom } from "./DecisionRoom";
 import { MemoryPage } from "./Memory";
 import { ProductsPage } from "./Products";
 import { RunDetailPage } from "./RunDetail";
@@ -235,9 +236,65 @@ describe("Portal UI journeys (P0, P2 bis, P3)", () => {
     await waitFor(() => {
       expect(postSpy).toHaveBeenCalledWith(
         "/projects/{pid}/specs/{spec_id}/grill",
-        expect.objectContaining({ params: { path: { pid: "billing-api", spec_id: "spec_1" } } }),
+        expect.objectContaining({
+          params: { path: { pid: "billing-api", spec_id: "spec_1" } },
+          body: { mode: "grill" },
+        }),
       );
     });
+
+    fireEvent.click(screen.getByRole("button", { name: /Challenge spec/i }));
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith(
+        "/projects/{pid}/specs/{spec_id}/grill",
+        expect.objectContaining({
+          params: { path: { pid: "billing-api", spec_id: "spec_1" } },
+          body: { mode: "challenge" },
+        }),
+      );
+    });
+  });
+
+  it("DecisionRoom shows unified SDD Escalations and opens SpecStudio on click", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: [
+        {
+          kind: "spec_escalation",
+          gate_id: "spec_q2",
+          run_id: "spec_1",
+          step_id: "Q2",
+          type: "sdd_escalation",
+          role: "tech_lead",
+          status: "pending",
+          requested_at: "2026-12-11T12:00:00Z",
+          timeout_at: null,
+          decided_by: null,
+          decided_at: null,
+          comment: "Confirm rounding contract",
+          can_decide: true,
+          project_id: "billing-api",
+          project_name: "Billing API",
+          pipeline: "sdd",
+          urgency: "none",
+          checks: [],
+          files: [],
+          cost_usd: 0,
+          spec_id: "spec_1",
+          spec_title: "Tiered discounts",
+          question_id: "q2",
+          question_code: "Q2",
+          question_title: "VAT rounding layer",
+          escalated_by: "PO",
+        },
+      ],
+      response: new Response(),
+    } as never);
+    const go = vi.fn();
+    wrap(<DecisionRoom go={go} />);
+    expect(await screen.findByText("VAT rounding layer")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /SDD Escalations \(1\)/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Decide$/i }));
+    expect(go).toHaveBeenCalledWith("/p/billing-api/specs/spec_1?question=q2&from=inbox");
   });
 
   it("RunDetailPage transitions from skeleton to loaded data without hook-order crash (#310)", async () => {

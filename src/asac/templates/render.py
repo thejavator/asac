@@ -45,9 +45,12 @@ TEMPLATE_CATALOG: tuple[TemplateInfo, ...] = (
     ),
     TemplateInfo(
         id="bootstrap",
-        name="Day-0 Architecture & Bootstrap",
-        description="Produce ARCHITECTURE.md ADR (tech_lead gate), scaffold project, and review.",
-        pipelines=("bootstrap",),
+        name="Day-0 Architecture & Bootstrap (Day-0 → Day-N)",
+        description=(
+            "Includes Day-0 bootstrap (ADR + scaffolding + review) plus Day-N feature (SDD) "
+            "and bugfix-tdd pipelines ready to run."
+        ),
+        pipelines=("bootstrap", "feature", "bugfix-tdd"),
     ),
     TemplateInfo(
         id="sdd-feature",
