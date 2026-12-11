@@ -1,5 +1,6 @@
-"""Conformance suite for the ProjectRegistry port (SQLite adapter)."""
+"""Conformance suite for the ProjectRegistry port (SQLite and Postgres adapters)."""
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -8,9 +9,20 @@ from asac.adapters.projects_sqlite import SqliteProjectRegistry
 from asac.ports.projects import Project, ProjectError, ProjectRegistry
 
 
-@pytest.fixture(params=["sqlite"])
-def registry(request: pytest.FixtureRequest, tmp_path: Path) -> ProjectRegistry:
-    return SqliteProjectRegistry(tmp_path / "p.db")
+@pytest.fixture(params=["sqlite", "postgres"])
+def registry(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[ProjectRegistry]:
+    if request.param == "postgres":
+        from asac.adapters.projects_postgres import PostgresProjectRegistry
+
+        from .postgres_fixture import fresh_postgres_dsn
+
+        reg = PostgresProjectRegistry(fresh_postgres_dsn())
+        try:
+            yield reg
+        finally:
+            reg.close()
+        return
+    yield SqliteProjectRegistry(tmp_path / "p.db")
 
 
 def proj(pid: str = "pay", **kw: object) -> Project:

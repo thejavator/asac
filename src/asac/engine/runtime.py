@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from asac.adapters import AdapterContext, harness_factory, open_state, state_dir
 from asac.adapters.artifacts_fs import FsArtifactStore
@@ -19,6 +19,7 @@ from asac.adapters.runner_local import runner_from_vars
 from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import Context
 from asac.engine.locked import LockedStore
+from asac.engine.routing import parse_routing_table
 from asac.engine.run_state import RunState
 from asac.engine.workspace import create_workspace
 from asac.governance.floor import OrgFloor, ProjectGateProfile, RunContext
@@ -181,7 +182,20 @@ def make_context(
         org_floor=org_floor,
         project_profile=project_profile,
         run_context=run_context,
+        routing_rules=tuple(parse_routing_table(values)),
+        critic_distinct=_critic_distinct(values),
+        proxy_url=os.environ.get("ASAC_LLM_PROXY_URL")
+        or (str(values["llm_proxy_url"]).strip() if values.get("llm_proxy_url") else None),
     )
+
+
+def _critic_distinct(values: dict[str, Any]) -> Literal["provider", "model"] | None:
+    raw = str(values.get("critic_distinct") or "").strip().lower()
+    if raw == "provider":
+        return "provider"
+    if raw == "model":
+        return "model"
+    return None
 
 
 def recorded_workspace(store: StateStore, run_id: str) -> Path | None:

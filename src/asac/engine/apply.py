@@ -38,6 +38,13 @@ from asac.engine.integrity import changed, snapshot
 from asac.engine.locked import LockedStore
 from asac.engine.plan import waves
 from asac.engine.request import REQUEST_FILE, RunRequestData, write_request
+from asac.engine.routing import (
+    CriticNotDistinctError,
+    RoutingError,
+    RoutingRule,
+    check_critic_distinct,
+    resolve_route,
+)
 from asac.engine.run_state import RunState
 from asac.engine.workspace import WorkspaceError, commit_step
 from asac.governance.digest import check_approval_freshness, commit_digest, spec_digest
@@ -123,6 +130,10 @@ class Context:
     run_context: RunContext | None = None
     bundle_cache: Path | None = None  # P1: included in rule integrity snapshot when set
     verified_evidence: list[TypedEvidence] = field(default_factory=list)
+    routing_rules: tuple[RoutingRule, ...] = ()  # L4 multi-model routing table
+    critic_distinct: Literal["provider", "model"] | None = None  # G6 separation author vs critic
+    proxy_url: str | None = None  # optional governed asac-llm-proxy for P8 verified spend
+    proxy_client: Any = None  # optional httpx.Client override (tests)
 
     @property
     def pipeline(self) -> Pipeline:
@@ -425,6 +436,9 @@ def _run_harness(
         blocked = _run_hooks(ctx, run_id, sid, "pre_tool")
         if blocked is not None:
             return blocked
+    route_blocked = _apply_l4_routing(ctx, run_id, sid, step, task)
+    if route_blocked is not None:
+        return route_blocked
     rules_before = snapshot(ctx.root, ctx.bundle_cache) if ctx.root is not None else {}
     deny_patterns = tuple(step.scope.denyWritePaths) if step.scope is not None else ()
     work_dir = ctx.workdir_for(run_id) if ctx.workdir_for is not None else ctx.root
@@ -622,16 +636,105 @@ def _place(ctx: Context, run_id: str, sid: str, step: Step) -> tuple[Outcome | N
     return None, handle
 
 
+def _apply_l4_routing(
+    ctx: Context, run_id: str, sid: str, step: Step, task: dict[str, Any]
+) -> Outcome | None:
+    """Resolve L4 target model, enforce G6 critic.distinct, and audit ``route.selected``."""
+    if not ctx.routing_rules:
+        return None
+    from asac.ports.gateway import ModelTarget
+
+    try:
+        decision = resolve_route(
+            list(ctx.routing_rules),
+            step=sid,
+            capability=step.capability,
+            agent=step.agent,
+        )
+    except RoutingError as exc:
+        _audit(ctx, run_id, "route.refused", sid, str(exc))
+        return _block(ctx, run_id, sid, str(exc), True)
+
+    if ctx.critic_distinct is not None and step.autonomy == "readonly":
+        for row in ctx.store.audit(run_id):
+            if row.action != "route.selected" or not row.step_id or row.step_id == sid:
+                continue
+            prior_step = ctx.pipeline.steps.get(row.step_id)
+            if prior_step is not None and prior_step.autonomy == "readonly":
+                continue
+            parts = dict(kv.split("=", 1) for kv in row.detail.split() if "=" in kv)
+            if "provider" in parts and "model" in parts:
+                author_target = ModelTarget(provider=parts["provider"], model=parts["model"])
+                try:
+                    check_critic_distinct(author_target, decision.primary, mode=ctx.critic_distinct)
+                except CriticNotDistinctError as exc:
+                    _audit(ctx, run_id, "critic.not_distinct", sid, str(exc))
+                    return _block(ctx, run_id, sid, str(exc), True)
+
+    target = decision.primary
+    _audit(
+        ctx,
+        run_id,
+        "route.selected",
+        sid,
+        f"provider={target.provider} model={target.model} region={target.region} "
+        f"gateway={target.gateway_kind}",
+    )
+    task["route"] = {
+        "provider": target.provider,
+        "model": target.model,
+        "region": target.region,
+        "gateway_kind": target.gateway_kind,
+        "base_url": target.base_url,
+    }
+    return None
+
+
+def _proxy_verified_spend(ctx: Context, run_id: str, sid: str) -> tuple[int, float] | None:
+    """Query ``asac-llm-proxy`` ``GET /metrics/{run_id}`` for P8 verified step spend."""
+    if not ctx.proxy_url:
+        return None
+    import httpx
+
+    url = f"{ctx.proxy_url.rstrip('/')}/metrics/{run_id}"
+    client = ctx.proxy_client or httpx.Client(timeout=5.0)
+    try:
+        resp = client.get(url)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        step_data = (data.get("steps") or {}).get(sid)
+        if not isinstance(step_data, dict):
+            return None
+        return int(step_data.get("tokens") or 0), float(step_data.get("cost_usd") or 0.0)
+    except Exception:
+        return None
+    finally:
+        if ctx.proxy_client is None:
+            client.close()
+
+
 def _record_spend(ctx: Context, run_id: str, sid: str, result: dict[str, object]) -> Spend:
-    """Accumulate the run's spend from the harness report (tokens, cost, iterations)."""
-    tokens = int(str(result.get("tokens", 0) or 0))
-    cost = float(str(result.get("cost_usd", 0.0) or 0.0))
-    unknown = bool(result.get("cost_unknown"))
+    """Accumulate the run's spend from verified proxy metrics (P8) or the harness report."""
+    verified = _proxy_verified_spend(ctx, run_id, sid)
+    if verified is not None:
+        tokens, cost = verified
+        unknown = False
+        assurance_tag = " assurance=verified"
+    else:
+        tokens = int(str(result.get("tokens", 0) or 0))
+        cost = float(str(result.get("cost_usd", 0.0) or 0.0))
+        unknown = bool(result.get("cost_unknown"))
+        assurance_tag = ""
     total = _state(ctx, run_id).spend  # what was booked before this step
     total.tokens += tokens
     total.cost_usd += cost
     total.cost_unknown = total.cost_unknown or unknown
-    detail = f"tokens={tokens} cost_usd={cost:.4f}" + (" cost=unknown" if unknown else "")
+    detail = (
+        f"tokens={tokens} cost_usd={cost:.4f}"
+        + (" cost=unknown" if unknown else "")
+        + assurance_tag
+    )
     _audit(ctx, run_id, "spend.recorded", sid, detail)
     return total
 
