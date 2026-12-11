@@ -145,7 +145,16 @@ class _PgConnectionBridge:
         )
         if wants_seq:
             pg_sql = pg_sql.rstrip(";") + " RETURNING seq"
-        raw = self._conn.execute(pg_sql, tuple(params)) if params else self._conn.execute(pg_sql)
+        try:
+            raw = (
+                self._conn.execute(pg_sql, tuple(params)) if params else self._conn.execute(pg_sql)
+            )
+        except Exception as exc:
+            if type(exc).__name__ in ("UniqueViolation", "IntegrityError", "ForeignKeyViolation"):
+                import sqlite3
+
+                raise sqlite3.IntegrityError(str(exc)) from None
+            raise
         if wants_seq:
             row = raw.fetchone()
             seq_val = int(row[0]) if row is not None else 0

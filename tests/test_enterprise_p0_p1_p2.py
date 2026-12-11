@@ -51,6 +51,7 @@ class _FakePsycopgConn:
         self.executed_sql: list[str] = []
 
     def execute(self, sql: str, params: tuple[Any, ...] = ()) -> Any:
+        assert "rowid" not in sql.lower(), f"PostgreSQL has no rowid column: {sql}"
         self.executed_sql.append(sql)
         # Convert PostgreSQL syntax back to SQLite only inside the test double so we verify
         # that the adapter genuinely emitted PostgreSQL SQL while executing real queries.
@@ -188,6 +189,11 @@ def test_p0_postgres_ha_portal_stores_conformance() -> None:
         active_skills=("grill-me",),
     )
     assert sess.spec_id.startswith("spec_")
+    assert len(sdd.list_specs("p1")) == 1
+    assert len(sdd.list_specs()) == 1
+    assert sdd.list_memory(project_id="p1") == []
+    assert sdd.list_escalated_questions(project_ids={"p1"}) == []
+    assert products.list_initiatives("suite") == []
     loaded = sdd.get_spec(sess.spec_id)
     assert loaded is not None and len(loaded[1]) >= 2
     assert any("%s" in sql for sql in conn.executed_sql)
