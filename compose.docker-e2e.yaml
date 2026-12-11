@@ -44,6 +44,8 @@ services:
       ASAC_LLM_AUTH_TOKEN: ${ASAC_LLM_AUTH_TOKEN:-${ANTHROPIC_AUTH_TOKEN:-}}
       ASAC_LLM_MODEL: ${ASAC_LLM_MODEL:-${ANTHROPIC_MODEL:-}}
       ASAC_LLM_STYLE: ${ASAC_LLM_STYLE:-}
+      # Optionnel (P8 Verified Spend) : pointer sur http://proxy:8095 avec `--profile proxy`
+      ASAC_LLM_PROXY_URL: ${ASAC_LLM_PROXY_URL:-}
     volumes:
       - ${ASAC_PROJECT_DIR:?set ASAC_PROJECT_DIR to your git repo}:/project:ro
       - ${ASAC_HOST_STATE_DIR:?set ASAC_HOST_STATE_DIR to a writable host folder}:/state

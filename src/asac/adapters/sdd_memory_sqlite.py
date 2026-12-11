@@ -267,7 +267,8 @@ class SqliteSddMemoryStore:
         where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
         with self._lock:
             rows = self._db.execute(
-                f"SELECT * FROM memory_proposals {where}ORDER BY rowid DESC", tuple(args)
+                f"SELECT * FROM memory_proposals {where}ORDER BY created_at DESC, memory_id DESC",
+                tuple(args),
             ).fetchall()
         return [self._memory_row(r) for r in rows]
 
@@ -440,11 +441,13 @@ class SqliteSddMemoryStore:
         with self._lock:
             if project_id is None:
                 rows = self._db.execute(
-                    "SELECT * FROM spec_sessions ORDER BY rowid DESC"
+                    "SELECT * FROM spec_sessions "
+                    "ORDER BY updated_at DESC, created_at DESC, spec_id DESC"
                 ).fetchall()
             else:
                 rows = self._db.execute(
-                    "SELECT * FROM spec_sessions WHERE project_id = ? ORDER BY rowid DESC",
+                    "SELECT * FROM spec_sessions WHERE project_id = ? "
+                    "ORDER BY updated_at DESC, created_at DESC, spec_id DESC",
                     (project_id,),
                 ).fetchall()
         return [self._session_row(r) for r in rows]
@@ -474,7 +477,9 @@ class SqliteSddMemoryStore:
             qs = [
                 self._question_row(q)
                 for q in self._db.execute(
-                    "SELECT * FROM spec_questions WHERE spec_id = ? ORDER BY rowid", (spec_id,)
+                    "SELECT * FROM spec_questions WHERE spec_id = ? "
+                    "ORDER BY COALESCE(message_seq, 0) ASC, code ASC, question_id ASC",
+                    (spec_id,),
                 ).fetchall()
             ]
         return self._session_row(row), msgs, qs
@@ -529,7 +534,9 @@ class SqliteSddMemoryStore:
         ).fetchone()
         assert row is not None
         qs = self._db.execute(
-            "SELECT * FROM spec_questions WHERE spec_id = ? ORDER BY rowid", (spec_id,)
+            "SELECT * FROM spec_questions WHERE spec_id = ? "
+            "ORDER BY COALESCE(message_seq, 0) ASC, code ASC, question_id ASC",
+            (spec_id,),
         ).fetchall()
         statuses = [str(q["status"]) for q in qs]
         if row["status"] == "in_run":
@@ -678,7 +685,8 @@ class SqliteSddMemoryStore:
                 "FROM spec_questions q "
                 "JOIN spec_sessions s ON s.spec_id = q.spec_id "
                 "WHERE q.status = 'escalated' AND s.status != 'archived' "
-                "ORDER BY s.updated_at ASC, q.rowid ASC"
+                "ORDER BY s.updated_at ASC, COALESCE(q.message_seq, 0) ASC, "
+                "q.code ASC, q.question_id ASC"
             ).fetchall()
         out: list[EscalatedQuestion] = []
         for r in rows:

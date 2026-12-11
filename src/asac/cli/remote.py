@@ -1,5 +1,7 @@
 """Outbound-only HTTPS CLI client for Web <-> CLI symmetry (R1: zero inbound workstation port).
 
+Supports both enterprise OIDC Device Authorization Flow (``POST /api/v1/auth/device`` +
+browser approval at ``/cli/verify``) and local dev persona login (``ASAC_ENV=dev``).
 Stores per-portal session cookies + CSRF token in ``~/.asac/credentials.json`` (mode ``0600``,
 overridable via ``ASAC_CONFIG_DIR`` for isolated tests).
 """
@@ -9,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,6 +29,16 @@ class RemoteProfile:
     cookie: str
     csrf: str
     user_name: str
+
+
+@dataclass(frozen=True)
+class DeviceChallenge:
+    device_code: str
+    user_code: str
+    verification_uri: str
+    verification_uri_complete: str
+    expires_in: int
+    interval: int
 
 
 def _creds_path() -> Path:
@@ -98,20 +111,122 @@ class RemotePortalClient:
         save_profile(prof)
         return prof
 
+    def start_device_login(self) -> DeviceChallenge:
+        """Initiate an enterprise OIDC-backed CLI Device Authorization Flow (R1 outbound)."""
+        r = self._client.post("/api/v1/auth/device")
+        if r.status_code != 200:
+            raise RemoteError(f"device auth start failed (HTTP {r.status_code}): {r.text[:200]}")
+        body = r.json()
+        return DeviceChallenge(
+            device_code=str(body["device_code"]),
+            user_code=str(body["user_code"]),
+            verification_uri=str(body["verification_uri"]),
+            verification_uri_complete=str(body["verification_uri_complete"]),
+            expires_in=int(body.get("expires_in", 600)),
+            interval=int(body.get("interval", 2)),
+        )
+
+    def poll_device_login(
+        self, device_code: str, *, timeout: float = 300.0, interval: float = 2.0
+    ) -> RemoteProfile:
+        """Poll ``/api/v1/auth/device/token`` until approved in the browser or expired."""
+        deadline = time.monotonic() + timeout
+        while True:
+            r = self._client.post("/api/v1/auth/device/token", json={"device_code": device_code})
+            if r.status_code == 200:
+                body = r.json()
+                prof = RemoteProfile(
+                    portal_url=self.portal_url,
+                    cookie=str(body["cookie"]),
+                    csrf=str(body["csrf"]),
+                    user_name=str(body["user_name"]),
+                )
+                save_profile(prof)
+                return prof
+            if r.status_code == 410:
+                raise RemoteError("device login code expired; run `asac login` again")
+            if r.status_code != 202:
+                raise RemoteError(f"device login failed (HTTP {r.status_code}): {r.text[:200]}")
+            if time.monotonic() >= deadline:
+                raise RemoteError("timed out waiting for browser approval")
+            time.sleep(max(0.05, interval))
+
     def _headers(self, prof: RemoteProfile) -> tuple[dict[str, str], dict[str, str]]:
         return ({"X-CSRF-Token": prof.csrf}, {"asac_session": prof.cookie})
 
-    def takeover(self, project_id: str, run_id: str) -> dict[str, Any]:
+    def _request(self, method: str, path: str, *, json_body: dict[str, Any] | None = None) -> Any:
         prof = load_profile(self.portal_url)
         headers, cookies = self._headers(prof)
-        r = self._client.post(
-            f"/api/v1/projects/{project_id}/runs/{run_id}/takeover",
-            headers=headers,
+        r = self._client.request(
+            method,
+            path,
+            json=json_body,
+            headers=headers if method != "GET" else {},
             cookies=cookies,
         )
-        if r.status_code != 200:
-            raise RemoteError(f"takeover refused (HTTP {r.status_code}): {r.text[:200]}")
-        return dict(r.json())
+        if r.status_code not in (200, 201, 202, 204):
+            raise RemoteError(f"{method} {path} refused (HTTP {r.status_code}): {r.text[:200]}")
+        return r.json() if r.content else None
+
+    def list_projects(self) -> list[dict[str, Any]]:
+        return list(self._request("GET", "/api/v1/projects") or [])
+
+    def list_runs(self, project_id: str, *, limit: int = 25) -> list[dict[str, Any]]:
+        page = self._request("GET", f"/api/v1/projects/{project_id}/runs?limit={limit}")
+        return list((page or {}).get("items", []))
+
+    def get_run(self, project_id: str, run_id: str) -> dict[str, Any]:
+        return dict(self._request("GET", f"/api/v1/projects/{project_id}/runs/{run_id}") or {})
+
+    def start_run(
+        self,
+        project_id: str,
+        pipeline: str,
+        *,
+        request_title: str = "",
+        request_body: str = "",
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"pipeline": pipeline}
+        if request_title:
+            payload["request_title"] = request_title
+        if request_body:
+            payload["request_body"] = request_body
+        return dict(
+            self._request("POST", f"/api/v1/projects/{project_id}/runs", json_body=payload) or {}
+        )
+
+    def deliver_run(self, project_id: str, run_id: str) -> dict[str, Any]:
+        return dict(
+            self._request("POST", f"/api/v1/projects/{project_id}/runs/{run_id}/deliver") or {}
+        )
+
+    def decide_gate(
+        self, project_id: str, gate_id: str, decision: str, *, comment: str = ""
+    ) -> dict[str, Any]:
+        return dict(
+            self._request(
+                "POST",
+                f"/api/v1/projects/{project_id}/gates/{gate_id}/decision",
+                json_body={"decision": decision, "comment": comment},
+            )
+            or {}
+        )
+
+    def list_decisions(
+        self, project_id: str | None = None, *, mine: bool = True
+    ) -> list[dict[str, Any]]:
+        qs = f"?mine={'true' if mine else 'false'}" + (
+            f"&project={project_id}" if project_id else ""
+        )
+        return list(self._request("GET", f"/api/v1/decisions{qs}") or [])
+
+    def list_specs(self, project_id: str) -> list[dict[str, Any]]:
+        return list(self._request("GET", f"/api/v1/projects/{project_id}/specs") or [])
+
+    def takeover(self, project_id: str, run_id: str) -> dict[str, Any]:
+        return dict(
+            self._request("POST", f"/api/v1/projects/{project_id}/runs/{run_id}/takeover") or {}
+        )
 
     def submit_remote(
         self,
@@ -122,20 +237,18 @@ class RemotePortalClient:
         step_id: str | None = None,
         note: str = "",
     ) -> dict[str, Any]:
-        prof = load_profile(self.portal_url)
-        headers, cookies = self._headers(prof)
-        r = self._client.post(
-            f"/api/v1/projects/{project_id}/runs/{run_id}/submit",
-            json={"commit_sha": commit_sha, "step_id": step_id, "note": note},
-            headers=headers,
-            cookies=cookies,
+        return dict(
+            self._request(
+                "POST",
+                f"/api/v1/projects/{project_id}/runs/{run_id}/submit",
+                json_body={"commit_sha": commit_sha, "step_id": step_id, "note": note},
+            )
+            or {}
         )
-        if r.status_code != 200:
-            raise RemoteError(f"remote submit refused (HTTP {r.status_code}): {r.text[:200]}")
-        return dict(r.json())
 
 
 __all__ = [
+    "DeviceChallenge",
     "RemoteError",
     "RemotePortalClient",
     "RemoteProfile",

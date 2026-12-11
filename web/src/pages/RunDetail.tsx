@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, ArrowRight, Check, CircleCheckBig, Eye, FileDown, GitBranch,
+  ArrowLeft, ArrowRight, Check, CircleCheckBig, Eye, FileDown, GitBranch, GitPullRequest,
   Inbox, Info, Loader2, RotateCcw, ShieldAlert, ShieldCheck, Terminal, X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -84,6 +84,15 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
     mutationFn: () => unwrap(api.POST("/projects/{pid}/runs/{run_id}/takeover", { params: { path: { pid, run_id: runId } }, headers: csrfHeader() })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["run", pid, runId] }),
   });
+  const deliver = useMutation({
+    mutationFn: () => unwrap(api.POST("/projects/{pid}/runs/{run_id}/deliver", { params: { path: { pid, run_id: runId } }, headers: csrfHeader() })),
+    onSuccess: () => {
+      setLiveUntil(Date.now() + 20_000);
+      void qc.invalidateQueries({ queryKey: ["run", pid, runId] });
+      void qc.invalidateQueries({ queryKey: ["runs", pid] });
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+    },
+  });
   const [comment, setComment] = useState("");
   const [selectedGateId, setSelectedGateId] = useState<string | null>(requestedGateId);
   const [tab, setTab] = useState<Tab>("steps");
@@ -113,6 +122,25 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
     const st = q.data?.run.status;
     if (st === "completed" || st === "killed") setLiveUntil(0);
   }, [q.data?.run.status]);
+
+  // P2.9: Real-time SSE subscription for immediate run updates (falls back gracefully to polling).
+  useEffect(() => {
+    const st = q.data?.run.status;
+    if (typeof EventSource === "undefined") return;
+    if (!st || st === "completed" || st === "killed") return;
+    const url = `/api/v1/projects/${encodeURIComponent(pid)}/runs/${encodeURIComponent(runId)}/events`;
+    const es = new EventSource(url);
+    const onRun = () => {
+      void qc.invalidateQueries({ queryKey: ["run", pid, runId] });
+      void qc.invalidateQueries({ queryKey: ["runs", pid] });
+      void qc.invalidateQueries({ queryKey: ["decisions"] });
+    };
+    es.addEventListener("run", onRun);
+    return () => {
+      es.removeEventListener("run", onRun);
+      es.close();
+    };
+  }, [pid, runId, q.data?.run.status, qc]);
 
   const data = q.data;
   const outputs = useMemo(() => data?.audit.filter((a) => a.action === "runner.output") ?? [], [data]);
@@ -357,15 +385,36 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
         </Alert>
       )}
 
-      {data.delivery_note && !data.change_request && (
-        <Alert className="border-border bg-muted/40">
-          <Info className="size-4 text-muted-foreground" />
+      {deliver.isError && (
+        <Alert variant="destructive" role="alert">
+          <AlertTitle>Could not start git delivery</AlertTitle>
+          <AlertDescription>{deliver.error.message}</AlertDescription>
+        </Alert>
+      )}
+
+      {(data.delivery_note || data.can_deliver) && !data.change_request && (
+        <Alert className={data.can_deliver ? "border-primary/40 bg-primary/[0.04]" : "border-border bg-muted/40"}>
+          {data.can_deliver ? <GitPullRequest className="size-4 text-primary" /> : <Info className="size-4 text-muted-foreground" />}
           <AlertTitle className="text-sm">Git remote delivery</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>{data.delivery_note}</span>
-            <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => go(`/p/${pid}/variables`)}>
-              Configure forge variables
-            </Button>
+            <div className="flex items-center gap-2">
+              {data.can_deliver && (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 text-xs"
+                  disabled={deliver.isPending}
+                  onClick={() => deliver.mutate()}
+                >
+                  <GitPullRequest className="size-3.5" />
+                  {deliver.isPending ? "Pushing…" : "Push & open PR"}
+                </Button>
+              )}
+              <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => go(`/p/${pid}/variables`)}>
+                Configure forge variables
+              </Button>
+            </div>
           </AlertDescription>
         </Alert>
       )}

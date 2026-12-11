@@ -79,6 +79,8 @@ class KubernetesRunner:
         run_as_user: int | None = 10001,
         active_deadline_seconds: int = 3600,
         worktree_for: Callable[[str], Path | None] | None = None,
+        image_pull_policy: str = "IfNotPresent",
+        proxy_url: str | None = None,
     ) -> None:
         self.image, self.namespace, self.pvc, self.secret = image, namespace, pvc, secret
         self.context, self.cpus, self.memory = context, cpus, memory
@@ -87,6 +89,8 @@ class KubernetesRunner:
         self.run_as_user = run_as_user
         self.active_deadline_seconds = active_deadline_seconds
         self.worktree_for = worktree_for
+        self.image_pull_policy = image_pull_policy
+        self.proxy_url = proxy_url
         self.env = dict(env or {})
         self.kubectl = kubectl if kubectl is not None else shutil.which("kubectl")
         self._handle_worktree: dict[str, Path] = {}
@@ -118,6 +122,9 @@ class KubernetesRunner:
             {"name": "HOME", "value": "/tmp"},
             {"name": "TMPDIR", "value": "/tmp"},
         ]
+        if self.proxy_url:
+            env_entries.append({"name": "ASAC_LLM_PROXY_URL", "value": self.proxy_url})
+            env_entries.append({"name": "ANTHROPIC_BASE_URL", "value": self.proxy_url})
         if self.secret:  # each listed name is read from the Secret; values never pass here
             env_entries.extend(
                 {
@@ -147,6 +154,7 @@ class KubernetesRunner:
         container: dict[str, object] = {
             "name": "step",
             "image": self.image,
+            "imagePullPolicy": self.image_pull_policy,
             "command": ["sleep", str(self.active_deadline_seconds)],
             "workingDir": "/work",
             "resources": {
@@ -212,14 +220,36 @@ class KubernetesRunner:
     def start(self, run_id: str, step_id: str) -> str:
         spec = self.manifest(run_id, step_id)
         name = str(spec["metadata"]["name"])  # type: ignore[index]
+        payload = json.dumps(spec)
         made = subprocess.run(
             [*self._base(), "apply", "-f", "-"],
-            input=json.dumps(spec),
+            input=payload,
             text=True,
             capture_output=True,
             timeout=60,
             check=False,
         )
+        # Pod specs are immutable in Kubernetes: if a leftover pod from a prior retry blocks apply,
+        # delete it and recreate once cleanly.
+        if made.returncode != 0 and any(
+            tok in (made.stderr or "").lower()
+            for tok in ("immutable", "forbidden", "alreadyexists")
+        ):
+            subprocess.run(
+                [*self._base(), "delete", "pod", name, "--ignore-not-found=true", "--wait=true"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            made = subprocess.run(
+                [*self._base(), "apply", "-f", "-"],
+                input=payload,
+                text=True,
+                capture_output=True,
+                timeout=60,
+                check=False,
+            )
         if made.returncode != 0:
             raise RuntimeError(f"kubectl apply failed: {made.stderr.strip()}")
         ready = subprocess.run(

@@ -84,16 +84,61 @@ export function SpecStudioPage({ pid, specId, go }: { pid: string; specId?: stri
     },
   });
 
+  const [streamingText, setStreamingText] = useState("");
   const postMsg = useMutation({
-    mutationFn: (overrideText?: string) =>
-      unwrap(
+    mutationFn: async (overrideText?: string) => {
+      const content = overrideText ?? chatInput;
+      setStreamingText("");
+      // P2.9: Use SSE streaming endpoint in real browsers; fall back to JSON POST in jsdom/mocked tests.
+      if (typeof window !== "undefined" && typeof fetch === "function" && typeof ReadableStream !== "undefined") {
+        try {
+          const resp = await fetch(
+            `/api/v1/projects/${encodeURIComponent(pid)}/specs/${encodeURIComponent(specId!)}/messages/stream`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...csrfHeader() },
+              body: JSON.stringify({ content }),
+            },
+          );
+          if (resp.ok && resp.body && resp.headers.get("content-type")?.includes("text/event-stream")) {
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = "";
+            let finalDetail: unknown = null;
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              const frames = buf.split("\n\n");
+              buf = frames.pop() ?? "";
+              for (const frame of frames) {
+                const ev = frame.match(/^event:\s*(\S+)/m)?.[1];
+                const rawData = frame.match(/^data:\s*(.+)$/m)?.[1];
+                if (!ev || !rawData) continue;
+                const parsed = JSON.parse(rawData);
+                if (ev === "chunk" && typeof parsed.text === "string") {
+                  setStreamingText((prev) => prev + parsed.text);
+                } else if (ev === "done") {
+                  finalDetail = parsed;
+                }
+              }
+            }
+            if (finalDetail) return finalDetail as never;
+          }
+        } catch {
+          // Fall through to standard JSON POST
+        }
+      }
+      return unwrap(
         api.POST("/projects/{pid}/specs/{spec_id}/messages", {
           params: { path: { pid, spec_id: specId! } },
-          body: { content: overrideText ?? chatInput },
+          body: { content },
           headers: csrfHeader(),
         }),
-      ),
+      );
+    },
     onSuccess: () => {
+      setStreamingText("");
       setChatInput("");
       setReplyOpenQid(null);
       setReplyDraft("");
@@ -101,6 +146,7 @@ export function SpecStudioPage({ pid, specId, go }: { pid: string; specId?: stri
       void qc.invalidateQueries({ queryKey: ["specs", pid] });
       void qc.invalidateQueries({ queryKey: ["decisions"] });
     },
+    onError: () => setStreamingText(""),
   });
 
   const regrill = useMutation({
@@ -598,7 +644,14 @@ export function SpecStudioPage({ pid, specId, go }: { pid: string; specId?: stri
 
                 {busyAI && (
                   <div className="rounded-xl border border-primary/30 bg-primary/[0.04] px-3 py-2 text-xs text-primary">
-                    AI analyst is inspecting the repository &amp; approved memory (readonly)…
+                    {streamingText ? (
+                      <div className="grid gap-1 text-foreground">
+                        <span className="font-mono text-[10px] uppercase text-primary">AI analyst · streaming</span>
+                        <Markdown>{streamingText}</Markdown>
+                      </div>
+                    ) : (
+                      <>AI analyst is inspecting the repository &amp; approved memory (readonly)…</>
+                    )}
                   </div>
                 )}
 

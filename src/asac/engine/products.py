@@ -289,7 +289,9 @@ class SqliteProductStore:
 
     def list_products(self) -> list[Product]:
         with self._lock:
-            rows = self._db.execute("SELECT * FROM products ORDER BY rowid DESC").fetchall()
+            rows = self._db.execute(
+                "SELECT * FROM products ORDER BY created_at DESC, id DESC"
+            ).fetchall()
         return [self._product_row(r) for r in rows]
 
     def _load_initiative(self, row: sqlite3.Row) -> Initiative:
@@ -375,7 +377,9 @@ class SqliteProductStore:
     def list_initiatives(self, product_id: str) -> list[Initiative]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT * FROM initiatives WHERE product_id = ? ORDER BY rowid DESC", (product_id,)
+                "SELECT * FROM initiatives WHERE product_id = ? "
+                "ORDER BY created_at DESC, initiative_id DESC",
+                (product_id,),
             ).fetchall()
             return [self._load_initiative(r) for r in rows]
 

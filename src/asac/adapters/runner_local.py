@@ -223,6 +223,14 @@ def runner_from_vars(
     raw_env = os.environ.get("ASAC_RUNNER_ENV") or values.get("runner_env", "")
     names = _env_names(raw_env)
     env = {n: os.environ[n] for n in names if os.environ.get(n)}
+    proxy_url = (
+        os.environ.get("ASAC_LLM_PROXY_URL")
+        or str(values.get("llm_proxy_url") or "").strip()
+        or None
+    )
+    if proxy_url:
+        env.setdefault("ASAC_LLM_PROXY_URL", proxy_url)
+        env.setdefault("ANTHROPIC_BASE_URL", proxy_url)
     image = os.environ.get("ASAC_RUNNER_IMAGE") or values.get("runner_image", DEFAULT_IMAGE)
     if kind == "kubernetes":
         from asac.adapters.runner_k8s import KubernetesRunner
@@ -251,6 +259,7 @@ def runner_from_vars(
             memory=os.environ.get("ASAC_RUNNER_MEMORY") or values.get("runner_memory", "512Mi"),
             run_as_user=run_as_user,
             worktree_for=worktree_for,
+            proxy_url=proxy_url,
         )
     network = os.environ.get("ASAC_RUNNER_NETWORK") or values.get("runner_network", "none")
     cpus = os.environ.get("ASAC_RUNNER_CPUS") or values.get("runner_cpus", "1")

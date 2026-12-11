@@ -10,11 +10,13 @@ import base64
 import binascii
 import csv
 import io
+import json
 import os
 import re
 import secrets
 import subprocess
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass
 from datetime import timedelta
@@ -24,7 +26,7 @@ from typing import Any, Literal
 import yaml
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from asac.adapters.sdd_memory_sqlite import (
@@ -273,6 +275,32 @@ class TemplateOut(BaseModel):
     description: str
     pipelines: list[str]
     source: str = "builtin"
+
+
+class SkillCatalogOut(BaseModel):
+    ref: str
+    name: str
+    kind: str = "skill"
+    version: str = "builtin"
+    source: str = "builtin"
+    description: str = ""
+    digest: str | None = None
+    verified: bool = True
+
+
+class RoutingRuleIO(BaseModel):
+    step: str = Field(..., min_length=1, max_length=64)
+    provider: str = Field(..., min_length=1, max_length=64)
+    model: str = Field(..., min_length=1, max_length=128)
+    base_url: str | None = Field(default=None, max_length=256)
+    max_cost_usd: float | None = Field(default=None, ge=0.0)
+
+
+class ProjectRoutingIO(BaseModel):
+    project_id: str = ""
+    critic_distinct: Literal["none", "provider", "model"] = "none"
+    llm_proxy_url: str | None = None
+    rules: list[RoutingRuleIO] = []
 
 
 class OnboardIn(BaseModel):
@@ -705,6 +733,7 @@ class RunDetail(BaseModel):
     change_request: ChangeRequestOut | None = None
     branch: str | None = None
     delivery_note: str | None = None
+    can_deliver: bool = False
     evidence: list[EvidenceOut]
     gates: list[GateOut]
     audit: list[AuditOut]
@@ -1845,6 +1874,13 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 (a.detail for a in reversed(audit_rows) if a.action == "delivery.skipped"),
                 None,
             )
+            can_deliver = (
+                run_out_obj.status == "completed"
+                and rec_cr is None
+                and bool(run_state.branch)
+                and has_forge
+                and deliver_flag
+            )
             if skipped:
                 delivery_note = f"Delivery skipped: {skipped}"
             elif run_out_obj.status == "completed" and rec_cr is None:
@@ -1859,6 +1895,11 @@ def create_api(deps: ApiDeps) -> FastAPI:
                         "Run kept on local git branch because deliver is disabled. "
                         "Set deliver=true in Project Variables (or ASAC_DELIVER=1) to push."
                     )
+                elif can_deliver:
+                    delivery_note = (
+                        "Forge delivery is now configured. Push the run branch and open a "
+                        "PR/MR without re-running any agent steps."
+                    )
             return RunDetail(
                 artifacts=artifacts_of(project, run_id),
                 files=run_files_of(project, store, run_id, audit_rows, run_gates),
@@ -1868,6 +1909,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 trigger=trigger_out(project, audit_rows),
                 branch=run_state.branch,
                 delivery_note=delivery_note,
+                can_deliver=can_deliver,
                 request=(
                     RequestOut(
                         source=rec_req.source,
@@ -2189,6 +2231,53 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 raise HTTPException(409, f"run is already {rec.status}")
             store.append_audit(
                 run_id, who, "run.resumed", deps.now(), detail="resumed from the portal"
+            )
+
+        def job() -> None:
+            with deps.open_store(project) as s:
+                deps.resume(s, project, run_id)
+
+        deps.spawn(job)
+        return StartedRun(run_id=run_id)
+
+    @api.post(
+        "/projects/{pid}/runs/{run_id}/deliver",
+        response_model=StartedRun,
+        status_code=202,
+        operation_id="deliverRun",
+    )
+    def deliver_run(
+        request: Request, pid: str, run_id: str, x_csrf_token: str = Header("")
+    ) -> StartedRun:
+        """Push a completed run's local branch and open a PR/MR without re-running steps."""
+        project, who = run_guard(request, pid, x_csrf_token)
+        has_forge, deliver_flag = _delivery_flags(project)
+        if not (has_forge and deliver_flag):
+            raise HTTPException(
+                422,
+                "configure forge_kind, forge_repo, forge_token and deliver=true before delivering",
+            )
+        with deps.open_store(project) as store:
+            try:
+                rec = store.get_run(run_id)
+            except NotFound:
+                raise HTTPException(404, "unknown run") from None
+            if rec.status != "completed":
+                raise HTTPException(409, f"deliver requires a completed run, got {rec.status}")
+            state = RunState(store.audit(run_id))
+            if state.change_request is not None:
+                raise HTTPException(
+                    409, f"change request #{state.change_request.cr_id} already open"
+                )
+            if not state.branch:
+                raise HTTPException(409, "run has no isolated git branch to push")
+            store.set_run_status(run_id, "running")
+            store.append_audit(
+                run_id,
+                who,
+                "run.delivery_requested",
+                deps.now(),
+                detail=f"branch={state.branch}",
             )
 
         def job() -> None:
@@ -3873,5 +3962,361 @@ def create_api(deps: ApiDeps) -> FastAPI:
             who_of(request), "pipeline.proposed", deps.now(), f"{pid}: {done.id} -> {done.cr_url}"
         )
         return draft_out(done)
+
+    # --- P1.7 OCI & Built-in Skills Catalog (L8) -------------------------------------------
+
+    @api.get(
+        "/registry/skills",
+        response_model=list[SkillCatalogOut],
+        operation_id="listSkillsCatalog",
+    )
+    def list_skills_catalog(
+        request: Request, q: str = Query("", max_length=120)
+    ) -> list[SkillCatalogOut]:
+        """List available built-in Golden Path skills and external OCI/FS registry skills (L8)."""
+        deps.session(request)
+        needle = q.strip().lower()
+        items: list[SkillCatalogOut] = []
+        seen: set[str] = set()
+
+        # 1. External OCI registry if configured via ASAC_OCI_REGISTRY_URL
+        oci_url = os.environ.get("ASAC_OCI_REGISTRY_URL", "").strip()
+        if oci_url:
+            with suppress(Exception):
+                from asac.adapters.registry_oci import OciRegistry
+
+                cache = Path(os.environ.get("ASAC_STATE_DIR", "/tmp")) / "oci-cache"
+                reg = OciRegistry(
+                    base_url=oci_url,
+                    cache_dir=cache,
+                    namespace=os.environ.get("ASAC_OCI_NAMESPACE", "asac"),
+                    token=os.environ.get("ASAC_OCI_TOKEN") or None,
+                )
+                for e in reg.list_entries(needle):
+                    if e.ref in seen:
+                        continue
+                    seen.add(e.ref)
+                    items.append(
+                        SkillCatalogOut(
+                            ref=e.ref,
+                            name=e.name,
+                            kind=e.kind,
+                            version=e.version,
+                            source=f"oci:{oci_url}",
+                            description=e.description,
+                            digest=e.digest,
+                            verified=bool(e.signature or e.digest),
+                        )
+                    )
+
+        # 2. Local filesystem registry if ASAC_REGISTRY_DIR is configured
+        fs_dir = os.environ.get("ASAC_REGISTRY_DIR", "").strip()
+        if fs_dir and Path(fs_dir).is_dir():
+            with suppress(Exception):
+                from asac.adapters.registry_fs import FilesystemRegistry
+
+                fs_reg = FilesystemRegistry(Path(fs_dir))
+                for ref in fs_reg.search(needle):
+                    if ref in seen:
+                        continue
+                    seen.add(ref)
+                    items.append(
+                        SkillCatalogOut(
+                            ref=ref,
+                            name=ref.split("/")[-1].split("@")[0],
+                            kind="skill",
+                            version=ref.split("@")[-1] if "@" in ref else "latest",
+                            source="registry:fs",
+                            description="Registered organization skill",
+                            verified=True,
+                        )
+                    )
+
+        # 3. Built-in Golden Path skills shipped with ASAC templates
+        from asac.templates.render import render_template
+
+        for tpl in TEMPLATE_CATALOG:
+            with suppress(Exception):
+                for rel, content in render_template(tpl.id, "sample").items():
+                    if not rel.startswith(".asac/skills/") or not rel.endswith(".md"):
+                        continue
+                    sname = Path(rel).stem
+                    ref = f"builtin://{tpl.id}/{sname}@1.0.0"
+                    if ref in seen:
+                        continue
+                    first_line = next(
+                        (ln.lstrip("# ").strip() for ln in content.splitlines() if ln.strip()),
+                        f"Built-in {sname} skill",
+                    )
+                    hay = f"{ref} {sname} {tpl.id} {first_line}".lower()
+                    if needle and needle not in hay:
+                        continue
+                    seen.add(ref)
+                    items.append(
+                        SkillCatalogOut(
+                            ref=ref,
+                            name=sname,
+                            kind="skill",
+                            version="1.0.0",
+                            source=f"builtin:{tpl.id}",
+                            description=first_line,
+                            verified=True,
+                        )
+                    )
+        return sorted(items, key=lambda x: (x.source.startswith("builtin:"), x.ref))
+
+    # --- P1.5 Multi-Model Routing (L4) & Proxy Configuration -------------------------------
+
+    @api.get(
+        "/projects/{pid}/routing",
+        response_model=ProjectRoutingIO,
+        operation_id="getProjectRouting",
+    )
+    def get_project_routing(request: Request, pid: str) -> ProjectRoutingIO:
+        _, project, _, _ = deps.scope(request, pid)
+        vars_path = project.manifest.parent / "asac.vars.yaml"
+        raw: dict[str, Any] = {}
+        if vars_path.is_file():
+            with suppress(Exception):
+                loaded = yaml.safe_load(vars_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    raw = loaded
+        cd_raw = str(raw.get("critic_distinct") or "none").strip().lower()
+        critic_distinct: Literal["none", "provider", "model"] = (
+            "provider" if cd_raw == "provider" else "model" if cd_raw == "model" else "none"
+        )
+        rules: list[RoutingRuleIO] = []
+        raw_routing = raw.get("routing")
+        if isinstance(raw_routing, dict):
+            for step_key, cfg in raw_routing.items():
+                if not isinstance(cfg, dict):
+                    continue
+                prov = str(cfg.get("provider") or "").strip()
+                mod = str(cfg.get("model") or "").strip()
+                if prov and mod:
+                    rules.append(
+                        RoutingRuleIO(
+                            step=str(step_key),
+                            provider=prov,
+                            model=mod,
+                            base_url=str(cfg["base_url"]).strip() if cfg.get("base_url") else None,
+                            max_cost_usd=(
+                                float(cfg["max_cost_usd"])
+                                if cfg.get("max_cost_usd") is not None
+                                else None
+                            ),
+                        )
+                    )
+        proxy_val = str(
+            raw.get("llm_proxy_url") or os.environ.get("ASAC_LLM_PROXY_URL") or ""
+        ).strip()
+        return ProjectRoutingIO(
+            project_id=project.id,
+            critic_distinct=critic_distinct,
+            llm_proxy_url=proxy_val or None,
+            rules=rules,
+        )
+
+    @api.put(
+        "/projects/{pid}/routing",
+        response_model=ProjectRoutingIO,
+        operation_id="putProjectRouting",
+    )
+    def put_project_routing(
+        request: Request,
+        pid: str,
+        body: ProjectRoutingIO,
+        x_csrf_token: str = Header(""),
+    ) -> ProjectRoutingIO:
+        project = vars_guard(request, pid, write=True, csrf=x_csrf_token)
+        vars_path = project.manifest.parent / "asac.vars.yaml"
+        existing: dict[str, Any] = {}
+        if vars_path.is_file():
+            with suppress(Exception):
+                loaded = yaml.safe_load(vars_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    existing = dict(loaded)
+        if body.critic_distinct == "none":
+            existing.pop("critic_distinct", None)
+        else:
+            existing["critic_distinct"] = body.critic_distinct
+        if body.llm_proxy_url and body.llm_proxy_url.strip():
+            existing["llm_proxy_url"] = body.llm_proxy_url.strip()
+        else:
+            existing.pop("llm_proxy_url", None)
+        if body.rules:
+            routing_map: dict[str, dict[str, Any]] = {}
+            for r in body.rules:
+                entry: dict[str, Any] = {"provider": r.provider, "model": r.model}
+                if r.base_url:
+                    entry["base_url"] = r.base_url
+                if r.max_cost_usd is not None:
+                    entry["max_cost_usd"] = r.max_cost_usd
+                routing_map[r.step] = entry
+            existing["routing"] = routing_map
+        else:
+            existing.pop("routing", None)
+        try:
+            vars_path.write_text(
+                yaml.safe_dump(existing, sort_keys=False, allow_unicode=True),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            raise HTTPException(
+                422, f"cannot write routing config: {exc.strerror or exc}"
+            ) from None
+        deps.admin.append_event(
+            who_of(request),
+            "routing.updated",
+            deps.now(),
+            f"{pid}: rules={len(body.rules)} critic_distinct={body.critic_distinct}",
+        )
+        return ProjectRoutingIO(
+            project_id=project.id,
+            critic_distinct=body.critic_distinct,
+            llm_proxy_url=body.llm_proxy_url.strip() if body.llm_proxy_url else None,
+            rules=body.rules,
+        )
+
+    # --- P2.9 Real-time Server-Sent Events (SSE) for RunDetail & SpecStudio ----------------
+
+    @api.get(
+        "/projects/{pid}/runs/{run_id}/events",
+        operation_id="streamRunEvents",
+    )
+    def stream_run_events(
+        request: Request,
+        pid: str,
+        run_id: str,
+        max_seconds: float = Query(30.0, ge=0.1, le=120.0),
+    ) -> StreamingResponse:
+        """Stream live run state updates over SSE (``text/event-stream``)."""
+        _, project, _, _ = deps.scope(request, pid)
+        manifest = load_manifest(project.manifest)
+        has_forge, deliver_flag = _delivery_flags(project)
+
+        def _gen() -> Iterator[str]:
+            deadline = time.monotonic() + max_seconds
+            last_sig: tuple[Any, ...] | None = None
+            while True:
+                with deps.open_store(project) as store:
+                    try:
+                        rec = store.get_run(run_id)
+                    except NotFound:
+                        yield 'event: error\ndata: {"detail":"unknown run"}\n\n'
+                        return
+                    pipe = manifest.pipelines.get(rec.pipeline)
+                    ro = run_out(
+                        store,
+                        run_id,
+                        topo_order(pipe.steps) if pipe else None,
+                        expect_merge=has_forge and deliver_flag,
+                    )
+                    audit_len = len(store.audit(run_id))
+                    pending_gates = sum(
+                        1
+                        for g in store.list_gates()
+                        if g.run_id == run_id and g.status == "pending"
+                    )
+                sig = (
+                    ro.status,
+                    tuple((s.id, s.status) for s in ro.steps),
+                    pending_gates,
+                    audit_len,
+                )
+                if sig != last_sig:
+                    last_sig = sig
+                    payload = json.dumps(
+                        {
+                            "run_id": ro.run_id,
+                            "status": ro.status,
+                            "steps": [s.model_dump() for s in ro.steps],
+                            "pending_gates": pending_gates,
+                            "audit_count": audit_len,
+                        }
+                    )
+                    yield f"event: run\ndata: {payload}\n\n"
+                else:
+                    yield ": keep-alive\n\n"
+                if ro.status in ("completed", "killed") or time.monotonic() >= deadline:
+                    return
+                time.sleep(1.0)
+
+        return StreamingResponse(
+            _gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/messages/stream",
+        operation_id="streamSpecMessage",
+    )
+    def stream_spec_message(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        body: SpecMessageIn,
+        x_csrf_token: str = Header(""),
+    ) -> StreamingResponse:
+        """Post a message in Spec Studio and stream AI grilling progress & chunks via SSE."""
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot post messages in Spec Studio")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        who = who_of(request)
+        resolver_roles = frozenset(roles | user_roles(data))
+
+        def _gen() -> Iterator[str]:
+            yield f"event: status\ndata: {json.dumps({'stage': 'recording_message'})}\n\n"
+            _sdd_store().add_spec_message(
+                spec_id,
+                author=who,
+                role="dev" if ("tech_lead" in roles or "developer" in roles) else "user",
+                content=body.content,
+                at=deps.now(),
+                spec_md=body.spec_md,
+                intent_md=body.intent_md,
+                plan_md=body.plan_md,
+            )
+            if (
+                deps.spec_griller is not None
+                and body.content.strip()
+                and body.spec_md is None
+                and body.intent_md is None
+                and body.plan_md is None
+            ):
+                yield f"event: status\ndata: {json.dumps({'stage': 'grilling_ai'})}\n\n"
+                _run_grill_turn(
+                    project,
+                    spec_id,
+                    body.content,
+                    who=who,
+                    is_initial=False,
+                    resolver_roles=resolver_roles,
+                )
+            refreshed = _sdd_store().get_spec(spec_id)
+            assert refreshed is not None
+            out = _spec_detail_out(*refreshed)
+            # Stream the latest assistant message in progressive chunks for immediate UI feedback.
+            latest_ai = next((m.content for m in reversed(out.messages) if m.role == "agent"), "")
+            if latest_ai:
+                words = latest_ai.split(" ")
+                step_size = max(4, len(words) // 10)
+                for i in range(0, len(words), step_size):
+                    chunk = " ".join(words[i : i + step_size]) + (
+                        " " if i + step_size < len(words) else ""
+                    )
+                    yield f"event: chunk\ndata: {json.dumps({'text': chunk})}\n\n"
+            yield f"event: done\ndata: {out.model_dump_json()}\n\n"
+
+        return StreamingResponse(
+            _gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     return api

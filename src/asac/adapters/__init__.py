@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from asac.adapters.base import AdapterContext, HarnessError
 from asac.adapters.claude_code import ClaudeCodeHarness
@@ -126,11 +127,62 @@ def open_projects(data_dir: Path) -> ProjectRegistry:
     return SqliteProjectRegistry(data_dir / "portal-admin.db")
 
 
+def _pg_dsn() -> str | None:
+    url = os.environ.get("ASAC_STATE_URL")
+    if not url:
+        return None
+    if not url.startswith(("postgresql://", "postgres://")):
+        raise AdapterNotAvailable("ASAC_STATE_URL must start with postgresql://")
+    return url
+
+
+def open_admin(data_dir: Path) -> Any:
+    """Open the shared ``AdminStore`` (Postgres HA when ``ASAC_STATE_URL`` is set, else SQLite)."""
+    dsn = _pg_dsn()
+    if dsn:
+        from asac.adapters.postgres_portal import PostgresAdminStore
+
+        return PostgresAdminStore(dsn)
+    from asac.adapters.admin_sqlite import SqliteAdminStore
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return SqliteAdminStore(data_dir / "portal-admin.db")
+
+
+def open_products(data_dir: Path) -> Any:
+    """Open the shared L5 ``ProductStore`` (Postgres HA when ``ASAC_STATE_URL`` is set)."""
+    dsn = _pg_dsn()
+    if dsn:
+        from asac.adapters.postgres_portal import PostgresProductStore
+
+        return PostgresProductStore(dsn)
+    from asac.engine.products import SqliteProductStore
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return SqliteProductStore(data_dir / "portal-admin.db")
+
+
+def open_sdd_memory(data_dir: Path) -> Any:
+    """Open the shared L9/SDD ``SddMemoryStore`` (Postgres HA when ``ASAC_STATE_URL`` is set)."""
+    dsn = _pg_dsn()
+    if dsn:
+        from asac.adapters.postgres_portal import PostgresSddMemoryStore
+
+        return PostgresSddMemoryStore(dsn)
+    from asac.adapters.sdd_memory_sqlite import SqliteSddMemoryStore
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return SqliteSddMemoryStore(data_dir / "portal-admin.db")
+
+
 __all__ = [
     "AdapterContext",
     "AdapterNotAvailable",
     "HarnessError",
     "harness_factory",
+    "open_admin",
     "open_jobs",
+    "open_products",
     "open_projects",
+    "open_sdd_memory",
 ]
