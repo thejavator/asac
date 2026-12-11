@@ -66,12 +66,28 @@ class Skill(_Strict):
 
 
 class Agent(_Strict):
-    skill: str
+    skill: str | None = None
+    skills: list[str] | None = None
     provider: str
     harness: str
     tools: list[str] = Field(default_factory=list)
     instructions: list[str] = Field(default_factory=list)
     knowledge: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _exactly_one_skill_field(self) -> Agent:
+        has_single = self.skill is not None
+        has_multi = self.skills is not None
+        if has_single == has_multi:
+            raise ValueError("an agent must set exactly one of 'skill' or 'skills'")
+        if self.skills is not None and len(self.skills) == 0:
+            raise ValueError("agent 'skills' must list at least one skill")
+        return self
+
+    def skill_list(self) -> list[str]:
+        if self.skills is not None:
+            return list(self.skills)
+        return [self.skill] if self.skill is not None else []
 
 
 class Knowledge(_Strict):

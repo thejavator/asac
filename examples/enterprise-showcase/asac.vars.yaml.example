@@ -40,3 +40,30 @@ merge_role: product_owner
 # tracker_kind: jira
 # tracker_url: https://acme.atlassian.net
 # tracker_token: ${vault.jira/token}      # export ASAC_VAULT_JIRA_TOKEN="..."
+
+# ── Routage multi-modèles L4 & séparation G6 critic.distinct (Phase 5) ──
+# Inspectable avec `asac models list` et testable avec `asac models test`.
+# routing:
+#   - step: requirements
+#     target:
+#       provider: anthropic
+#       model: claude-sonnet-4-6
+#       region: eu
+#       gateway_kind: direct
+#   - step: development
+#     target:
+#       provider: anthropic
+#       model: claude-sonnet-4-6
+#       region: eu
+#       gateway_kind: direct
+#     fallback:
+#       - provider: mistral
+#         model: mistral-large-latest
+#         region: eu
+#         gateway_kind: dsi
+#   - step: review
+#     target:
+#       provider: mistral
+#       model: mistral-large-latest
+#       region: eu
+#       gateway_kind: dsi

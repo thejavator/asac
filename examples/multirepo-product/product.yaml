@@ -1,0 +1,21 @@
+# Déclaration GitOps du produit multi-dépôts (L5 — Phase 3)
+# Peut être reproduite dans le portail (onglet Products) puis exportée via `/api/v1/products/commerce-platform/export.yaml`.
+id: commerce-platform
+name: Commerce Platform
+description: Multi-repo checkout platform (billing-api publishes OpenAPI contract consumed by checkout-web)
+source_mode: gitops
+repos:
+  - project_id: billing-api
+    publishes:
+      - openapi:billing-v2
+    consumes: []
+    merge_after: []
+  - project_id: checkout-web
+    publishes: []
+    consumes:
+      - openapi:billing-v2
+    merge_after:
+      - billing-api
+waves:
+  - [billing-api]
+  - [checkout-web]

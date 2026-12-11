@@ -26,6 +26,7 @@ from asac.ports.forge import (
     FileContent,
     ForgeError,
     NotFound,
+    Repository,
     StatusState,
 )
 
@@ -332,6 +333,49 @@ class GitHubForge:
         # GitHub returns newest-first; reverse so callers always receive oldest->newest.
         return [self._status(sha, d) for d in reversed(rows)]
 
+    def list_repositories(self, org: str | None = None) -> list[Repository]:
+        """List accessible repositories (in ``org`` if set, else for the authenticated user)."""
+        path = f"/orgs/{org}/repos?per_page=100" if org else "/user/repos?per_page=100"
+        rows = self.h.call("GET", path)
+        return [
+            Repository(
+                full_name=str(r["full_name"]),
+                name=str(r["name"]),
+                url=str(r.get("html_url") or ""),
+                default_branch=str(r.get("default_branch") or "main"),
+                private=bool(r.get("private", True)),
+            )
+            for r in rows
+        ]
+
+    def create_repository(
+        self,
+        name: str,
+        *,
+        org: str | None = None,
+        description: str = "",
+        private: bool = True,
+    ) -> Repository:
+        """Create a new GitHub repository with an initial commit so branches can be opened."""
+        path = f"/orgs/{org}/repos" if org else "/user/repos"
+        r = self.h.call(
+            "POST",
+            path,
+            json={
+                "name": name,
+                "description": description,
+                "private": private,
+                "auto_init": True,
+            },
+        )
+        return Repository(
+            full_name=str(r["full_name"]),
+            name=str(r["name"]),
+            url=str(r.get("html_url") or ""),
+            default_branch=str(r.get("default_branch") or "main"),
+            private=bool(r.get("private", private)),
+        )
+
 
 class GitLabForge:
     def __init__(
@@ -564,3 +608,48 @@ class GitLabForge:
             raise ForgeError("sha must be a full commit id")
         rows = self.h.call("GET", self._p(f"/repository/commits/{sha}/statuses"))
         return [self._gl_status(sha, d) for d in rows]
+
+    def list_repositories(self, org: str | None = None) -> list[Repository]:
+        """List accessible GitLab projects (in ``org`` group if set, else membership=true)."""
+        path = (
+            f"/groups/{quote(org, safe='')}/projects?per_page=100"
+            if org
+            else "/projects?membership=true&per_page=100"
+        )
+        rows = self.h.call("GET", path)
+        return [
+            Repository(
+                full_name=str(r["path_with_namespace"]),
+                name=str(r["name"]),
+                url=str(r.get("web_url") or ""),
+                default_branch=str(r.get("default_branch") or "main"),
+                private=str(r.get("visibility", "private")) != "public",
+            )
+            for r in rows
+        ]
+
+    def create_repository(
+        self,
+        name: str,
+        *,
+        org: str | None = None,
+        description: str = "",
+        private: bool = True,
+    ) -> Repository:
+        """Create a new GitLab project initialized with a README."""
+        body: dict[str, Any] = {
+            "name": name,
+            "description": description,
+            "visibility": "private" if private else "public",
+            "initialize_with_readme": True,
+        }
+        if org and org.isdigit():
+            body["namespace_id"] = int(org)
+        r = self.h.call("POST", "/projects", json=body)
+        return Repository(
+            full_name=str(r["path_with_namespace"]),
+            name=str(r["name"]),
+            url=str(r.get("web_url") or ""),
+            default_branch=str(r.get("default_branch") or "main"),
+            private=str(r.get("visibility", "private")) != "public",
+        )

@@ -188,6 +188,27 @@ ASAC_HARNESS=fake ASAC_RUNNER=fake \
 
 ---
 
+## Tester les nouvelles features dans Docker (`Spec Studio` IA, Multi-projets & `asac-llm-proxy`)
+
+1. **Activer le `grill-me` IA dans `Spec Studio` (mode API readonly)** :
+   Le conteneur `portal` n'a pas le binaire `claude`. Pour activer le `grill-me` IA live dans le chat web sans exposer `docker.sock`, passez un endpoint LLM/gateway (ex. votre passerelle DSI ou `asac-llm-proxy`) :
+   ```bash
+   export ASAC_SPEC_GRILLER_MODE=api
+   export ASAC_LLM_BASE_URL="https://votre-gateway-llm.internal"
+   export ASAC_LLM_API_KEY="..."
+   docker compose -f compose.docker-e2e.yaml up -d portal
+   ```
+2. **Démarrer le sidecar gouverné `asac-llm-proxy` (Phase 5)** :
+   ```bash
+   export ASAC_UPSTREAM_API_KEY="$ANTHROPIC_API_KEY"
+   docker compose -f compose.docker-e2e.yaml --profile proxy up --build -d
+   curl -sS http://127.0.0.1:8095/healthz
+   ```
+3. **Worker multi-projets dynamique (Phase 1)** :
+   Le service `worker` tourne déjà avec `--multi-project --data=/state/portal`. Tout nouveau projet ajouté depuis le portail (ou via le wizard **Onboard new project**) est automatiquement pris en charge sans redémarrer le worker.
+
+---
+
 ## Arrêt et nettoyage
 
 ```bash

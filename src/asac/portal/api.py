@@ -10,10 +10,13 @@ import base64
 import binascii
 import csv
 import io
+import os
 import secrets
+import subprocess
 from collections.abc import Callable
 from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -23,6 +26,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from asac.adapters.sdd_memory_sqlite import (
+    MemoryProposal,
+    MemoryScope,
+    MemoryStatus,
+    SpecMessage,
+    SpecQuestion,
+    SpecSession,
+    SqliteSddMemoryStore,
+)
+from asac.clock import parse_ts
 from asac.engine.apply import Forbidden, decide_gate
 from asac.engine.pipeline_edit import (
     DraftConflict,
@@ -33,9 +46,20 @@ from asac.engine.pipeline_edit import (
     validate_text,
 )
 from asac.engine.plan import build_plan, topo_order
+from asac.engine.products import (
+    Initiative,
+    Product,
+    ProductError,
+    ProductRepo,
+    SqliteProductStore,
+    check_merge_allowed,
+    compute_waves,
+    export_product_yaml,
+)
 from asac.engine.request import RequestError, RunRequestData, from_text
 from asac.engine.run_state import RunState
 from asac.engine.runtime import recorded_workspace
+from asac.engine.sdd_griller import SpecGriller
 from asac.governance.floor import (
     GateMode,
     GovernanceError,
@@ -67,6 +91,7 @@ from asac.ports.state import GateError, NotFound, StateError, StateStore
 from asac.ports.tracker import Tracker, TrackerError
 from asac.ports.vars import VarsError, VarsStore
 from asac.ports.wiki import Wiki, WikiError
+from asac.templates.render import TEMPLATE_CATALOG, TEMPLATES, render_template
 
 PROBLEM = "application/problem+json"
 ORG_AUDIT_ROLES = frozenset({"auditor", "manager"})
@@ -117,6 +142,344 @@ class ProjectOut(BaseModel):
     pending_gates: int
     my_pending_gates: int
     error: bool = False
+    forge_kind: str | None = None
+    forge_repo: str | None = None
+    tracker_kind: str | None = None
+    cost_usd: float = 0.0
+    cost_unknown_runs: int = 0
+
+
+class DailyCostOut(BaseModel):
+    date: str
+    cost_usd: float
+    runs: int
+
+
+class ProjectCostOut(BaseModel):
+    project_id: str
+    name: str
+    team: str | None
+    cost_usd: float
+    tokens: int
+    runs: int
+    cost_unknown_runs: int
+    unavailable: bool = False
+
+
+class WorkflowCostOut(BaseModel):
+    pipeline: str
+    runs: int
+    cost_usd: float
+    avg_cost_usd: float | None
+    cost_unknown_runs: int
+
+
+class CostsOut(BaseModel):
+    assurance: Literal["declared", "verified"]
+    window: str
+    total_cost_usd: float
+    total_tokens: int
+    total_runs: int
+    completed_runs: int
+    failed_runs: int
+    active_runs: int
+    avg_cost_per_run: float | None
+    cost_unknown_runs: int
+    by_day: list[DailyCostOut]
+    by_project: list[ProjectCostOut]
+    by_workflow: list[WorkflowCostOut]
+
+
+class ConnectionSummaryOut(BaseModel):
+    kind: Literal["forge", "tracker", "wiki"]
+    provider: str | None = None
+    target: str | None = None
+    url: str | None = None
+    probe_key: str | None = None
+    secret_ref: str | None = None
+    configured: bool = False
+
+
+class AgentConfigOut(BaseModel):
+    name: str
+    harness: str
+    skill: str
+    tools: list[str] = []
+
+
+class VaultRefOut(BaseModel):
+    key: str
+    reference: str
+
+
+class ProjectConfigOut(BaseModel):
+    id: str
+    name: str
+    team: str | None
+    repo: str | None
+    manifest_path: str
+    roles: list[str]
+    can_edit_vars: bool
+    can_edit_access: bool
+    can_edit_pipeline: bool
+    connections: list[ConnectionSummaryOut]
+    pipelines: list[str]
+    agents: list[AgentConfigOut]
+    budgets: dict[str, Any] = {}
+    vault_refs: list[VaultRefOut] = []
+
+
+class IntegrationSummaryOut(BaseModel):
+    project_id: str
+    project_name: str
+    kind: Literal["forge", "tracker", "wiki"]
+    provider: str | None = None
+    target: str | None = None
+    url: str | None = None
+    configured: bool = False
+
+
+class WorkspaceAgentOut(BaseModel):
+    project_id: str
+    project_name: str
+    agent: str
+    harness: str
+    skill: str
+    tools: list[str] = []
+
+
+class WorkspaceVaultRefOut(BaseModel):
+    project_id: str
+    project_name: str
+    key: str
+    reference: str
+
+
+class WorkspaceSummaryOut(BaseModel):
+    is_admin: bool
+    organization: str
+    org_roles: list[str]
+    projects_count: int
+    integrations: list[IntegrationSummaryOut]
+    agents: list[WorkspaceAgentOut]
+    vault_refs: list[WorkspaceVaultRefOut]
+
+
+class TemplateOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    pipelines: list[str]
+    source: str = "builtin"
+
+
+class OnboardIn(BaseModel):
+    mode: Literal["create", "import"] = "create"
+    id: str = Field(pattern=PROJECT_ID.pattern)
+    name: str = Field(min_length=1, max_length=120)
+    target_dir: str = Field(default="", max_length=500)
+    template: str = "feature"
+    team: str | None = Field(default=None, max_length=120)
+    repo: str | None = Field(default=None, max_length=500)
+    access: list[str] = []
+
+
+class OnboardOut(BaseModel):
+    project: ProjectAdminOut
+    status: Literal["active", "imported"]
+    files_created: list[str] = []
+
+
+class MemoryProposalIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=4000)
+    scope: MemoryScope = "project"
+    category: str = Field(default="convention", max_length=60)
+    source_run_id: str | None = None
+    source_step: str | None = None
+    source_sha: str | None = None
+    review_due_at: str | None = None
+
+
+class MemoryProposalOut(BaseModel):
+    memory_id: str
+    project_id: str
+    scope: MemoryScope
+    category: str
+    title: str
+    body: str
+    source_run_id: str | None = None
+    source_step: str | None = None
+    source_sha: str | None = None
+    status: MemoryStatus
+    decided_by: str | None = None
+    decided_at: str | None = None
+    review_due_at: str | None = None
+    created_at: str
+
+
+class SpecCreateIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    request: str = Field(min_length=1, max_length=10000)
+    source_ref: str | None = None
+    spec_level: int = Field(default=3, ge=1, le=3)
+    active_skills: list[str] = ["grill-me", "write-a-prd", "vertical-slice"]
+
+
+class SpecMessageIn(BaseModel):
+    content: str = Field(min_length=1, max_length=10000)
+    spec_md: str | None = None
+    intent_md: str | None = None
+    plan_md: str | None = None
+
+
+class SpecResolveIn(BaseModel):
+    decision: str = Field(min_length=1, max_length=2000)
+
+
+class SpecEscalateIn(BaseModel):
+    target_role: str = Field(default="tech_lead", min_length=1, max_length=60)
+
+
+class SpecLaunchIn(BaseModel):
+    pipeline: str = Field(min_length=1, max_length=80)
+    run_id: str | None = None
+
+
+class SpecMessageOut(BaseModel):
+    seq: int
+    author: str
+    role: str
+    content: str
+    at: str
+
+
+class SpecQuestionOut(BaseModel):
+    question_id: str
+    code: str
+    title: str
+    body: str
+    owner_role: str
+    recommendation: str
+    status: Literal["open", "escalated", "resolved"]
+    decision: str | None = None
+    decided_by: str | None = None
+    decided_at: str | None = None
+
+
+class SpecSessionOut(BaseModel):
+    spec_id: str
+    project_id: str
+    source_ref: str | None = None
+    title: str
+    spec_level: int
+    active_skills: list[str]
+    status: Literal["grilling", "needs_dev", "ready", "in_run", "archived"]
+    spec_sha256: str | None = None
+    intent_md: str
+    spec_md: str
+    plan_md: str
+    run_id: str | None = None
+    cost_usd: float = 0.0
+    created_by: str
+    created_at: str
+    updated_at: str
+
+
+class SpecDetailOut(BaseModel):
+    session: SpecSessionOut
+    messages: list[SpecMessageOut]
+    questions: list[SpecQuestionOut]
+
+
+class SpecLaunchOut(BaseModel):
+    spec: SpecSessionOut
+    run_id: str
+    pipeline: str
+
+
+class ProductRepoIO(BaseModel):
+    project_id: str
+    publishes: list[str] = []
+    consumes: list[str] = []
+    merge_after: list[str] = []
+
+
+class ProductIn(BaseModel):
+    id: str = Field(pattern=PROJECT_ID.pattern)
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    repos: list[ProductRepoIO] = []
+    source_mode: Literal["portal", "gitops"] = "portal"
+
+
+class ProductOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    repos: list[ProductRepoIO]
+    waves: dict[str, int]
+    source_mode: Literal["portal", "gitops"]
+    created_at: str
+
+
+class InitiativeIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    request: str = Field(min_length=1, max_length=10000)
+    contract: str = ""
+
+
+class InitiativeChildOut(BaseModel):
+    project_id: str
+    run_id: str
+    wave: int
+    status: str
+    pr_url: str | None = None
+    merged_sha: str | None = None
+    contract_digest_used: str
+    can_merge: bool = True
+    merge_blockers: list[str] = []
+
+
+class InitiativeOut(BaseModel):
+    initiative_id: str
+    product_id: str
+    title: str
+    request_sha256: str
+    contract_digest: str
+    status: str
+    created_by: str
+    created_at: str
+    children: list[InitiativeChildOut]
+
+
+class RecordMergeIn(BaseModel):
+    merged_sha: str = Field(min_length=7, max_length=64)
+    pr_url: str | None = None
+
+
+class TakeoverBundleOut(BaseModel):
+    run_id: str
+    project_id: str
+    pipeline: str
+    branch: str | None = None
+    base_sha: str | None = None
+    step_id: str | None = None
+    request_title: str = ""
+    cli_command: str
+
+
+class RemoteSubmitIn(BaseModel):
+    commit_sha: str = Field(min_length=7, max_length=64)
+    step_id: str | None = None
+    note: str = Field(default="", max_length=500)
+
+
+class RemoteSubmitOut(BaseModel):
+    run_id: str
+    project_id: str
+    commit_sha: str
+    verification_status: Literal["queued_for_worker_p8"] = "queued_for_worker_p8"
 
 
 class ProjectFiguresOut(BaseModel):
@@ -188,6 +551,7 @@ class GateOut(BaseModel):
     decided_at: str | None
     comment: str | None
     can_decide: bool
+    subject: str | None = None
     action_digest: str | None = None
     expires_at: str | None = None
 
@@ -212,7 +576,6 @@ class PendingDecision(GateOut):
     pipeline: str = ""
     run_started_at: str | None = None
     cost_usd: float = 0.0
-    subject: str | None = None  # the commit this gate approves
     urgency: str = "none"  # late | soon | none
     seconds_left: int | None = None  # until the gate is due; negative when late
     checks: list[CheckOut] = []
@@ -561,6 +924,9 @@ class ApiDeps:
     login_options: Callable[[], LoginOptions]
     #: runs a job without blocking the request (a thread in the portal, inline in tests)
     spawn: Callable[[Callable[[], None]], None] = lambda fn: fn()
+    sdd_memory: SqliteSddMemoryStore | None = None
+    products: SqliteProductStore | None = None
+    spec_griller: SpecGriller | None = None
 
 
 def _problem(status: int, title: str, detail: str | None = None) -> JSONResponse:
@@ -668,6 +1034,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
             decided_at=g.decided_at,
             comment=g.comment,
             can_decide=g.status == "pending" and (not g.role or g.role in roles),
+            subject=g.subject,
             action_digest=g.action_digest,
             expires_at=g.expires_at,
         )
@@ -693,6 +1060,75 @@ def create_api(deps: ApiDeps) -> FastAPI:
             organization=d.organization,
         )  # fmt: skip
 
+    def _project_vars(project: Project) -> tuple[dict[str, str], list[VaultRefOut]]:
+        """Plain string values and vault references for a project (never raises)."""
+        plain: dict[str, str] = {}
+        vaults: list[VaultRefOut] = []
+        try:
+            items = deps.vars_store(project).list()
+        except Exception:
+            return plain, vaults
+        for v in items:
+            if v.secret:
+                vaults.append(VaultRefOut(key=v.key, reference=v.value))
+            else:
+                plain[v.key] = v.value
+        return plain, vaults
+
+    def _project_connections(
+        project: Project, plain: dict[str, str], vaults: list[VaultRefOut]
+    ) -> list[ConnectionSummaryOut]:
+        vault_map = {v.key: v.reference for v in vaults}
+        forge_kind = plain.get("forge_kind") or None
+        forge_repo = plain.get("forge_repo") or project.repo or None
+        forge_url = plain.get("forge_api") or (
+            f"https://github.com/{forge_repo}"
+            if forge_kind == "github" and forge_repo
+            else f"https://gitlab.com/{forge_repo}"
+            if forge_kind == "gitlab" and forge_repo
+            else project.repo
+        )
+        forge_conn = ConnectionSummaryOut(
+            kind="forge",
+            provider=forge_kind,
+            target=forge_repo,
+            url=forge_url,
+            probe_key="forge_api" if plain.get("forge_api") else None,
+            secret_ref=vault_map.get("forge_token"),
+            configured=bool(forge_kind and forge_repo),
+        )
+        tracker_kind = plain.get("tracker_kind") or None
+        tracker_target = plain.get("tracker_project") or plain.get("tracker_url") or None
+        tracker_url = plain.get("tracker_url") or (
+            f"https://github.com/{tracker_target}/issues"
+            if tracker_kind == "github" and tracker_target
+            else f"https://gitlab.com/{tracker_target}/-/issues"
+            if tracker_kind == "gitlab" and tracker_target
+            else None
+        )
+        tracker_conn = ConnectionSummaryOut(
+            kind="tracker",
+            provider=tracker_kind,
+            target=tracker_target,
+            url=tracker_url,
+            probe_key="tracker_url" if plain.get("tracker_url") else None,
+            secret_ref=vault_map.get("tracker_token"),
+            configured=bool(tracker_kind and (tracker_target or tracker_url)),
+        )
+        wiki_kind = plain.get("wiki_kind") or None
+        wiki_target = plain.get("wiki_space") or plain.get("wiki_project") or None
+        wiki_url = plain.get("wiki_url") or None
+        wiki_conn = ConnectionSummaryOut(
+            kind="wiki",
+            provider=wiki_kind,
+            target=wiki_target,
+            url=wiki_url,
+            probe_key="wiki_url" if plain.get("wiki_url") else None,
+            secret_ref=vault_map.get("wiki_token"),
+            configured=bool(wiki_kind and (wiki_target or wiki_url)),
+        )
+        return [forge_conn, tracker_conn, wiki_conn]
+
     @api.get("/projects", response_model=list[ProjectOut], operation_id="listProjects")
     def projects(request: Request) -> list[ProjectOut]:
         _, data = deps.session(request)
@@ -703,12 +1139,27 @@ def create_api(deps: ApiDeps) -> FastAPI:
             if not deps.visible(p, d, claims):
                 continue
             roles = deps.roles_in(p, d, claims)
-            base = {"id": p.id, "name": p.name, "team": p.team, "repo": p.repo,
-                    "roles": sorted(roles)}  # fmt: skip
+            plain, _ = _project_vars(p)
+            base: dict[str, Any] = {
+                "id": p.id,
+                "name": p.name,
+                "team": p.team,
+                "repo": p.repo,
+                "roles": sorted(roles),
+                "forge_kind": plain.get("forge_kind") or None,
+                "forge_repo": plain.get("forge_repo") or None,
+                "tracker_kind": plain.get("tracker_kind") or None,
+            }
             try:
                 with deps.open_store(p) as store:
                     runs = store.list_runs()
                     waiting = store.list_gates("pending")
+                    cost_usd = 0.0
+                    unknown = 0
+                    for r in runs:
+                        sp = RunState(store.audit(r.run_id)).spend
+                        cost_usd += sp.cost_usd
+                        unknown += 1 if sp.cost_unknown else 0
             except Exception:  # one broken project must not hide the others
                 out.append(ProjectOut(**base, active_runs=0, problem_runs=0, pending_gates=0,
                                       my_pending_gates=0, error=True))  # fmt: skip
@@ -720,9 +1171,252 @@ def create_api(deps: ApiDeps) -> FastAPI:
                     problem_runs=sum(r.status in ("blocked", "failed", "killed") for r in runs),
                     pending_gates=len(waiting),
                     my_pending_gates=sum(1 for g in waiting if not g.role or g.role in roles),
+                    cost_usd=round(cost_usd, 4),
+                    cost_unknown_runs=unknown,
                 )
             )
         return out
+
+    @api.get(
+        "/projects/{pid}/config",
+        response_model=ProjectConfigOut,
+        operation_id="getProjectConfig",
+    )
+    def project_config(request: Request, pid: str) -> ProjectConfigOut:
+        data, project, _, roles = deps.scope(request, pid)
+        claims = user_roles(data)
+        is_admin = "admin" in claims
+        plain, vaults = _project_vars(project)
+        pipelines: list[str] = []
+        agents: list[AgentConfigOut] = []
+        budgets: dict[str, Any] = {}
+        try:
+            manifest = load_manifest(project.manifest)
+            pipelines = list(manifest.pipelines)
+            agents = [
+                AgentConfigOut(
+                    name=name,
+                    harness=ag.harness,
+                    skill=", ".join(ag.skill_list()),
+                    tools=list(ag.tools),
+                )
+                for name, ag in manifest.agents.items()
+            ]
+            if manifest.budgets is not None:
+                budgets = manifest.budgets.model_dump(exclude_none=True)
+        except Exception:
+            pass
+        return ProjectConfigOut(
+            id=project.id,
+            name=project.name,
+            team=project.team,
+            repo=project.repo,
+            manifest_path=str(project.manifest),
+            roles=sorted(roles),
+            can_edit_vars=bool(roles & VARS_WRITERS or is_admin),
+            can_edit_access=bool("owner" in roles or is_admin),
+            can_edit_pipeline=bool(roles & PIPELINE_EDITORS or is_admin),
+            connections=_project_connections(project, plain, vaults),
+            pipelines=pipelines,
+            agents=agents,
+            budgets=budgets,
+            vault_refs=vaults,
+        )
+
+    @api.get("/costs", response_model=CostsOut, operation_id="getCosts")
+    def costs(
+        request: Request,
+        window: Literal["7d", "30d", "90d", "all"] = Query("30d"),
+    ) -> CostsOut:
+        """FinOps aggregates across visible projects; unmeasured runs are never counted as $0."""
+        _, data = deps.session(request)
+        d = deps.directory()
+        claims = user_roles(data)
+        window_days = {"7d": 7, "30d": 30, "90d": 90, "all": None}[window]
+        cutoff = None
+        if window_days is not None:
+            with suppress(ValueError):
+                cutoff = parse_ts(deps.now()) - timedelta(days=window_days)
+
+        total_cost = 0.0
+        total_tokens = 0
+        total_runs = completed_runs = failed_runs = active_runs = 0
+        unknown_runs = 0
+        measured_runs = 0
+        daily: dict[str, list[float | int]] = {}
+        workflows: dict[str, dict[str, Any]] = {}
+        by_project: list[ProjectCostOut] = []
+
+        for p in d.projects:
+            if not deps.visible(p, d, claims):
+                continue
+            try:
+                with deps.open_store(p) as store:
+                    runs = store.list_runs()
+                    p_cost = 0.0
+                    p_tokens = 0
+                    p_runs = 0
+                    p_unknown = 0
+                    for r in runs:
+                        if cutoff is not None:
+                            try:
+                                if parse_ts(r.created_at) < cutoff:
+                                    continue
+                            except ValueError:
+                                pass
+                        sp = RunState(store.audit(r.run_id)).spend
+                        p_runs += 1
+                        p_cost += sp.cost_usd
+                        p_tokens += sp.tokens
+                        total_runs += 1
+                        total_cost += sp.cost_usd
+                        total_tokens += sp.tokens
+                        if r.status == "completed":
+                            completed_runs += 1
+                        elif r.status in ("blocked", "failed", "killed"):
+                            failed_runs += 1
+                        elif r.status in ("running", "gate_waiting"):
+                            active_runs += 1
+                        if sp.cost_unknown:
+                            p_unknown += 1
+                            unknown_runs += 1
+                        else:
+                            measured_runs += 1
+                        day = r.created_at[:10] if len(r.created_at) >= 10 else "unknown"
+                        entry = daily.setdefault(day, [0.0, 0])
+                        entry[0] = float(entry[0]) + sp.cost_usd
+                        entry[1] = int(entry[1]) + 1
+                        wf = workflows.setdefault(
+                            r.pipeline,
+                            {"runs": 0, "cost": 0.0, "unknown": 0, "measured": 0},
+                        )
+                        wf["runs"] += 1
+                        wf["cost"] += sp.cost_usd
+                        if sp.cost_unknown:
+                            wf["unknown"] += 1
+                        else:
+                            wf["measured"] += 1
+                by_project.append(
+                    ProjectCostOut(
+                        project_id=p.id,
+                        name=p.name,
+                        team=p.team,
+                        cost_usd=round(p_cost, 4),
+                        tokens=p_tokens,
+                        runs=p_runs,
+                        cost_unknown_runs=p_unknown,
+                        unavailable=False,
+                    )
+                )
+            except Exception:
+                by_project.append(
+                    ProjectCostOut(
+                        project_id=p.id,
+                        name=p.name,
+                        team=p.team,
+                        cost_usd=0.0,
+                        tokens=0,
+                        runs=0,
+                        cost_unknown_runs=0,
+                        unavailable=True,
+                    )
+                )
+
+        by_project.sort(key=lambda item: (-item.cost_usd, item.name))
+        by_day = [
+            DailyCostOut(date=day, cost_usd=round(float(vals[0]), 4), runs=int(vals[1]))
+            for day, vals in sorted(daily.items())
+        ]
+        by_workflow = [
+            WorkflowCostOut(
+                pipeline=name,
+                runs=wf["runs"],
+                cost_usd=round(float(wf["cost"]), 4),
+                avg_cost_usd=(
+                    round(float(wf["cost"]) / wf["measured"], 4) if wf["measured"] > 0 else None
+                ),
+                cost_unknown_runs=wf["unknown"],
+            )
+            for name, wf in sorted(workflows.items(), key=lambda kv: (-kv[1]["cost"], kv[0]))
+        ]
+        avg_cost = round(total_cost / measured_runs, 4) if measured_runs > 0 else None
+        return CostsOut(
+            assurance="declared",
+            window=window,
+            total_cost_usd=round(total_cost, 4),
+            total_tokens=total_tokens,
+            total_runs=total_runs,
+            completed_runs=completed_runs,
+            failed_runs=failed_runs,
+            active_runs=active_runs,
+            avg_cost_per_run=avg_cost,
+            cost_unknown_runs=unknown_runs,
+            by_day=by_day,
+            by_project=by_project,
+            by_workflow=by_workflow,
+        )
+
+    @api.get(
+        "/workspace/summary",
+        response_model=WorkspaceSummaryOut,
+        operation_id="getWorkspaceSummary",
+    )
+    def workspace_summary(request: Request) -> WorkspaceSummaryOut:
+        """Read-only workspace settings summary scoped to visible projects (all signed-in users)."""
+        _, data = deps.session(request)
+        d = deps.directory()
+        claims = user_roles(data)
+        integrations: list[IntegrationSummaryOut] = []
+        agents: list[WorkspaceAgentOut] = []
+        vault_refs: list[WorkspaceVaultRefOut] = []
+        visible_count = 0
+        for p in d.projects:
+            if not deps.visible(p, d, claims):
+                continue
+            visible_count += 1
+            plain, vaults = _project_vars(p)
+            for conn in _project_connections(p, plain, vaults):
+                integrations.append(
+                    IntegrationSummaryOut(
+                        project_id=p.id,
+                        project_name=p.name,
+                        kind=conn.kind,
+                        provider=conn.provider,
+                        target=conn.target,
+                        url=conn.url,
+                        configured=conn.configured,
+                    )
+                )
+            for v in vaults:
+                vault_refs.append(
+                    WorkspaceVaultRefOut(
+                        project_id=p.id, project_name=p.name, key=v.key, reference=v.reference
+                    )
+                )
+            try:
+                manifest = load_manifest(p.manifest)
+                for ag_name, ag in manifest.agents.items():
+                    agents.append(
+                        WorkspaceAgentOut(
+                            project_id=p.id,
+                            project_name=p.name,
+                            agent=ag_name,
+                            harness=ag.harness,
+                            skill=", ".join(ag.skill_list()),
+                            tools=list(ag.tools),
+                        )
+                    )
+            except Exception:
+                pass
+        return WorkspaceSummaryOut(
+            is_admin="admin" in claims,
+            organization=d.organization,
+            org_roles=sorted(d.org_roles),
+            projects_count=visible_count,
+            integrations=integrations,
+            agents=agents,
+            vault_refs=vault_refs,
+        )
 
     @api.get("/overview", response_model=OverviewOut, operation_id="getOverview")
     def overview(request: Request) -> OverviewOut:
@@ -779,7 +1473,6 @@ def create_api(deps: ApiDeps) -> FastAPI:
             pipeline=pipeline,
             run_started_at=started_at(rows),
             cost_usd=spend_of(rows).cost_usd,
-            subject=g.subject,
             urgency=level,
             seconds_left=left,
             checks=[CheckOut(**c.__dict__) for c in checks_from_audit(rows, g.step_id)],
@@ -1644,6 +2337,921 @@ def create_api(deps: ApiDeps) -> FastAPI:
             raise HTTPException(404, str(exc)) from None
         deps.admin.append_event(who_of(request), "project.updated", deps.now(), pid)
         return project_out(project)
+
+    @api.get("/registry/templates", response_model=list[TemplateOut], operation_id="listTemplates")
+    def list_templates(request: Request) -> list[TemplateOut]:
+        """List Golden Path templates available for Day-0 onboarding."""
+        deps.session(request)
+        return [
+            TemplateOut(
+                id=t.id,
+                name=t.name,
+                description=t.description,
+                pipelines=list(t.pipelines),
+                source=t.source,
+            )
+            for t in TEMPLATE_CATALOG
+        ]
+
+    @api.post(
+        "/projects/onboard",
+        response_model=OnboardOut,
+        status_code=201,
+        operation_id="onboardProject",
+    )
+    def onboard_project(
+        request: Request, body: OnboardIn, x_csrf_token: str = Header("")
+    ) -> OnboardOut:
+        """Day-0 onboarding: create a project from a Golden Path or import an existing repo."""
+        admin_csrf(request, x_csrf_token)
+        if body.template not in TEMPLATES:
+            raise HTTPException(
+                422, f"unknown template '{body.template}' (available: {', '.join(TEMPLATES)})"
+            )
+        state_root = os.environ.get("ASAC_STATE_DIR", "").strip()
+        managed_root = (Path(state_root) / "projects") if state_root else (Path.cwd() / "projects")
+        raw_target = body.target_dir.strip()
+        if not raw_target:
+            if body.mode == "import":
+                raise HTTPException(422, "target_dir is required when importing an existing repo")
+            target = (managed_root / body.id).resolve()
+        else:
+            target = Path(raw_target).expanduser()
+            if not target.is_absolute():
+                raise HTTPException(422, "target_dir must be an absolute path")
+        manifest_file = target / "asac.yaml"
+        files_created: list[str] = []
+
+        def _write_error(exc: OSError) -> HTTPException:
+            hint = f"{managed_root}/{body.id}"
+            return HTTPException(
+                422,
+                f"cannot write to '{target}': {exc.strerror or exc}. "
+                f"Leave target_dir empty or use a writable shared path such as '{hint}'.",
+            )
+
+        if body.mode == "create":
+            if manifest_file.exists():
+                raise HTTPException(409, f"asac.yaml already exists in {target}")
+            try:
+                target.mkdir(parents=True, exist_ok=True)
+                rendered = render_template(body.template, body.name)
+                for rel, content in rendered.items():
+                    dest = target / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(content, encoding="utf-8")
+                    if rel.endswith(".sh"):
+                        dest.chmod(dest.stat().st_mode | 0o111)
+                    files_created.append(rel)
+            except OSError as exc:
+                raise _write_error(exc) from None
+            if not (target / ".git").exists():
+                git_env = {
+                    **os.environ,
+                    "GIT_AUTHOR_NAME": "ASAC Portal",
+                    "GIT_AUTHOR_EMAIL": "asac@local",
+                    "GIT_COMMITTER_NAME": "ASAC Portal",
+                    "GIT_COMMITTER_EMAIL": "asac@local",
+                }
+                with suppress(OSError, subprocess.SubprocessError):
+                    subprocess.run(  # noqa: S603, S607 - fixed git argv, no shell
+                        ["git", "init", "-b", "main"],
+                        cwd=target,
+                        check=True,
+                        capture_output=True,
+                        env=git_env,
+                    )
+                    subprocess.run(  # noqa: S603, S607
+                        ["git", "add", "-A"],
+                        cwd=target,
+                        check=True,
+                        capture_output=True,
+                        env=git_env,
+                    )
+                    subprocess.run(  # noqa: S603, S607
+                        ["git", "commit", "-m", f"chore: bootstrap {body.id} ({body.template})"],
+                        cwd=target,
+                        check=True,
+                        capture_output=True,
+                        env=git_env,
+                    )
+        else:
+            if not target.is_dir():
+                raise HTTPException(422, f"target_dir does not exist: {target}")
+            if not manifest_file.is_file():
+                try:
+                    rendered = render_template(body.template, body.name)
+                    for rel, content in rendered.items():
+                        dest = target / rel
+                        if not dest.exists():
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            dest.write_text(content, encoding="utf-8")
+                            if rel.endswith(".sh"):
+                                dest.chmod(dest.stat().st_mode | 0o111)
+                            files_created.append(rel)
+                except OSError as exc:
+                    raise _write_error(exc) from None
+
+        try:
+            load_manifest(manifest_file)
+        except Exception as exc:
+            raise HTTPException(422, f"invalid manifest: {exc}") from None
+
+        project = Project(
+            id=body.id,
+            name=body.name,
+            manifest=manifest_file.resolve(),
+            team=body.team,
+            repo=body.repo,
+            access=frozenset(body.access),
+        )
+        try:
+            deps.registry.create(project)
+        except ProjectError as exc:
+            raise HTTPException(409, str(exc)) from None
+        action = "project.onboarded" if body.mode == "create" else "project.imported"
+        deps.admin.append_event(
+            who_of(request),
+            action,
+            deps.now(),
+            f"{project.id} template={body.template} files={len(files_created)}",
+        )
+        return OnboardOut(
+            project=project_out(project),
+            status="active" if body.mode == "create" else "imported",
+            files_created=sorted(files_created),
+        )
+
+    # --- L9 Governed Memory & SDD Spec Studio (Phase 2 bis) ---------------------------------
+
+    MEMORY_APPROVERS = frozenset({"tech_lead", "owner", "admin"})
+    SPEC_CONTRIBUTORS = frozenset({"product_owner", "developer", "tech_lead", "owner", "admin"})
+
+    def _sdd_store() -> SqliteSddMemoryStore:
+        if deps.sdd_memory is None:
+            raise HTTPException(503, "SDD & Memory store is not configured")
+        return deps.sdd_memory
+
+    def _mem_out(m: MemoryProposal) -> MemoryProposalOut:
+        return MemoryProposalOut(**m.__dict__)
+
+    def _spec_out(s: SpecSession) -> SpecSessionOut:
+        return SpecSessionOut(
+            spec_id=s.spec_id,
+            project_id=s.project_id,
+            source_ref=s.source_ref,
+            title=s.title,
+            spec_level=s.spec_level,
+            active_skills=list(s.active_skills),
+            status=s.status,
+            spec_sha256=s.spec_sha256,
+            intent_md=s.intent_md,
+            spec_md=s.spec_md,
+            plan_md=s.plan_md,
+            run_id=s.run_id,
+            cost_usd=s.cost_usd,
+            created_by=s.created_by,
+            created_at=s.created_at,
+            updated_at=s.updated_at,
+        )
+
+    def _spec_detail_out(
+        s: SpecSession, msgs: list[SpecMessage], qs: list[SpecQuestion]
+    ) -> SpecDetailOut:
+        return SpecDetailOut(
+            session=_spec_out(s),
+            messages=[
+                SpecMessageOut(seq=m.seq, author=m.author, role=m.role, content=m.content, at=m.at)
+                for m in msgs
+            ],
+            questions=[
+                SpecQuestionOut(
+                    question_id=q.question_id,
+                    code=q.code,
+                    title=q.title,
+                    body=q.body,
+                    owner_role=q.owner_role,
+                    recommendation=q.recommendation,
+                    status=q.status,
+                    decision=q.decision,
+                    decided_by=q.decided_by,
+                    decided_at=q.decided_at,
+                )
+                for q in qs
+            ],
+        )
+
+    def _require_csrf(data: dict[str, Any], csrf: str) -> None:
+        if not secrets.compare_digest(str(data.get("csrf", "")), csrf):
+            raise HTTPException(403, "invalid CSRF token")
+
+    @api.get("/memory", response_model=list[MemoryProposalOut], operation_id="listOrgMemory")
+    def list_org_memory(
+        request: Request, status: MemoryStatus | None = None
+    ) -> list[MemoryProposalOut]:
+        _, data = deps.session(request)
+        d = deps.directory()
+        claims = user_roles(data)
+        visible_ids = {p.id for p in d.projects if deps.visible(p, d, claims)}
+        items = _sdd_store().list_memory(status=status)
+        return [_mem_out(m) for m in items if m.scope == "org" or m.project_id in visible_ids]
+
+    @api.get(
+        "/projects/{pid}/memory",
+        response_model=list[MemoryProposalOut],
+        operation_id="listProjectMemory",
+    )
+    def list_project_memory(
+        request: Request, pid: str, status: MemoryStatus | None = None
+    ) -> list[MemoryProposalOut]:
+        _, project, _, _ = deps.scope(request, pid)
+        return [_mem_out(m) for m in _sdd_store().list_memory(project_id=project.id, status=status)]
+
+    @api.post(
+        "/projects/{pid}/memory",
+        response_model=MemoryProposalOut,
+        status_code=201,
+        operation_id="proposeMemory",
+    )
+    def propose_memory(
+        request: Request,
+        pid: str,
+        body: MemoryProposalIn,
+        x_csrf_token: str = Header(""),
+    ) -> MemoryProposalOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        claims = user_roles(data)
+        if not ((roles | claims) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "proposing memory notes requires a contributor role")
+        if body.scope == "org" and "admin" not in claims:
+            raise HTTPException(403, "org-scoped memory notes require admin role")
+        item = _sdd_store().propose_memory(
+            project_id=project.id,
+            title=body.title,
+            body=body.body,
+            at=deps.now(),
+            scope=body.scope,
+            category=body.category,
+            source_run_id=body.source_run_id,
+            source_step=body.source_step,
+            source_sha=body.source_sha,
+            review_due_at=body.review_due_at,
+        )
+        deps.admin.append_event(
+            who_of(request), "memory.proposed", deps.now(), f"{project.id}: {item.memory_id}"
+        )
+        return _mem_out(item)
+
+    def _decide_memory_item(
+        request: Request,
+        memory_id: str,
+        decision: Literal["approved", "dismissed"],
+        csrf: str,
+    ) -> MemoryProposalOut:
+        _, data = deps.session(request)
+        _require_csrf(data, csrf)
+        claims = user_roles(data)
+        store = _sdd_store()
+        existing = store.get_memory(memory_id)
+        if existing is None:
+            raise HTTPException(404, "unknown memory proposal")
+        d = deps.directory()
+        proj = next((p for p in d.projects if p.id == existing.project_id), None)
+        proj_roles = deps.roles_in(proj, d, claims) if proj is not None else set()
+        if not ((proj_roles | claims) & MEMORY_APPROVERS):
+            raise HTTPException(403, "deciding memory proposals requires tech_lead, owner or admin")
+        who = who_of(request)
+        updated = store.decide_memory(memory_id, decision, who, deps.now())
+        assert updated is not None
+        deps.admin.append_event(
+            who, f"memory.{decision}", deps.now(), f"{existing.project_id}: {memory_id}"
+        )
+        return _mem_out(updated)
+
+    @api.post(
+        "/memory/{memory_id}/approve",
+        response_model=MemoryProposalOut,
+        operation_id="approveMemory",
+    )
+    def approve_memory(
+        request: Request, memory_id: str, x_csrf_token: str = Header("")
+    ) -> MemoryProposalOut:
+        return _decide_memory_item(request, memory_id, "approved", x_csrf_token)
+
+    @api.post(
+        "/memory/{memory_id}/dismiss",
+        response_model=MemoryProposalOut,
+        operation_id="dismissMemory",
+    )
+    def dismiss_memory(
+        request: Request, memory_id: str, x_csrf_token: str = Header("")
+    ) -> MemoryProposalOut:
+        return _decide_memory_item(request, memory_id, "dismissed", x_csrf_token)
+
+    @api.get(
+        "/projects/{pid}/specs",
+        response_model=list[SpecSessionOut],
+        operation_id="listSpecs",
+    )
+    def list_specs(request: Request, pid: str) -> list[SpecSessionOut]:
+        _, project, _, _ = deps.scope(request, pid)
+        return [_spec_out(s) for s in _sdd_store().list_specs(project.id)]
+
+    def _run_grill_turn(
+        project: Project,
+        spec_id: str,
+        user_message: str,
+        *,
+        who: str,
+        is_initial: bool,
+    ) -> None:
+        if deps.spec_griller is None:
+            return
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None:
+            return
+        session, messages, questions = detail
+        manifest = load_manifest(project.manifest)
+        vars_values: dict[str, Any] = {}
+        vars_path = project.manifest.parent / "asac.vars.yaml"
+        if vars_path.is_file():
+            with suppress(Exception):
+                from asac.loader.load import load_vars
+
+                vars_values = dict(load_vars(vars_path).values)
+        approved_memory = _sdd_store().list_memory(project_id=project.id, status="approved")
+        turn = deps.spec_griller.run_turn(
+            project_root=project.manifest.parent,
+            manifest=manifest,
+            vars_values=vars_values,
+            session=session,
+            messages=messages,
+            questions=questions,
+            approved_memory=approved_memory,
+            user_message=user_message,
+            is_initial=is_initial,
+        )
+        author = f"SDD Analyst (readonly · {turn.provider})"
+        _sdd_store().apply_grill_turn(
+            spec_id,
+            author=author,
+            reply=turn.reply,
+            questions=tuple(
+                (q.code, q.title, q.body, q.owner_role, q.recommendation) for q in turn.questions
+            ),
+            at=deps.now(),
+            intent_md=turn.intent_md,
+            spec_md=turn.spec_md,
+            plan_md=turn.plan_md,
+            cost_usd=turn.cost_usd,
+        )
+        deps.admin.append_event(
+            who,
+            "spec.grilled",
+            deps.now(),
+            f"{project.id}: {spec_id} mode={turn.mode} provider={turn.provider} "
+            f"tokens={turn.tokens} cost_usd={turn.cost_usd:.6f}",
+        )
+
+    @api.post(
+        "/projects/{pid}/specs",
+        response_model=SpecDetailOut,
+        status_code=201,
+        operation_id="createSpec",
+    )
+    def create_spec(
+        request: Request, pid: str, body: SpecCreateIn, x_csrf_token: str = Header("")
+    ) -> SpecDetailOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(
+                403, "creating an SDD session requires product_owner, developer, or admin"
+            )
+        who = who_of(request)
+        session = _sdd_store().create_spec(
+            project_id=project.id,
+            title=body.title,
+            request_text=body.request,
+            created_by=who,
+            at=deps.now(),
+            source_ref=body.source_ref,
+            spec_level=body.spec_level,
+            active_skills=tuple(body.active_skills or ["grill-me"]),
+            seed_defaults=(deps.spec_griller is None),
+        )
+        deps.admin.append_event(who, "spec.created", deps.now(), f"{project.id}: {session.spec_id}")
+        _run_grill_turn(project, session.spec_id, body.request, who=who, is_initial=True)
+        detail = _sdd_store().get_spec(session.spec_id)
+        assert detail is not None
+        return _spec_detail_out(*detail)
+
+    @api.get(
+        "/projects/{pid}/specs/{spec_id}",
+        response_model=SpecDetailOut,
+        operation_id="getSpec",
+    )
+    def get_spec(request: Request, pid: str, spec_id: str) -> SpecDetailOut:
+        _, project, _, _ = deps.scope(request, pid)
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        return _spec_detail_out(*detail)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/messages",
+        response_model=SpecDetailOut,
+        operation_id="postSpecMessage",
+    )
+    def post_spec_message(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        body: SpecMessageIn,
+        x_csrf_token: str = Header(""),
+    ) -> SpecDetailOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot post messages in Spec Studio")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        who = who_of(request)
+        _sdd_store().add_spec_message(
+            spec_id,
+            author=who,
+            role="dev" if ("tech_lead" in roles or "developer" in roles) else "user",
+            content=body.content,
+            at=deps.now(),
+            spec_md=body.spec_md,
+            intent_md=body.intent_md,
+            plan_md=body.plan_md,
+        )
+        if (
+            deps.spec_griller is not None
+            and body.content.strip()
+            and body.spec_md is None
+            and body.intent_md is None
+            and body.plan_md is None
+        ):
+            _run_grill_turn(project, spec_id, body.content, who=who, is_initial=False)
+        refreshed = _sdd_store().get_spec(spec_id)
+        assert refreshed is not None
+        return _spec_detail_out(*refreshed)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/grill",
+        response_model=SpecDetailOut,
+        operation_id="regrillSpec",
+    )
+    def regrill_spec(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        x_csrf_token: str = Header(""),
+    ) -> SpecDetailOut:
+        """Run an on-demand readonly AI grill-me round against the repo and approved memory."""
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot trigger AI grilling in Spec Studio")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        _run_grill_turn(
+            project,
+            spec_id,
+            "Review all resolved decisions, open questions, approved memory, and repo code; "
+            "surface any remaining ambiguity or update INTENT.md, SPEC.md, and PLAN.md.",
+            who=who_of(request),
+            is_initial=False,
+        )
+        refreshed = _sdd_store().get_spec(spec_id)
+        assert refreshed is not None
+        return _spec_detail_out(*refreshed)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/questions/{qid}/resolve",
+        response_model=SpecDetailOut,
+        operation_id="resolveSpecQuestion",
+    )
+    def resolve_spec_question(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        qid: str,
+        body: SpecResolveIn,
+        x_csrf_token: str = Header(""),
+    ) -> SpecDetailOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot resolve SDD questions")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        who = who_of(request)
+        updated = _sdd_store().resolve_question(spec_id, qid, body.decision, who, deps.now())
+        if updated is None:
+            raise HTTPException(404, "unknown question")
+        deps.admin.append_event(
+            who, "spec.question_resolved", deps.now(), f"{project.id}: {spec_id}/{qid}"
+        )
+        refreshed = _sdd_store().get_spec(spec_id)
+        assert refreshed is not None
+        return _spec_detail_out(*refreshed)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/questions/{qid}/escalate",
+        response_model=SpecDetailOut,
+        operation_id="escalateSpecQuestion",
+    )
+    def escalate_spec_question(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        qid: str,
+        body: SpecEscalateIn,
+        x_csrf_token: str = Header(""),
+    ) -> SpecDetailOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot escalate SDD questions")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        who = who_of(request)
+        updated = _sdd_store().escalate_question(spec_id, qid, body.target_role, who, deps.now())
+        if updated is None:
+            raise HTTPException(404, "unknown question")
+        deps.admin.append_event(
+            who,
+            "spec.question_escalated",
+            deps.now(),
+            f"{project.id}: {spec_id}/{qid} -> {body.target_role}",
+        )
+        refreshed = _sdd_store().get_spec(spec_id)
+        assert refreshed is not None
+        return _spec_detail_out(*refreshed)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/launch-run",
+        response_model=SpecLaunchOut,
+        status_code=201,
+        operation_id="launchSpecRun",
+    )
+    def launch_spec_run(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        body: SpecLaunchIn,
+        x_csrf_token: str = Header(""),
+    ) -> SpecLaunchOut:
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        claims = user_roles(data)
+        if not ((roles | claims) & RUN_STARTERS):
+            raise HTTPException(
+                403, "starting a run requires developer, product_owner, owner or admin"
+            )
+        who = who_of(request)
+        if is_service_actor(who):
+            raise HTTPException(403, "service accounts cannot launch runs from Spec Studio")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        spec = detail[0]
+        if spec.status != "ready":
+            raise HTTPException(
+                422, f"spec session must be 'ready' before launching a run (is '{spec.status}')"
+            )
+        manifest = load_manifest(project.manifest)
+        if body.pipeline not in manifest.pipelines:
+            raise HTTPException(422, f"unknown pipeline '{body.pipeline}'")
+        rid = body.run_id or f"run_{body.pipeline}_{spec.spec_id}"
+        combined = f"{spec.spec_md}\n\n---\n\n{spec.plan_md}"
+        req_data = from_text(combined, source="web", author=who)
+        with deps.open_store(project) as store:
+            try:
+                deps.create(store, project, body.pipeline, rid, who, req_data)
+            except StateError as exc:
+                raise HTTPException(409, str(exc)) from None
+
+        def _job() -> None:
+            with deps.open_store(project) as s:
+                deps.resume(s, project, rid)
+
+        deps.spawn(_job)
+        launched = _sdd_store().mark_spec_launched(spec_id, rid, deps.now())
+        assert launched is not None
+        deps.admin.append_event(
+            who, "spec.launched_run", deps.now(), f"{project.id}: {spec_id} -> {rid}"
+        )
+        return SpecLaunchOut(spec=_spec_out(launched), run_id=rid, pipeline=body.pipeline)
+
+    # --- L5 Multi-repo Products & Initiatives (Phase 3) -------------------------------------
+
+    def _prod_store() -> SqliteProductStore:
+        if deps.products is None:
+            raise HTTPException(503, "Products store is not configured")
+        return deps.products
+
+    def _prod_out(p: Product) -> ProductOut:
+        return ProductOut(
+            id=p.id,
+            name=p.name,
+            description=p.description,
+            repos=[
+                ProductRepoIO(
+                    project_id=r.project_id,
+                    publishes=list(r.publishes),
+                    consumes=list(r.consumes),
+                    merge_after=list(r.merge_after),
+                )
+                for r in p.repos
+            ],
+            waves=compute_waves(p.repos),
+            source_mode=p.source_mode,
+            created_at=p.created_at,
+        )
+
+    def _init_out(p: Product, init: Initiative) -> InitiativeOut:
+        children: list[InitiativeChildOut] = []
+        for c in init.children:
+            ok, blockers = check_merge_allowed(p, init, c.project_id)
+            children.append(
+                InitiativeChildOut(
+                    project_id=c.project_id,
+                    run_id=c.run_id,
+                    wave=c.wave,
+                    status=c.status,
+                    pr_url=c.pr_url,
+                    merged_sha=c.merged_sha,
+                    contract_digest_used=c.contract_digest_used,
+                    can_merge=ok and c.status != "merged",
+                    merge_blockers=blockers,
+                )
+            )
+        return InitiativeOut(
+            initiative_id=init.initiative_id,
+            product_id=init.product_id,
+            title=init.title,
+            request_sha256=init.request_sha256,
+            contract_digest=init.contract_digest,
+            status=init.status,
+            created_by=init.created_by,
+            created_at=init.created_at,
+            children=children,
+        )
+
+    @api.get("/products", response_model=list[ProductOut], operation_id="listProducts")
+    def list_products(request: Request) -> list[ProductOut]:
+        deps.session(request)
+        return [_prod_out(p) for p in _prod_store().list_products()]
+
+    @api.post("/products", response_model=ProductOut, status_code=201, operation_id="createProduct")
+    def create_product(
+        request: Request, body: ProductIn, x_csrf_token: str = Header("")
+    ) -> ProductOut:
+        admin_csrf(request, x_csrf_token)
+        repos = tuple(
+            ProductRepo(
+                project_id=r.project_id,
+                publishes=tuple(r.publishes),
+                consumes=tuple(r.consumes),
+                merge_after=tuple(r.merge_after),
+            )
+            for r in body.repos
+        )
+        try:
+            created = _prod_store().create_product(
+                Product(
+                    id=body.id,
+                    name=body.name,
+                    description=body.description,
+                    repos=repos,
+                    source_mode=body.source_mode,
+                ),
+                deps.now(),
+            )
+        except ProductError as exc:
+            raise HTTPException(422, str(exc)) from None
+        deps.admin.append_event(who_of(request), "product.created", deps.now(), created.id)
+        return _prod_out(created)
+
+    @api.get("/products/{product_id}", response_model=ProductOut, operation_id="getProduct")
+    def get_product(request: Request, product_id: str) -> ProductOut:
+        deps.session(request)
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        return _prod_out(p)
+
+    @api.get("/products/{product_id}/export.yaml", operation_id="exportProductYaml")
+    def export_product(request: Request, product_id: str) -> Response:
+        deps.session(request)
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        return Response(export_product_yaml(p), media_type="text/yaml; charset=utf-8")
+
+    @api.get(
+        "/products/{product_id}/initiatives",
+        response_model=list[InitiativeOut],
+        operation_id="listInitiatives",
+    )
+    def list_initiatives(request: Request, product_id: str) -> list[InitiativeOut]:
+        deps.session(request)
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        return [_init_out(p, i) for i in _prod_store().list_initiatives(product_id)]
+
+    @api.post(
+        "/products/{product_id}/initiatives",
+        response_model=InitiativeOut,
+        status_code=201,
+        operation_id="createInitiative",
+    )
+    def create_initiative(
+        request: Request,
+        product_id: str,
+        body: InitiativeIn,
+        x_csrf_token: str = Header(""),
+    ) -> InitiativeOut:
+        _, data = deps.session(request)
+        _require_csrf(data, x_csrf_token)
+        claims = user_roles(data)
+        if not (claims & RUN_STARTERS):
+            raise HTTPException(
+                403, "creating an initiative requires developer, product_owner, or admin"
+            )
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        who = who_of(request)
+        try:
+            init = _prod_store().create_initiative(
+                product_id=product_id,
+                title=body.title,
+                request_text=body.request,
+                created_by=who,
+                at=deps.now(),
+                contract_text=body.contract,
+            )
+        except ProductError as exc:
+            raise HTTPException(422, str(exc)) from None
+        deps.admin.append_event(
+            who, "initiative.created", deps.now(), f"{product_id}: {init.initiative_id}"
+        )
+        return _init_out(p, init)
+
+    @api.post(
+        "/products/{product_id}/initiatives/{init_id}/reconcile",
+        response_model=InitiativeOut,
+        operation_id="reconcileInitiative",
+    )
+    def reconcile_initiative(
+        request: Request, product_id: str, init_id: str, x_csrf_token: str = Header("")
+    ) -> InitiativeOut:
+        _, data = deps.session(request)
+        _require_csrf(data, x_csrf_token)
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        try:
+            updated = _prod_store().reconcile(init_id)
+        except ProductError as exc:
+            raise HTTPException(404, str(exc)) from None
+        deps.admin.append_event(who_of(request), "initiative.reconciled", deps.now(), init_id)
+        return _init_out(p, updated)
+
+    @api.post(
+        "/products/{product_id}/initiatives/{init_id}/children/{project_id}/record-merge",
+        response_model=InitiativeOut,
+        operation_id="recordChildMerge",
+    )
+    def record_child_merge(
+        request: Request,
+        product_id: str,
+        init_id: str,
+        project_id: str,
+        body: RecordMergeIn,
+        x_csrf_token: str = Header(""),
+    ) -> InitiativeOut:
+        _, data = deps.session(request)
+        _require_csrf(data, x_csrf_token)
+        p = _prod_store().get_product(product_id)
+        if p is None:
+            raise HTTPException(404, "unknown product")
+        try:
+            updated = _prod_store().record_child_merge(
+                init_id, project_id, body.merged_sha, body.pr_url
+            )
+        except ProductError as exc:
+            raise HTTPException(409, str(exc)) from None
+        deps.admin.append_event(
+            who_of(request),
+            "initiative.child_merged",
+            deps.now(),
+            f"{init_id}/{project_id} sha={body.merged_sha[:12]}",
+        )
+        return _init_out(p, updated)
+
+    # --- Web <-> CLI Escape Hatches under R1 (Phase 4) --------------------------------------
+
+    @api.post(
+        "/projects/{pid}/runs/{run_id}/takeover",
+        response_model=TakeoverBundleOut,
+        operation_id="takeoverRun",
+    )
+    def takeover_run(
+        request: Request, pid: str, run_id: str, x_csrf_token: str = Header("")
+    ) -> TakeoverBundleOut:
+        """Hand a portal run over to the developer's local CLI (outbound pull under R1)."""
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & RUN_STARTERS):
+            raise HTTPException(403, "taking over a run requires developer, owner or admin")
+        who = who_of(request)
+        with deps.open_store(project) as store:
+            try:
+                rec = store.get_run(run_id)
+            except NotFound:
+                raise HTTPException(404, "unknown run") from None
+            rows = store.audit(run_id)
+            rs = RunState(rows)
+            steps = store.list_steps(run_id)
+            active_step = next(
+                (sid for sid, st in steps.items() if st not in ("completed", "pending")),
+                next(iter(steps), None),
+            )
+            store.append_audit(
+                run_id,
+                who,
+                "run.handoff_local",
+                deps.now(),
+                step_id=active_step,
+                detail=f"branch={rs.branch or '-'} base={rs.base_sha or '-'}",
+            )
+        cli_cmd = f"asac checkout {run_id} --project {project.id}"
+        return TakeoverBundleOut(
+            run_id=run_id,
+            project_id=project.id,
+            pipeline=rec.pipeline,
+            branch=rs.branch,
+            base_sha=rs.base_sha,
+            step_id=active_step,
+            request_title=rs.request.title if rs.request else "",
+            cli_command=cli_cmd,
+        )
+
+    @api.post(
+        "/projects/{pid}/runs/{run_id}/submit",
+        response_model=RemoteSubmitOut,
+        operation_id="remoteSubmitRun",
+    )
+    def remote_submit_run(
+        request: Request,
+        pid: str,
+        run_id: str,
+        body: RemoteSubmitIn,
+        x_csrf_token: str = Header(""),
+    ) -> RemoteSubmitOut:
+        """Accept a commit pushed from a workstation and trigger mandatory worker P8 replay."""
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & RUN_STARTERS):
+            raise HTTPException(403, "submitting a run requires developer, owner or admin")
+        who = who_of(request)
+        with deps.open_store(project) as store:
+            try:
+                store.get_run(run_id)
+            except NotFound:
+                raise HTTPException(404, "unknown run") from None
+            store.append_audit(
+                run_id,
+                who,
+                "step.submitted_remote",
+                deps.now(),
+                step_id=body.step_id,
+                detail=f"sha={body.commit_sha} assurance=declared note={body.note}".strip(),
+            )
+
+        def _verify_and_resume() -> None:
+            with deps.open_store(project) as s:
+                deps.resume(s, project, run_id)
+
+        deps.spawn(_verify_and_resume)
+        return RemoteSubmitOut(
+            run_id=run_id,
+            project_id=project.id,
+            commit_sha=body.commit_sha,
+            verification_status="queued_for_worker_p8",
+        )
 
     @api.post("/admin/projects/{pid}/archive", status_code=204, operation_id="archiveProject")
     def archive_project(request: Request, pid: str, x_csrf_token: str = Header("")) -> None:

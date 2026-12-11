@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_kubernetes_manifests_are_well_formed() -> None:
     docs = list(yaml.safe_load_all((ROOT / "deploy/kubernetes/asac.yaml").read_text()))
     kinds = [d["kind"] for d in docs]
-    assert kinds.count("Deployment") == 2 and "Ingress" in kinds
+    assert kinds.count("Deployment") == 3 and "Ingress" in kinds
     for d in docs:
         if d["kind"] != "Deployment":
             continue

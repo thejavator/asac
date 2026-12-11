@@ -64,6 +64,111 @@
         }
       }
     },
+    "/projects/{pid}/config": {
+      "get": {
+        "summary": "Project Config",
+        "operationId": "getProjectConfig",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConfigOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/costs": {
+      "get": {
+        "summary": "Costs",
+        "description": "FinOps aggregates across visible projects; unmeasured runs are never counted as $0.",
+        "operationId": "getCosts",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "all"
+              ],
+              "type": "string",
+              "default": "30d",
+              "title": "Window"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/workspace/summary": {
+      "get": {
+        "summary": "Workspace Summary",
+        "description": "Read-only workspace settings summary scoped to visible projects (all signed-in users).",
+        "operationId": "getWorkspaceSummary",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSummaryOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/overview": {
       "get": {
         "summary": "Overview",
@@ -1620,6 +1725,1360 @@
         }
       }
     },
+    "/registry/templates": {
+      "get": {
+        "summary": "List Templates",
+        "description": "List Golden Path templates available for Day-0 onboarding.",
+        "operationId": "listTemplates",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateOut"
+                  },
+                  "type": "array",
+                  "title": "Response Listtemplates"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/onboard": {
+      "post": {
+        "summary": "Onboard Project",
+        "description": "Day-0 onboarding: create a project from a Golden Path or import an existing repo.",
+        "operationId": "onboardProject",
+        "parameters": [
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory": {
+      "get": {
+        "summary": "List Org Memory",
+        "operationId": "listOrgMemory",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "dismissed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MemoryProposalOut"
+                  },
+                  "title": "Response Listorgmemory"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/memory": {
+      "get": {
+        "summary": "List Project Memory",
+        "operationId": "listProjectMemory",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "dismissed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MemoryProposalOut"
+                  },
+                  "title": "Response Listprojectmemory"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Propose Memory",
+        "operationId": "proposeMemory",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryProposalIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProposalOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/{memory_id}/approve": {
+      "post": {
+        "summary": "Approve Memory",
+        "operationId": "approveMemory",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Memory Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProposalOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/{memory_id}/dismiss": {
+      "post": {
+        "summary": "Dismiss Memory",
+        "operationId": "dismissMemory",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Memory Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProposalOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/specs": {
+      "get": {
+        "summary": "List Specs",
+        "operationId": "listSpecs",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpecSessionOut"
+                  },
+                  "title": "Response Listspecs"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Spec",
+        "operationId": "createSpec",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/specs/{spec_id}": {
+      "get": {
+        "summary": "Get Spec",
+        "operationId": "getSpec",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "spec_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Spec Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/specs/{spec_id}/messages": {
+      "post": {
+        "summary": "Post Spec Message",
+        "operationId": "postSpecMessage",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "spec_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Spec Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecMessageIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/specs/{spec_id}/grill": {
+      "post": {
+        "summary": "Regrill Spec",
+        "description": "Run an on-demand readonly AI grill-me round against the repo and approved memory.",
+        "operationId": "regrillSpec",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "spec_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Spec Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/specs/{spec_id}/questions/{qid}/resolve": {
+      "post": {
+        "summary": "Resolve Spec Question",
+        "operationId": "resolveSpecQuestion",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "spec_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Spec Id"
+            }
+          },
+          {
+            "name": "qid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Qid"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecResolveIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/specs/{spec_id}/questions/{qid}/escalate": {
+      "post": {
+        "summary": "Escalate Spec Question",
+        "operationId": "escalateSpecQuestion",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "spec_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Spec Id"
+            }
+          },
+          {
+            "name": "qid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Qid"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecEscalateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/specs/{spec_id}/launch-run": {
+      "post": {
+        "summary": "Launch Spec Run",
+        "operationId": "launchSpecRun",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "spec_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Spec Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecLaunchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecLaunchOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products": {
+      "get": {
+        "summary": "List Products",
+        "operationId": "listProducts",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductOut"
+                  },
+                  "title": "Response Listproducts"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Product",
+        "operationId": "createProduct",
+        "parameters": [
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products/{product_id}": {
+      "get": {
+        "summary": "Get Product",
+        "operationId": "getProduct",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products/{product_id}/export.yaml": {
+      "get": {
+        "summary": "Export Product",
+        "operationId": "exportProductYaml",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products/{product_id}/initiatives": {
+      "get": {
+        "summary": "List Initiatives",
+        "operationId": "listInitiatives",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InitiativeOut"
+                  },
+                  "title": "Response Listinitiatives"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Initiative",
+        "operationId": "createInitiative",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiativeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitiativeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products/{product_id}/initiatives/{init_id}/reconcile": {
+      "post": {
+        "summary": "Reconcile Initiative",
+        "operationId": "reconcileInitiative",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "init_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Init Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitiativeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products/{product_id}/initiatives/{init_id}/children/{project_id}/record-merge": {
+      "post": {
+        "summary": "Record Child Merge",
+        "operationId": "recordChildMerge",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "init_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Init Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordMergeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitiativeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/runs/{run_id}/takeover": {
+      "post": {
+        "summary": "Takeover Run",
+        "description": "Hand a portal run over to the developer's local CLI (outbound pull under R1).",
+        "operationId": "takeoverRun",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeoverBundleOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/runs/{run_id}/submit": {
+      "post": {
+        "summary": "Remote Submit Run",
+        "description": "Accept a commit pushed from a workstation and trigger mandatory worker P8 replay.",
+        "operationId": "remoteSubmitRun",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteSubmitIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteSubmitOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/projects/{pid}/archive": {
       "post": {
         "summary": "Archive Project",
@@ -2336,6 +3795,37 @@
         ],
         "title": "AdminEventOut"
       },
+      "AgentConfigOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "harness": {
+            "type": "string",
+            "title": "Harness"
+          },
+          "skill": {
+            "type": "string",
+            "title": "Skill"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tools",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "harness",
+          "skill"
+        ],
+        "title": "AgentConfigOut"
+      },
       "ArtifactOut": {
         "properties": {
           "step_id": {
@@ -2591,6 +4081,200 @@
           "current_sha"
         ],
         "title": "ConflictOut"
+      },
+      "ConnectionSummaryOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "forge",
+              "tracker",
+              "wiki"
+            ],
+            "title": "Kind"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "probe_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probe Key"
+          },
+          "secret_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret Ref"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "ConnectionSummaryOut"
+      },
+      "CostsOut": {
+        "properties": {
+          "assurance": {
+            "type": "string",
+            "enum": [
+              "declared",
+              "verified"
+            ],
+            "title": "Assurance"
+          },
+          "window": {
+            "type": "string",
+            "title": "Window"
+          },
+          "total_cost_usd": {
+            "type": "number",
+            "title": "Total Cost Usd"
+          },
+          "total_tokens": {
+            "type": "integer",
+            "title": "Total Tokens"
+          },
+          "total_runs": {
+            "type": "integer",
+            "title": "Total Runs"
+          },
+          "completed_runs": {
+            "type": "integer",
+            "title": "Completed Runs"
+          },
+          "failed_runs": {
+            "type": "integer",
+            "title": "Failed Runs"
+          },
+          "active_runs": {
+            "type": "integer",
+            "title": "Active Runs"
+          },
+          "avg_cost_per_run": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Cost Per Run"
+          },
+          "cost_unknown_runs": {
+            "type": "integer",
+            "title": "Cost Unknown Runs"
+          },
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/DailyCostOut"
+            },
+            "type": "array",
+            "title": "By Day"
+          },
+          "by_project": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectCostOut"
+            },
+            "type": "array",
+            "title": "By Project"
+          },
+          "by_workflow": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowCostOut"
+            },
+            "type": "array",
+            "title": "By Workflow"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assurance",
+          "window",
+          "total_cost_usd",
+          "total_tokens",
+          "total_runs",
+          "completed_runs",
+          "failed_runs",
+          "active_runs",
+          "avg_cost_per_run",
+          "cost_unknown_runs",
+          "by_day",
+          "by_project",
+          "by_workflow"
+        ],
+        "title": "CostsOut"
+      },
+      "DailyCostOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "cost_usd",
+          "runs"
+        ],
+        "title": "DailyCostOut"
       },
       "Decision": {
         "properties": {
@@ -2941,6 +4625,17 @@
             "type": "boolean",
             "title": "Can Decide"
           },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
           "action_digest": {
             "anyOf": [
               {
@@ -2993,6 +4688,223 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InitiativeChildOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "wave": {
+            "type": "integer",
+            "title": "Wave"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Url"
+          },
+          "merged_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged Sha"
+          },
+          "contract_digest_used": {
+            "type": "string",
+            "title": "Contract Digest Used"
+          },
+          "can_merge": {
+            "type": "boolean",
+            "title": "Can Merge",
+            "default": true
+          },
+          "merge_blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Merge Blockers",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "run_id",
+          "wave",
+          "status",
+          "contract_digest_used"
+        ],
+        "title": "InitiativeChildOut"
+      },
+      "InitiativeIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "request": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Request"
+          },
+          "contract": {
+            "type": "string",
+            "title": "Contract",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "request"
+        ],
+        "title": "InitiativeIn"
+      },
+      "InitiativeOut": {
+        "properties": {
+          "initiative_id": {
+            "type": "string",
+            "title": "Initiative Id"
+          },
+          "product_id": {
+            "type": "string",
+            "title": "Product Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "request_sha256": {
+            "type": "string",
+            "title": "Request Sha256"
+          },
+          "contract_digest": {
+            "type": "string",
+            "title": "Contract Digest"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/InitiativeChildOut"
+            },
+            "type": "array",
+            "title": "Children"
+          }
+        },
+        "type": "object",
+        "required": [
+          "initiative_id",
+          "product_id",
+          "title",
+          "request_sha256",
+          "contract_digest",
+          "status",
+          "created_by",
+          "created_at",
+          "children"
+        ],
+        "title": "InitiativeOut"
+      },
+      "IntegrationSummaryOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "forge",
+              "tracker",
+              "wiki"
+            ],
+            "title": "Kind"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "project_name",
+          "kind"
+        ],
+        "title": "IntegrationSummaryOut"
       },
       "LoginOptions": {
         "properties": {
@@ -3110,6 +5022,312 @@
           "organization"
         ],
         "title": "Me"
+      },
+      "MemoryProposalIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "project",
+              "org"
+            ],
+            "title": "Scope",
+            "default": "project"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 60,
+            "title": "Category",
+            "default": "convention"
+          },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
+          },
+          "source_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Step"
+          },
+          "source_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sha"
+          },
+          "review_due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Due At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "body"
+        ],
+        "title": "MemoryProposalIn"
+      },
+      "MemoryProposalOut": {
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "title": "Memory Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "project",
+              "org"
+            ],
+            "title": "Scope"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
+          },
+          "source_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Step"
+          },
+          "source_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sha"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "dismissed"
+            ],
+            "title": "Status"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "review_due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Due At"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "memory_id",
+          "project_id",
+          "scope",
+          "category",
+          "title",
+          "body",
+          "status",
+          "created_at"
+        ],
+        "title": "MemoryProposalOut"
+      },
+      "OnboardIn": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "create",
+              "import"
+            ],
+            "title": "Mode",
+            "default": "create"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,40}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "target_dir": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Target Dir",
+            "default": ""
+          },
+          "template": {
+            "type": "string",
+            "title": "Template",
+            "default": "feature"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "access": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Access",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "OnboardIn"
+      },
+      "OnboardOut": {
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ProjectAdminOut"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "imported"
+            ],
+            "title": "Status"
+          },
+          "files_created": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Files Created",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "project",
+          "status"
+        ],
+        "title": "OnboardOut"
       },
       "OrgFloorIO": {
         "properties": {
@@ -3324,6 +5542,17 @@
             "type": "boolean",
             "title": "Can Decide"
           },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
           "action_digest": {
             "anyOf": [
               {
@@ -3374,17 +5603,6 @@
             "type": "number",
             "title": "Cost Usd",
             "default": 0.0
-          },
-          "subject": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subject"
           },
           "urgency": {
             "type": "string",
@@ -3676,6 +5894,140 @@
         ],
         "title": "ProbeOut"
       },
+      "ProductIn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,40}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Description",
+            "default": ""
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/ProductRepoIO"
+            },
+            "type": "array",
+            "title": "Repos",
+            "default": []
+          },
+          "source_mode": {
+            "type": "string",
+            "enum": [
+              "portal",
+              "gitops"
+            ],
+            "title": "Source Mode",
+            "default": "portal"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ProductIn"
+      },
+      "ProductOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/ProductRepoIO"
+            },
+            "type": "array",
+            "title": "Repos"
+          },
+          "waves": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Waves"
+          },
+          "source_mode": {
+            "type": "string",
+            "enum": [
+              "portal",
+              "gitops"
+            ],
+            "title": "Source Mode"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "repos",
+          "waves",
+          "source_mode",
+          "created_at"
+        ],
+        "title": "ProductOut"
+      },
+      "ProductRepoIO": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "publishes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Publishes",
+            "default": []
+          },
+          "consumes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Consumes",
+            "default": []
+          },
+          "merge_after": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Merge After",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id"
+        ],
+        "title": "ProductRepoIO"
+      },
       "ProjectAdminOut": {
         "properties": {
           "id": {
@@ -3735,6 +6087,169 @@
           "archived"
         ],
         "title": "ProjectAdminOut"
+      },
+      "ProjectConfigOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "manifest_path": {
+            "type": "string",
+            "title": "Manifest Path"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "can_edit_vars": {
+            "type": "boolean",
+            "title": "Can Edit Vars"
+          },
+          "can_edit_access": {
+            "type": "boolean",
+            "title": "Can Edit Access"
+          },
+          "can_edit_pipeline": {
+            "type": "boolean",
+            "title": "Can Edit Pipeline"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionSummaryOut"
+            },
+            "type": "array",
+            "title": "Connections"
+          },
+          "pipelines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pipelines"
+          },
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AgentConfigOut"
+            },
+            "type": "array",
+            "title": "Agents"
+          },
+          "budgets": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Budgets",
+            "default": {}
+          },
+          "vault_refs": {
+            "items": {
+              "$ref": "#/components/schemas/VaultRefOut"
+            },
+            "type": "array",
+            "title": "Vault Refs",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "team",
+          "repo",
+          "manifest_path",
+          "roles",
+          "can_edit_vars",
+          "can_edit_access",
+          "can_edit_pipeline",
+          "connections",
+          "pipelines",
+          "agents"
+        ],
+        "title": "ProjectConfigOut"
+      },
+      "ProjectCostOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "cost_unknown_runs": {
+            "type": "integer",
+            "title": "Cost Unknown Runs"
+          },
+          "unavailable": {
+            "type": "boolean",
+            "title": "Unavailable",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "name",
+          "team",
+          "cost_usd",
+          "tokens",
+          "runs",
+          "cost_unknown_runs"
+        ],
+        "title": "ProjectCostOut"
       },
       "ProjectFiguresOut": {
         "properties": {
@@ -3987,6 +6502,49 @@
             "type": "boolean",
             "title": "Error",
             "default": false
+          },
+          "forge_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forge Kind"
+          },
+          "forge_repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forge Repo"
+          },
+          "tracker_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Kind"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "default": 0.0
+          },
+          "cost_unknown_runs": {
+            "type": "integer",
+            "title": "Cost Unknown Runs",
+            "default": 0
           }
         },
         "type": "object",
@@ -4100,6 +6658,93 @@
           "manifest"
         ],
         "title": "ProjectUpdate"
+      },
+      "RecordMergeIn": {
+        "properties": {
+          "merged_sha": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 7,
+            "title": "Merged Sha"
+          },
+          "pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "merged_sha"
+        ],
+        "title": "RecordMergeIn"
+      },
+      "RemoteSubmitIn": {
+        "properties": {
+          "commit_sha": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 7,
+            "title": "Commit Sha"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "commit_sha"
+        ],
+        "title": "RemoteSubmitIn"
+      },
+      "RemoteSubmitOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "commit_sha": {
+            "type": "string",
+            "title": "Commit Sha"
+          },
+          "verification_status": {
+            "type": "string",
+            "const": "queued_for_worker_p8",
+            "title": "Verification Status",
+            "default": "queued_for_worker_p8"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "project_id",
+          "commit_sha"
+        ],
+        "title": "RemoteSubmitOut"
       },
       "RequestOut": {
         "properties": {
@@ -4367,6 +7012,440 @@
         ],
         "title": "SourceOut"
       },
+      "SpecCreateIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "request": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Request"
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          },
+          "spec_level": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Spec Level",
+            "default": 3
+          },
+          "active_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Active Skills",
+            "default": [
+              "grill-me",
+              "write-a-prd",
+              "vertical-slice"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "request"
+        ],
+        "title": "SpecCreateIn"
+      },
+      "SpecDetailOut": {
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/SpecSessionOut"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/SpecMessageOut"
+            },
+            "type": "array",
+            "title": "Messages"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/SpecQuestionOut"
+            },
+            "type": "array",
+            "title": "Questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session",
+          "messages",
+          "questions"
+        ],
+        "title": "SpecDetailOut"
+      },
+      "SpecEscalateIn": {
+        "properties": {
+          "target_role": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Target Role",
+            "default": "tech_lead"
+          }
+        },
+        "type": "object",
+        "title": "SpecEscalateIn"
+      },
+      "SpecLaunchIn": {
+        "properties": {
+          "pipeline": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Pipeline"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pipeline"
+        ],
+        "title": "SpecLaunchIn"
+      },
+      "SpecLaunchOut": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/SpecSessionOut"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "pipeline": {
+            "type": "string",
+            "title": "Pipeline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "spec",
+          "run_id",
+          "pipeline"
+        ],
+        "title": "SpecLaunchOut"
+      },
+      "SpecMessageIn": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Content"
+          },
+          "spec_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Md"
+          },
+          "intent_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent Md"
+          },
+          "plan_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Md"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "title": "SpecMessageIn"
+      },
+      "SpecMessageOut": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "author": {
+            "type": "string",
+            "title": "Author"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "at": {
+            "type": "string",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "author",
+          "role",
+          "content",
+          "at"
+        ],
+        "title": "SpecMessageOut"
+      },
+      "SpecQuestionOut": {
+        "properties": {
+          "question_id": {
+            "type": "string",
+            "title": "Question Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "owner_role": {
+            "type": "string",
+            "title": "Owner Role"
+          },
+          "recommendation": {
+            "type": "string",
+            "title": "Recommendation"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "escalated",
+              "resolved"
+            ],
+            "title": "Status"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question_id",
+          "code",
+          "title",
+          "body",
+          "owner_role",
+          "recommendation",
+          "status"
+        ],
+        "title": "SpecQuestionOut"
+      },
+      "SpecResolveIn": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "SpecResolveIn"
+      },
+      "SpecSessionOut": {
+        "properties": {
+          "spec_id": {
+            "type": "string",
+            "title": "Spec Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "spec_level": {
+            "type": "integer",
+            "title": "Spec Level"
+          },
+          "active_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Active Skills"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "grilling",
+              "needs_dev",
+              "ready",
+              "in_run",
+              "archived"
+            ],
+            "title": "Status"
+          },
+          "spec_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Sha256"
+          },
+          "intent_md": {
+            "type": "string",
+            "title": "Intent Md"
+          },
+          "spec_md": {
+            "type": "string",
+            "title": "Spec Md"
+          },
+          "plan_md": {
+            "type": "string",
+            "title": "Plan Md"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "default": 0.0
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "spec_id",
+          "project_id",
+          "title",
+          "spec_level",
+          "active_skills",
+          "status",
+          "intent_md",
+          "spec_md",
+          "plan_md",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SpecSessionOut"
+      },
       "SpendOut": {
         "properties": {
           "tokens": {
@@ -4441,6 +7520,108 @@
           "status"
         ],
         "title": "StepOut"
+      },
+      "TakeoverBundleOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "pipeline": {
+            "type": "string",
+            "title": "Pipeline"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "base_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Sha"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "request_title": {
+            "type": "string",
+            "title": "Request Title",
+            "default": ""
+          },
+          "cli_command": {
+            "type": "string",
+            "title": "Cli Command"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "project_id",
+          "pipeline",
+          "cli_command"
+        ],
+        "title": "TakeoverBundleOut"
+      },
+      "TemplateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "pipelines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pipelines"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "builtin"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "pipelines"
+        ],
+        "title": "TemplateOut"
       },
       "TriggerOut": {
         "properties": {
@@ -4656,12 +7837,189 @@
           "secret"
         ],
         "title": "VariableOut"
+      },
+      "VaultRefOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "reference"
+        ],
+        "title": "VaultRefOut"
+      },
+      "WorkflowCostOut": {
+        "properties": {
+          "pipeline": {
+            "type": "string",
+            "title": "Pipeline"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          },
+          "avg_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Cost Usd"
+          },
+          "cost_unknown_runs": {
+            "type": "integer",
+            "title": "Cost Unknown Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pipeline",
+          "runs",
+          "cost_usd",
+          "avg_cost_usd",
+          "cost_unknown_runs"
+        ],
+        "title": "WorkflowCostOut"
+      },
+      "WorkspaceAgentOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "agent": {
+            "type": "string",
+            "title": "Agent"
+          },
+          "harness": {
+            "type": "string",
+            "title": "Harness"
+          },
+          "skill": {
+            "type": "string",
+            "title": "Skill"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tools",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "project_name",
+          "agent",
+          "harness",
+          "skill"
+        ],
+        "title": "WorkspaceAgentOut"
+      },
+      "WorkspaceSummaryOut": {
+        "properties": {
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin"
+          },
+          "organization": {
+            "type": "string",
+            "title": "Organization"
+          },
+          "org_roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Org Roles"
+          },
+          "projects_count": {
+            "type": "integer",
+            "title": "Projects Count"
+          },
+          "integrations": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationSummaryOut"
+            },
+            "type": "array",
+            "title": "Integrations"
+          },
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceAgentOut"
+            },
+            "type": "array",
+            "title": "Agents"
+          },
+          "vault_refs": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceVaultRefOut"
+            },
+            "type": "array",
+            "title": "Vault Refs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "is_admin",
+          "organization",
+          "org_roles",
+          "projects_count",
+          "integrations",
+          "agents",
+          "vault_refs"
+        ],
+        "title": "WorkspaceSummaryOut"
+      },
+      "WorkspaceVaultRefOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "project_name",
+          "key",
+          "reference"
+        ],
+        "title": "WorkspaceVaultRefOut"
       }
     }
-  },
-  "servers": [
-    {
-      "url": "/api/v1"
-    }
-  ]
+  }
 }

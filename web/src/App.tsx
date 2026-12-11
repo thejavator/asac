@@ -8,16 +8,21 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AccessPage } from "./pages/Access";
 import { AdminPage } from "./pages/Admin";
 import { AuditPage } from "./pages/Audit";
+import { CostsPage } from "./pages/Costs";
+import { DecisionRoom } from "./pages/DecisionRoom";
 import { ErrorsPage } from "./pages/Errors";
+import { LoginPage } from "./pages/Login";
+import { MemoryPage } from "./pages/Memory";
+import { OverviewPage } from "./pages/Overview";
 import { PipelinePage } from "./pages/Pipeline";
 import { PipelineEditorPage } from "./pages/PipelineEditor";
-import { VariablesPage } from "./pages/Variables";
-import { DecisionRoom } from "./pages/DecisionRoom";
+import { ProductsPage } from "./pages/Products";
 import { ProjectsPage } from "./pages/Projects";
+import { ProjectSettingsPage } from "./pages/ProjectSettings";
 import { RunDetailPage } from "./pages/RunDetail";
 import { RunsPage } from "./pages/Runs";
-import { LoginPage } from "./pages/Login";
-import { OverviewPage } from "./pages/Overview";
+import { SpecStudioPage } from "./pages/SpecStudio";
+import { VariablesPage } from "./pages/Variables";
 import { useRoute } from "./route";
 
 export function App() {
@@ -42,24 +47,40 @@ export function App() {
   const mine = project?.my_pending_gates ?? 0;
   const allMine = (projects.data ?? []).reduce((n, p) => n + p.my_pending_gates, 0);
   const here = section ?? "runs";
+  const isAdmin = me.data.roles.includes("admin");
 
   let page: React.ReactNode;
   if (first === "p" && pid && section === "decisions") page = <DecisionRoom pid={pid} me={me.data.name} go={go} />;
   else if (first === "p" && pid && section === "errors") page = <ErrorsPage pid={pid} go={go} />;
   else if (first === "p" && pid && section === "pipeline" && id === "edit") page = <PipelineEditorPage pid={pid} draftId={draftId} go={go} />;
   else if (first === "p" && pid && section === "pipeline") page = <PipelinePage pid={pid} go={go} />;
+  else if (first === "p" && pid && section === "specs") page = <SpecStudioPage pid={pid} specId={id} go={go} />;
+  else if (first === "p" && pid && section === "memory") page = <MemoryPage pid={pid} go={go} />;
+  else if (first === "p" && pid && section === "settings") page = <ProjectSettingsPage pid={pid} go={go} />;
   else if (first === "p" && pid && section === "variables") page = <VariablesPage pid={pid} go={go} />;
   else if (first === "p" && pid && section === "access") page = <AccessPage pid={pid} go={go} />;
   else if (first === "decisions") page = <DecisionRoom me={me.data.name} go={go} />;
+  else if (first === "products") page = <ProductsPage isAdmin={isAdmin} go={go} />;
+  else if (first === "memory") page = <MemoryPage go={go} />;
+  else if (first === "costs") page = <CostsPage go={go} />;
   else if (first === "overview") page = <OverviewPage go={go} />;
-  else if (first === "admin") page = <AdminPage go={go} />;
+  else if (first === "admin") page = <AdminPage isAdmin={isAdmin} go={go} />;
   else if (first === "p" && pid && section === "audit") page = <AuditPage pid={pid} go={go} />;
-  else if (first === "p" && pid && section === "runs" && id) page = <RunDetailPage pid={pid} runId={id} go={go} />;
+  else if (first === "p" && pid && section === "runs" && id) page = <RunDetailPage pid={pid} runId={id} me={me.data.name} go={go} />;
   else if (first === "p" && pid) page = <RunsPage pid={pid} go={go} />;
-  else page = <ProjectsPage go={go} />;
+  else page = <ProjectsPage isAdmin={isAdmin} go={go} />;
 
   return (
-    <AppShell me={me.data} project={project} first={first} here={here} mine={mine} allMine={allMine} go={go}>
+    <AppShell
+      me={me.data}
+      project={project}
+      projects={projects.data ?? []}
+      first={first}
+      here={here}
+      mine={mine}
+      allMine={allMine}
+      go={go}
+    >
       <PageErrorBoundary resetKey={parts.join("/")}>{page}</PageErrorBoundary>
     </AppShell>
   );

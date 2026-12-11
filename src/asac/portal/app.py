@@ -16,17 +16,19 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from asac.adapters import open_jobs, state_dir
+from asac.adapters import open_jobs, open_projects, state_dir
 from asac.adapters.admin_sqlite import SqliteAdminStore
 from asac.adapters.artifacts_fs import FsArtifactStore
 from asac.adapters.drafts_sqlite import SqliteDraftStore
 from asac.adapters.forge_factory import forge_from_vars
 from asac.adapters.links_factory import tracker_from_vars, wiki_from_vars
-from asac.adapters.projects_sqlite import SqliteProjectRegistry
+from asac.adapters.sdd_memory_sqlite import SqliteSddMemoryStore
 from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import create_run, execute
+from asac.engine.products import SqliteProductStore
 from asac.engine.request import RunRequestData
 from asac.engine.runtime import make_context, open_store, project_root
+from asac.engine.sdd_griller import LiveSpecGriller, SpecGriller
 from asac.loader.load import load_manifest
 from asac.portal.oidc import Identity, OidcClient, OidcConfig, OidcError, new_verifier
 from asac.portal.probe import probe_url
@@ -43,7 +45,7 @@ AUDIT_PAGE = 50
 RUNS_PAGE = 25
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
-    "font-src 'self'; connect-src 'self'; form-action 'self'; "
+    "font-src 'self' data:; connect-src 'self'; form-action 'self'; "
     "frame-ancestors 'none'; base-uri 'none'"
 )
 SPA_DIR = HERE / "spa"  # built by `npm run build` in web/; optional
@@ -70,6 +72,8 @@ class PortalSettings:
     #: queue mode (Docker/hosted): Start/Resume/Approve enqueue a job onto the shared JobQueue so
     #: an isolated worker executes the steps (keeping docker.sock & LLM keys out of the portal).
     enqueue_runs: bool = False
+    #: optional custom SDD SpecGriller (default: LiveSpecGriller readonly harness/API/fallback)
+    spec_griller: SpecGriller | None = None
 
 
 def dev_mode_allowed() -> bool:
@@ -85,9 +89,7 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
     root = settings.data_dir.resolve()
     session_db = settings.session_db or (root / "portal-sessions.db")
     session_db.parent.mkdir(parents=True, exist_ok=True)
-    registry: ProjectRegistry = settings.projects or SqliteProjectRegistry(
-        session_db.parent / "portal-admin.db"
-    )
+    registry: ProjectRegistry = settings.projects or open_projects(session_db.parent)
     sessions = SessionStore(session_db)
     login_limit = RateLimiter(limit=10, window=60)
     decision_limit = RateLimiter(limit=30, window=60)
@@ -381,6 +383,9 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
             probe=probe_url,
             admin=admin,
             drafts=SqliteDraftStore(session_db.parent / "portal-admin.db"),
+            sdd_memory=SqliteSddMemoryStore(session_db.parent / "portal-admin.db"),
+            products=SqliteProductStore(session_db.parent / "portal-admin.db"),
+            spec_griller=settings.spec_griller or LiveSpecGriller(harness=settings.harness),
             tracker=tracker_for,
             wiki=settings.wiki_factory
             or (lambda p: wiki_from_vars(FileVarsStore(p.manifest.parent / "asac.vars.yaml"))),

@@ -1,4 +1,4 @@
-# Plain Kubernetes manifests (also valid on OpenShift: no fixed UID, no privileged setting).
+# Plain Kubernetes manifests (also valid on OpenShift: no privileged setting, optional arbitrary UID).
 # Replace the image, the host name and the Secret values before applying.
 apiVersion: v1
 kind: Namespace
@@ -17,6 +17,67 @@ stringData:
   ASAC_WEBHOOK_SECRET: change-me
   ASAC_NOTIFY: ""
 ---
+# Separate secret mounted ONLY into ephemeral step pods via secretKeyRef (never into portal/daemon).
+apiVersion: v1
+kind: Secret
+metadata: { name: asac-agent-llm, namespace: asac }
+type: Opaque
+stringData:
+  ANTHROPIC_API_KEY: ""
+  ANTHROPIC_BASE_URL: ""
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: asac-worker, namespace: asac }
+---
+# Least-privilege RBAC for the multi-project worker: manage step pods only, zero Secret read access.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: asac-worker, namespace: asac }
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: asac-worker, namespace: asac }
+subjects:
+  - kind: ServiceAccount
+    name: asac-worker
+    namespace: asac
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: asac-worker
+---
+# Step pod isolation: default-deny ingress, allow only DNS + HTTPS egress (block cloud metadata IP).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: asac-step-isolation, namespace: asac }
+spec:
+  podSelector:
+    matchLabels: { app: asac-step }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.0.0/16
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - { protocol: TCP, port: 443 }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: asac-portal, namespace: asac, labels: { app: asac-portal } }
@@ -26,12 +87,13 @@ spec:
   template:
     metadata: { labels: { app: asac-portal } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: portal
-          image: ghcr.io/example/asac:0.0.1
-          # /project is read-only: the portal keeps its data in /state, and registers the project.
-          args: ["portal", "--host", "0.0.0.0", "--port", "8080", "--data", "/state/portal", "--project", "default=/project/asac.yaml"]
+          image: ghcr.io/example/asac:0.1.0
+          # /project is read-only; --enqueue delegates all execution to the isolated worker pool.
+          args: ["portal", "--host", "0.0.0.0", "--port", "8080", "--data", "/state/portal", "--project", "project=/project/asac.yaml", "--enqueue"]
           envFrom: [{ secretRef: { name: asac-config } }]
           env: [{ name: ASAC_STATE_DIR, value: /state }]
           ports: [{ containerPort: 8080 }]
@@ -49,9 +111,8 @@ spec:
             - { name: state, mountPath: /state }
             - { name: tmp, mountPath: /tmp }
       volumes:
-        # The project (asac.yaml, .asac/) comes from a ConfigMap, a git-sync sidecar or a PVC.
         - { name: project, persistentVolumeClaim: { claimName: asac-project } }
-        - { name: state, emptyDir: {} }   # session cache only; run state is in Postgres
+        - { name: state, emptyDir: {} }
         - { name: tmp, emptyDir: {} }
 ---
 apiVersion: apps/v1
@@ -63,11 +124,12 @@ spec:
   template:
     metadata: { labels: { app: asac-daemon } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: daemon
-          image: ghcr.io/example/asac:0.0.1
-          args: ["daemon", "--host", "0.0.0.0", "--port", "8090"]
+          image: ghcr.io/example/asac:0.1.0
+          args: ["daemon", "--host", "0.0.0.0", "--port", "8090", "--enqueue"]
           envFrom: [{ secretRef: { name: asac-config } }]
           env: [{ name: ASAC_STATE_DIR, value: /state }]
           ports: [{ containerPort: 8090 }]
@@ -78,13 +140,54 @@ spec:
             limits: { memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
           volumeMounts:
-            - { name: project, mountPath: /project }
+            - { name: project, mountPath: /project, readOnly: true }
             - { name: state, mountPath: /state }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - { name: project, persistentVolumeClaim: { claimName: asac-project } }
         - { name: state, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: asac-worker, namespace: asac, labels: { app: asac-worker } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: asac-worker } }
+  template:
+    metadata: { labels: { app: asac-worker } }
+    spec:
+      serviceAccountName: asac-worker
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: worker
+          image: ghcr.io/example/asac:0.1.0
+          # Dynamic multi-project pool: resolves each job's project_id from Postgres ProjectRegistry.
+          args: ["worker", "--multi-project", "--poll", "1.5"]
+          envFrom: [{ secretRef: { name: asac-config } }]
+          env:
+            - { name: ASAC_STATE_DIR, value: /state }
+            - { name: ASAC_RUNNER, value: kubernetes }
+            - { name: ASAC_RUNNER_IMAGE, value: ghcr.io/example/asac-agent:0.1.0 }
+            - { name: ASAC_RUNNER_K8S_NAMESPACE, value: asac }
+            - { name: ASAC_RUNNER_K8S_SECRET, value: asac-agent-llm }
+            - { name: ASAC_RUNNER_ENV, value: ANTHROPIC_API_KEY,ANTHROPIC_BASE_URL }
+          resources:
+            requests: { cpu: 200m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: state, mountPath: /state }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: state, emptyDir: { sizeLimit: 2Gi } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
 ---
 apiVersion: v1
 kind: Service

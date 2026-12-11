@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheckBig, Eye, FileDown, GitCommitHorizontal, RotateCcw, ShieldAlert, Terminal } from "lucide-react";
+import {
+  ArrowLeft, ArrowRight, Check, CircleCheckBig, Eye, FileDown, GitCommitHorizontal,
+  Inbox, RotateCcw, ShieldAlert, ShieldCheck, Terminal, X,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { api, csrfHeader, unwrap } from "../api/client";
 import {
@@ -15,8 +18,10 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { runState, stepState } from "@/lib/status";
+import { runState, stepLabel, stepState } from "@/lib/status";
+import { Field, FormActions } from "../components/app/Form";
 import { DeliverablePreview, type PreviewTarget } from "../components/DeliverablePreview";
 import { Link } from "../components/Link";
 import { Markdown } from "../components/Markdown";
@@ -27,12 +32,23 @@ import { TriggerLink } from "../components/TriggerLink";
 const TABS = ["steps", "output", "deliverables", "hooks", "evidence", "audit"] as const;
 type Tab = (typeof TABS)[number];
 
-export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; go: (to: string) => void }) {
+export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: string; me?: string; go: (to: string) => void }) {
+  const params = new URLSearchParams(window.location.search);
+  const fromInbox = params.get("from");
+  const requestedGateId = params.get("gate");
+  const inboxTarget = fromInbox === "project-inbox" ? `/p/${pid}/decisions` : "/decisions";
+
   const q = useQuery({
     queryKey: ["run", pid, runId],
     queryFn: () => unwrap(api.GET("/projects/{pid}/runs/{run_id}", { params: { path: { pid, run_id: runId } } })),
     // a run that is working refreshes by itself; a finished or waiting one does not
     refetchInterval: (query) => (query.state.data?.run.status === "running" ? 2000 : false),
+  });
+  const inboxQueue = useQuery({
+    enabled: Boolean(fromInbox),
+    queryKey: ["decisions", fromInbox === "project-inbox" ? pid : "all", false],
+    queryFn: () =>
+      unwrap(api.GET("/decisions", { params: { query: { project: fromInbox === "project-inbox" ? pid : undefined, mine: false } } })),
   });
   const qc = useQueryClient();
   const stop = useMutation({
@@ -43,13 +59,43 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
     mutationFn: () => unwrap(api.POST("/projects/{pid}/runs/{run_id}/resume", { params: { path: { pid, run_id: runId } }, headers: csrfHeader() })),
     onSuccess: () => qc.invalidateQueries(),
   });
+  const takeover = useMutation({
+    mutationFn: () => unwrap(api.POST("/projects/{pid}/runs/{run_id}/takeover", { params: { path: { pid, run_id: runId } }, headers: csrfHeader() })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["run", pid, runId] }),
+  });
+  const [comment, setComment] = useState("");
+  const [selectedGateId, setSelectedGateId] = useState<string | null>(requestedGateId);
   const [tab, setTab] = useState<Tab>("steps");
   const [picked, setPicked] = useState<string>();
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
+  const decide = useMutation({
+    mutationFn: ({ gateId, decision }: { gateId: string; decision: "approve" | "reject" }) =>
+      unwrap(api.POST("/projects/{pid}/gates/{gate_id}/decision", {
+        params: { path: { pid, gate_id: gateId } },
+        body: { decision, comment },
+        headers: csrfHeader(),
+      })),
+    onSuccess: () => {
+      setComment("");
+      void qc.invalidateQueries();
+    },
+  });
 
   const data = q.data;
   const outputs = useMemo(() => data?.audit.filter((a) => a.action === "runner.output") ?? [], [data]);
   const hooks = useMemo(() => data?.audit.filter((a) => a.action === "hook.passed" || a.action === "hook.failed") ?? [], [data]);
+  const pendingGates = useMemo(() => (data?.gates ?? []).filter((g) => g.status === "pending"), [data]);
+  const activeGate = useMemo(
+    () => pendingGates.find((g) => g.gate_id === (selectedGateId ?? requestedGateId)) ?? pendingGates[0] ?? null,
+    [pendingGates, selectedGateId, requestedGateId],
+  );
+  const nextInboxDecision = useMemo(() => {
+    const list = inboxQueue.data ?? [];
+    if (list.length === 0) return null;
+    const idx = activeGate ? list.findIndex((g) => g.gate_id === activeGate.gate_id) : -1;
+    if (idx >= 0) return list[idx + 1] ?? list.find((g) => g.gate_id !== activeGate?.gate_id) ?? null;
+    return list.find((g) => g.run_id !== runId || g.project_id !== pid) ?? list[0] ?? null;
+  }, [inboxQueue.data, activeGate, runId, pid]);
 
   if (q.isError) {
     return (
@@ -65,13 +111,17 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
   const { run, evidence, gates, audit, artifacts, spend } = data;
   const stepOutputs = data.step_outputs ?? {};
   const committedFiles = (data.files ?? []).filter((f) => !f.mounted);
+  const crId = data.change_request?.id;
   const [runTone, runText] = runState(run.status);
   const done = run.steps.filter((s) => s.status === "completed").length;
   const approved = gates.filter((g) => g.status === "approved").length;
-  const pending = gates.filter((g) => g.status === "pending").length;
-  const current = picked ?? run.steps.find((s) => s.status !== "completed" && s.status !== "pending")?.id ?? run.steps[0]?.id;
+  const pending = pendingGates.length;
+  const current = picked ?? activeGate?.step_id ?? run.steps.find((s) => s.status !== "completed" && s.status !== "pending")?.id ?? run.steps[0]?.id;
   const currentStep = run.steps.find((s) => s.id === current);
   const failedHooks = hooks.filter((h) => h.action === "hook.failed");
+  const verificationEvents = audit.filter((a) =>
+    a.action.startsWith("integrity.") || a.action.startsWith("verify.") || a.action.startsWith("attest.") || a.action === "gate.stale",
+  );
   const live = run.status === "running" || run.status === "gate_waiting";
   const problem = run.status === "failed" || run.status === "blocked";
 
@@ -85,15 +135,41 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
 
   return (
     <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-6">
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem><BreadcrumbLink asChild><Link to="/" go={go}>All projects</Link></BreadcrumbLink></BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem><BreadcrumbLink asChild><Link to={`/p/${pid}/runs`} go={go}>{pid}</Link></BreadcrumbLink></BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem><BreadcrumbPage className="font-mono text-sm">{run.run_id}</BreadcrumbPage></BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem><BreadcrumbLink asChild><Link to="/" go={go}>Projects</Link></BreadcrumbLink></BreadcrumbItem>
+            <BreadcrumbSeparator />
+            {fromInbox && (
+              <>
+                <BreadcrumbItem><BreadcrumbLink asChild><Link to={inboxTarget} go={go}>Inbox</Link></BreadcrumbLink></BreadcrumbItem>
+                <BreadcrumbSeparator />
+              </>
+            )}
+            <BreadcrumbItem><BreadcrumbLink asChild><Link to={`/p/${pid}/runs`} go={go}>{pid}</Link></BreadcrumbLink></BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem><BreadcrumbPage className="font-mono text-sm">{run.run_id}</BreadcrumbPage></BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+        {fromInbox && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => go(inboxTarget)}>
+              <ArrowLeft className="size-3.5" /> Back to Inbox
+            </Button>
+            {nextInboxDecision && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  go(`/p/${nextInboxDecision.project_id}/runs/${nextInboxDecision.run_id}?gate=${encodeURIComponent(nextInboxDecision.gate_id)}&from=${fromInbox}`)
+                }
+              >
+                Next decision <ArrowRight className="size-3.5" />
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Title and actions */}
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -143,6 +219,17 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {run.status !== "completed" && run.status !== "killed" && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={takeover.isPending}
+              onClick={() => takeover.mutate()}
+            >
+              <Terminal className="size-4" />
+              {takeover.isPending ? "Preparing…" : "Take over in CLI"}
+            </Button>
+          )}
           {problem && (
             <Button onClick={() => resume.mutate()} disabled={resume.isPending}>
               <RotateCcw className="size-4" />
@@ -176,6 +263,28 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
         </Alert>
       )}
 
+      {takeover.data && (
+        <Alert className="border-primary/40 bg-primary/[0.04]">
+          <Terminal className="text-primary" />
+          <AlertTitle>Run handed off to local CLI (outbound pull under R1)</AlertTitle>
+          <AlertDescription className="grid gap-1.5">
+            <p className="text-xs text-muted-foreground">
+              Run this command on your workstation to continue locally, then push and submit for worker P8 re-verification:
+            </p>
+            <code className="block rounded-md border bg-card px-3 py-2 font-mono text-xs">
+              {takeover.data.cli_command}
+            </code>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {takeover.isError && (
+        <Alert variant="destructive" role="alert">
+          <AlertTitle>Could not take over the run</AlertTitle>
+          <AlertDescription>{takeover.error.message}</AlertDescription>
+        </Alert>
+      )}
+
       {stop.isError && (
         <Alert variant="destructive" role="alert">
           <AlertTitle>Could not stop the run</AlertTitle>
@@ -190,28 +299,138 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
           <AlertDescription>
             <span>
               <span className="font-mono">{hookMoment(failedHooks[0]!.detail.split("\n")[0]!).name}</span>{" "}
-              failed at <b>{failedHooks[0]!.step_id}</b>. Open the Hooks tab for its output.
+              failed at <b>{stepLabel(failedHooks[0]!.step_id ?? "", crId)}</b>. Open the Hooks tab for its output.
             </span>
           </AlertDescription>
         </Alert>
       )}
 
-      {/* Metrics: one slim strip, secondary to the tabs below */}
-      <Card className="py-0">
-        <dl aria-label="Run metrics" className="grid grid-cols-2 divide-x divide-y sm:grid-cols-4 sm:divide-y-0">
-          <Metric title="Steps done" value={`${done}/${run.steps.length}`}>
-            <Progress value={run.steps.length ? (done / run.steps.length) * 100 : 0} aria-label="Steps done" className="h-1" />
-          </Metric>
-          <Metric title="Decisions" value={String(approved)} note={pending ? `${pending} waiting` : "approved"} />
-          <Metric title="Evidence" value={String(evidence.length)} note={`${evidence.filter((e) => e.approved_by).length} approved`} />
-          <Metric title="Spend" value={`$${spend.cost_usd.toFixed(2)}`} note={`${spend.tokens.toLocaleString("en")} tokens`} />
-        </dl>
-      </Card>
+      {/* Inline Decision Panel: prototype indigo wash card directly inside the Run screen */}
+      {activeGate && (
+        <Card id="decision-panel" className="rounded-2xl border-[1.5px] border-primary bg-primary/[0.045] shadow-xs">
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] font-medium tracking-wider uppercase text-primary">
+                  Decision required · {activeGate.role ?? "any role"}
+                </span>
+                {activeGate.subject && (
+                  <Badge variant="outline" className="bg-card font-mono text-xs" title={activeGate.subject}>
+                    commit {activeGate.subject.slice(0, 12)}
+                  </Badge>
+                )}
+                {activeGate.action_digest && (
+                  <Badge variant="outline" className="bg-card font-mono text-xs" title={activeGate.action_digest}>
+                    digest {activeGate.action_digest.slice(0, 12)}
+                  </Badge>
+                )}
+              </div>
+              {pendingGates.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {pendingGates.map((g) => (
+                    <Button
+                      key={g.gate_id}
+                      type="button"
+                      size="sm"
+                      variant={g.gate_id === activeGate.gate_id ? "default" : "outline"}
+                      onClick={() => { setSelectedGateId(g.gate_id); setPicked(g.step_id); }}
+                    >
+                      {stepLabel(g.step_id, crId)}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <CardTitle className="text-lg font-medium">Approve {stepLabel(activeGate.step_id, crId)}</CardTitle>
+            <CardDescription>
+              Gate <span className="font-mono text-xs">{activeGate.gate_id}</span> · requested <span className="font-mono text-xs">{activeGate.requested_at}</span>
+              {activeGate.timeout_at && <> · due <span className="font-mono text-xs">{activeGate.timeout_at}</span></>}
+              {activeGate.expires_at && <> · expires <span className="font-mono text-xs">{activeGate.expires_at}</span></>}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            {activeGate.can_decide ? (
+              <form
+                className="grid gap-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  decide.mutate({ gateId: activeGate.gate_id, decision: "approve" });
+                }}
+              >
+                <Field id="run-decision-comment" label="Decision comment" hint="Optional on approval; required when rejecting so the agent gets clear revision guidance.">
+                  <Textarea
+                    id="run-decision-comment"
+                    name="comment"
+                    rows={2}
+                    maxLength={500}
+                    className="border-primary/30 bg-card"
+                    placeholder="Add review notes or requested changes…"
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                  />
+                </Field>
+                {decide.isError && (
+                  <Alert variant="destructive" role="alert">
+                    <AlertTitle>Could not record the decision</AlertTitle>
+                    <AlertDescription>{decide.error.message}</AlertDescription>
+                  </Alert>
+                )}
+                <FormActions note={me ? `Signed as ${me}` : "Signed with your authenticated identity"}>
+                  <Button type="submit" disabled={decide.isPending} className="shadow-sm shadow-primary/25">
+                    <Check className="size-4" /> Approve {stepLabel(activeGate.step_id, crId)}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="border-destructive/40 bg-card text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    disabled={decide.isPending || !comment.trim()}
+                    onClick={() => decide.mutate({ gateId: activeGate.gate_id, decision: "reject" })}
+                  >
+                    <X className="size-4" /> Reject
+                  </Button>
+                </FormActions>
+              </form>
+            ) : (
+              <Alert className="bg-card">
+                <Inbox />
+                <AlertTitle>You can inspect this run, not sign this gate</AlertTitle>
+                <AlertDescription>
+                  Signing this decision requires the role <b>{activeGate.role}</b>.
+                </AlertDescription>
+              </Alert>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* 4 separate KPI cards matching portal-shadcn-full.html */}
+      <dl aria-label="Run metrics" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Metric title="Steps done" value={`${done}`} of={`/${run.steps.length}`} note={`${run.steps.length ? Math.round((done / run.steps.length) * 100) : 0}% complete`}>
+          <Progress value={run.steps.length ? (done / run.steps.length) * 100 : 0} aria-label="Steps done" className="mt-2 h-2" />
+        </Metric>
+        <Metric
+          title="Decisions"
+          value={String(approved)}
+          of={gates.length ? `/${gates.length}` : undefined}
+          note={pending ? `${pending} waiting for sign-off` : "All gates approved"}
+          highlight={pending > 0}
+        />
+        <Metric
+          title="Evidence"
+          value={String(evidence.length)}
+          note={`${evidence.filter((e) => e.approved_by).length} approved by a person`}
+        />
+        <Metric
+          title="Spend"
+          value={`$${spend.cost_usd.toFixed(2)}`}
+          note={`${spend.tokens.toLocaleString("en")} tokens`}
+        />
+      </dl>
 
       {/* Pipeline */}
       <Card className="py-3">
         <CardContent className="px-4">
-          <PipelineFlow steps={run.steps} current={current} onPick={(id) => { setPicked(id); setTab("steps"); }} />
+          <PipelineFlow steps={run.steps} current={current} changeRequestId={crId} onPick={(id) => { setPicked(id); setTab("steps"); }} />
         </CardContent>
       </Card>
 
@@ -243,7 +462,7 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
                       className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none aria-[current=step]:bg-accent"
                     >
                       <StatusBadge state={state} className="shrink-0">{text}</StatusBadge>
-                      <span className="min-w-0 truncate text-sm font-medium">{s.id}</span>
+                      <span className="min-w-0 truncate text-sm font-medium">{stepLabel(s.id, crId)}</span>
                     </button>
                   </li>
                 );
@@ -254,7 +473,7 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-3 text-xl">
-                {current}
+                {current ? stepLabel(current, crId) : ""}
                 {currentStep && <StatusBadge state={stepState(currentStep.status)[0]}>{stepState(currentStep.status)[1]}</StatusBadge>}
               </CardTitle>
               <CardDescription>
@@ -270,7 +489,17 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
                   <StatusBadge state={g.status === "pending" ? "wait" : g.status === "approved" ? "ok" : "bad"}>{g.status}</StatusBadge>
                   {g.comment && <span className="text-muted-foreground">“{g.comment}”</span>}
                   {g.status === "pending" && g.can_decide && (
-                    <Button asChild size="sm" className="ml-auto"><Link to={`/p/${pid}/decisions`} go={go}>Decide in Decision Room</Link></Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="ml-auto"
+                      onClick={() => {
+                        setSelectedGateId(g.gate_id);
+                        document.getElementById("decision-panel")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }}
+                    >
+                      Review & decide above
+                    </Button>
                   )}
                 </div>
               ))}
@@ -455,9 +684,12 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
         </TabsContent>
 
         {/* EVIDENCE */}
-        <TabsContent value="evidence">
+        <TabsContent value="evidence" className="grid gap-4">
           <Card>
-            <CardHeader><CardTitle>Evidence chain</CardTitle><CardDescription>What each step produced, and who approved it.</CardDescription></CardHeader>
+            <CardHeader>
+              <CardTitle>Evidence chain</CardTitle>
+              <CardDescription>Typed evidence produced by each step, human sign-offs, and cryptographic bindings.</CardDescription>
+            </CardHeader>
             <CardContent>
               {evidence.length === 0 ? <Empty>No evidence yet.</Empty> : (
                 <ol className="relative grid gap-5 border-l pl-6">
@@ -479,6 +711,50 @@ export function RunDetailPage({ pid, runId, go }: { pid: string; runId: string; 
                     </li>
                   ))}
                 </ol>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ShieldCheck className="size-4 text-success" />
+                Gate bindings & integrity signals
+              </CardTitle>
+              <CardDescription>Action digests, commit bindings, and rule-integrity checks recorded for this run.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3">
+              {gates.length === 0 && verificationEvents.length === 0 ? (
+                <Empty>No gate or verification signal recorded yet.</Empty>
+              ) : (
+                <>
+                  {gates.map((g) => (
+                    <div key={g.gate_id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+                      <StatusBadge state={g.status === "approved" ? "ok" : g.status === "pending" ? "wait" : "bad"}>
+                        {g.status}
+                      </StatusBadge>
+                      <span className="font-medium">{stepLabel(g.step_id, crId)}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{g.gate_id}</span>
+                      {g.subject && <Badge variant="secondary" className="font-mono text-xs">sha {g.subject.slice(0, 12)}</Badge>}
+                      {g.action_digest && <Badge variant="outline" className="font-mono text-xs">digest {g.action_digest.slice(0, 12)}</Badge>}
+                      {g.decided_by && (
+                        <span className="ml-auto text-xs text-muted-foreground">
+                          signed by <b className="text-foreground">{g.decided_by}</b>
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                  {verificationEvents.map((ev) => (
+                    <div key={ev.seq} className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+                      <StatusBadge state={ev.action === "integrity.verified" ? "ok" : ev.action === "gate.stale" ? "wait" : "bad"}>
+                        {ev.action}
+                      </StatusBadge>
+                      {ev.step_id && <span className="font-medium">{stepLabel(ev.step_id, crId)}</span>}
+                      <span className="text-muted-foreground">{ev.detail}</span>
+                      <span className="ml-auto font-mono text-muted-foreground">{ev.at}</span>
+                    </div>
+                  ))}
+                </>
               )}
             </CardContent>
           </Card>
@@ -529,14 +805,17 @@ function Fact({ k, children }: { k: string; children: React.ReactNode }) {
   );
 }
 
-function Metric({ title, value, note, children }: { title: string; value: string; note?: string; children?: React.ReactNode }) {
+function Metric({
+  title, value, of, note, highlight, children,
+}: { title: string; value: string; of?: string; note?: string; highlight?: boolean; children?: React.ReactNode }) {
   return (
-    <div className="grid gap-1 px-4 py-3">
-      <dt className="text-xs text-muted-foreground">{title}</dt>
-      <dd className="m-0 flex items-baseline gap-2">
-        <span className="text-xl font-semibold tracking-tight">{value}</span>
-        {note && <span className="truncate text-xs text-muted-foreground">{note}</span>}
+    <div className={`grid gap-1 rounded-2xl border bg-card p-4 ${highlight ? "border-warning/60 bg-warning/[0.04]" : "border-border"}`}>
+      <dt className="text-[13px] text-muted-foreground">{title}</dt>
+      <dd className="m-0 mt-1 flex items-baseline gap-0.5">
+        <span className="text-3xl font-medium tracking-tight tabular-nums">{value}</span>
+        {of && <span className="text-2xl font-normal text-muted-foreground/60 tabular-nums">{of}</span>}
       </dd>
+      {note && <p className="m-0 mt-1 truncate text-xs text-muted-foreground">{note}</p>}
       {children}
     </div>
   );

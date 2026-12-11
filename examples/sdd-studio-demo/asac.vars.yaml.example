@@ -1,0 +1,59 @@
+# Couche 2 : copiez en `asac.vars.yaml` (ignoré par git).
+# Démontre le routage multi-modèles L4 (Phase 5), la séparation auteur/critique G6
+# et le branchement optionnel sur le sidecar gouverné `asac-llm-proxy`.
+
+tool: claude-code
+autorun: true
+sandbox: true
+sandbox_domains:
+  - api.anthropic.com
+
+# Table de routage multi-modèles L4 (inspectable via `asac models list` / `asac models test`)
+routing:
+  - step: requirements
+    capability: specification_engineering
+    agent: analyst
+    target:
+      provider: anthropic
+      model: claude-sonnet-4-6
+      region: eu
+      gateway_kind: direct
+      allowed_sensitivities: [public, internal, confidential]
+      input_cost_per_1m: 3.0
+      output_cost_per_1m: 15.0
+
+  - step: development
+    capability: implementation
+    agent: developer
+    target:
+      provider: anthropic
+      model: claude-sonnet-4-6
+      region: eu
+      gateway_kind: direct
+      allowed_sensitivities: [public, internal]
+      input_cost_per_1m: 3.0
+      output_cost_per_1m: 15.0
+    fallback:
+      - provider: mistral
+        model: mistral-large-latest
+        region: eu
+        gateway_kind: dsi
+        allowed_sensitivities: [public, internal, confidential]
+        input_cost_per_1m: 2.0
+        output_cost_per_1m: 6.0
+
+  # G6 critic.distinct: fournisseur distinct du développeur pour la revue indépendante
+  - step: review
+    capability: code_review
+    agent: reviewer
+    target:
+      provider: mistral
+      model: mistral-large-latest
+      region: eu
+      gateway_kind: dsi
+      allowed_sensitivities: [public, internal, confidential]
+      input_cost_per_1m: 2.0
+      output_cost_per_1m: 6.0
+
+# Pour router via le sidecar gouverné local `asac proxy --port 8095`, ajoutez
+# `base_url: http://127.0.0.1:8095` et `gateway_kind: asac_proxy` sur une cible.

@@ -281,7 +281,14 @@ def test_zero_cli_portal_enqueue_to_worker_lifecycle(
 def test_docker_e2e_compose_and_dockerfile_security_invariants() -> None:
     compose = yaml.safe_load((ROOT / "compose.docker-e2e.yaml").read_text(encoding="utf-8"))
     services = compose["services"]
-    assert set(services) == {"postgres", "portal", "daemon", "worker"}
+    assert set(services) == {"postgres", "portal", "daemon", "worker", "proxy"}
+
+    # Optional governed LLM proxy sidecar (Phase 5): profile-gated, read-only, cap_drop ALL
+    proxy = services["proxy"]
+    assert proxy["profiles"] == ["proxy"]
+    assert proxy["read_only"] is True
+    assert proxy["cap_drop"] == ["ALL"]
+    assert proxy["build"]["target"] == "runtime"
 
     # Portal and daemon: read-only, cap_drop ALL, /project:ro, --enqueue, NO docker.sock, NO LLM key
     for name in ("portal", "daemon"):

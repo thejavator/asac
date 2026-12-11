@@ -100,8 +100,10 @@ def validate(manifest: Manifest, root: Path, vars_file: VarsFile | None = None) 
 
     # Agents
     for name, agent in manifest.agents.items():
-        if agent.skill not in manifest.skills:
-            err("ASAC003", f"agents.{name}.skill", f"unknown skill '{agent.skill}'")
+        field_name = "skills" if agent.skills is not None else "skill"
+        for sk_name in agent.skill_list():
+            if sk_name not in manifest.skills:
+                err("ASAC003", f"agents.{name}.{field_name}", f"unknown skill '{sk_name}'")
         if agent.provider not in manifest.providers:
             err("ASAC004", f"agents.{name}.provider", f"unknown provider '{agent.provider}'")
         for tool in agent.tools:
@@ -209,13 +211,17 @@ def validate(manifest: Manifest, root: Path, vars_file: VarsFile | None = None) 
             if step.agent not in manifest.agents:
                 err("ASAC002", f"{at}.agent", f"unknown agent '{step.agent}'")
             else:
-                sk = manifest.skills.get(manifest.agents[step.agent].skill)
-                if sk and sk.fulfils != step.capability:
+                agent_skills = [
+                    manifest.skills[k]
+                    for k in manifest.agents[step.agent].skill_list()
+                    if k in manifest.skills
+                ]
+                if agent_skills and all(sk.fulfils != step.capability for sk in agent_skills):
+                    fulfils = ", ".join(sorted({sk.fulfils for sk in agent_skills}))
                     err(
                         "ASAC006",
                         f"{at}.agent",
-                        f"agent '{step.agent}' fulfils '{sk.fulfils}', "
-                        f"step needs '{step.capability}'",
+                        f"agent '{step.agent}' fulfils '{fulfils}', step needs '{step.capability}'",
                     )
                 h = harness_of.get(step.agent)
                 if h and step.mode == "delegate" and not HARNESSES[h].headless:

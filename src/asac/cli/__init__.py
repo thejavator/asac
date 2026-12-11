@@ -586,7 +586,28 @@ def _run_engine_with(ctx: Context, run_id: str, *, exit_after: bool = True) -> N
 
 @app.command()
 def worker(
-    file: ManifestOpt = Path("asac.yaml"),
+    file: Annotated[
+        Path | None,
+        typer.Option(
+            "-f",
+            "--file",
+            help="Fallback manifest for single-project mode (optional with --multi-project).",
+        ),
+    ] = None,
+    data: Annotated[
+        Path | None,
+        typer.Option(
+            "--data",
+            help="Portal data folder for ProjectRegistry (used when ASAC_STATE_URL is unset).",
+        ),
+    ] = None,
+    multi_project: Annotated[
+        bool,
+        typer.Option(
+            "--multi-project",
+            help="Resolve each job's project_id dynamically from the shared ProjectRegistry.",
+        ),
+    ] = False,
     once: Annotated[
         bool, typer.Option("--once", help="Handle the jobs that are due, then stop.")
     ] = False,
@@ -594,72 +615,27 @@ def worker(
         float, typer.Option("--poll", help="Seconds to wait for a job when the queue is empty.")
     ] = 2.0,
 ) -> None:
-    """Run the jobs queued by `asac apply --enqueue`, one at a time."""
+    """Run jobs queued by `asac apply --enqueue`, portal or daemon (single or multi-project)."""
     import time
 
-    from asac import clock
-    from asac.adapters import state_dir
-    from asac.adapters.forge_factory import forge_from_vars
-    from asac.adapters.vars_file import FileVarsStore
-    from asac.engine.apply import create_run, execute
-    from asac.engine.run_state import RunState
-    from asac.engine.runtime import make_context, project_root, store_for
-    from asac.engine.worker import RunRequest, prepare_checkout, work_once
-    from asac.loader.load import load_manifest
+    from asac.adapters import open_jobs, open_projects
+    from asac.engine.worker import RunRequest, execute_run_request, work_once
 
-    _ = _load(file)
-    root = project_root(file)
-    store = store_for(file)
+    env_multi = os.environ.get("ASAC_MULTI_PROJECT", "").lower() in ("1", "true", "yes")
+    use_registry = multi_project or env_multi or data is not None
+    fallback: Path | None = file
+    if fallback is None and not use_registry:
+        fallback = Path("asac.yaml")
+    if fallback is not None and not use_registry:
+        _ = _load(fallback)
+
+    registry = open_projects(data or Path(".asac-portal")) if use_registry else None
 
     def execute_request(req: RunRequest):  # type: ignore[no-untyped-def]
-        run_root = root
-        run_manifest = load_manifest(file)
-        forge = None
-        proj_key = req.project_id
-        run_store = store_for(file, proj_key) if proj_key else store
-        if req.repo:
-            # Hosted path: obtain code from the forge outside any agent sandbox.
-            sdir = state_dir(root, proj_key)
-            forge = forge_from_vars(FileVarsStore(root / "asac.vars.yaml"), sdir / "forge-cache")
-            if forge is None:
-                raise ValueError(f"job requests repo '{req.repo}' but no forge is configured")
-            checkout_dir = sdir / "checkouts" / (proj_key or "default")
-            run_root, _ = prepare_checkout(forge, checkout_dir, req.branch)
-            run_manifest = load_manifest(run_root / "asac.yaml")
-        if req.pipeline not in run_manifest.pipelines:
-            raise ValueError(f"unknown pipeline '{req.pipeline}'")
-        ctx = make_context(
-            run_manifest,
-            req.pipeline,
-            run_store,
-            run_root,
-            req.harness,
-            project=proj_key,
-            forge=forge,
-        )
-        try:
-            create_run(ctx, req.run_id, request=req.request)  # picks up or bootstraps worktree
-            if (
-                req.request is not None
-                and req.request.source in ("jira", "github", "gitlab")
-                and req.request.key
-                and RunState(run_store.audit(req.run_id)).trigger is None
-            ):
-                run_store.append_audit(
-                    req.run_id,
-                    "worker",
-                    "run.triggered",
-                    clock.now_iso(),
-                    detail=f"{req.request.source}:{req.request.key}:issue_opened",
-                )
-            return execute(ctx, req.run_id)
-        finally:
-            if run_store is not store:
-                close_s = getattr(run_store, "close", None)
-                if callable(close_s):
-                    close_s()
+        return execute_run_request(req, registry=registry, fallback_manifest=fallback)
 
-    queue = _jobs_for(file)
+    queue_root = fallback.resolve().parent if fallback is not None else (data or Path.cwd())
+    queue = open_jobs(queue_root)
     try:
         while True:
             done = work_once(queue, execute_request)
@@ -672,7 +648,13 @@ def worker(
     except KeyboardInterrupt:
         typer.echo("worker stopped")
     finally:
-        queue.close()
+        close_q = getattr(queue, "close", None)
+        if callable(close_q):
+            close_q()
+        if registry is not None:
+            close_r = getattr(registry, "close", None)
+            if callable(close_r):
+                close_r()
 
 
 @app.command()
@@ -774,8 +756,44 @@ def submit(
     file: ManifestOpt = Path("asac.yaml"),
     by: Annotated[str | None, typer.Option("--by", help="Who hands the step back.")] = None,
     harness: HarnessOpt = None,
+    remote: Annotated[
+        bool,
+        typer.Option(
+            "--remote", help="Submit a pushed commit SHA to a remote portal for P8 verification."
+        ),
+    ] = False,
+    portal: Annotated[
+        str | None, typer.Option("--portal", help="Remote portal URL for --remote.")
+    ] = None,
+    project: Annotated[
+        str | None, typer.Option("--project", help="Project id on the remote portal.")
+    ] = None,
+    sha: Annotated[
+        str | None, typer.Option("--sha", help="Pushed commit SHA for --remote.")
+    ] = None,
+    note: Annotated[str, typer.Option("--note", help="Optional note for --remote.")] = "",
 ) -> None:
     """Hand back the step you worked on. Its checks run; its evidence is recorded if they pass."""
+    if remote:
+        from asac.cli.remote import RemoteError, RemotePortalClient
+
+        url = portal or os.environ.get("ASAC_PORTAL_URL")
+        pid = project or os.environ.get("ASAC_PROJECT")
+        if not url or not pid or not sha:
+            typer.echo(
+                "error: --remote requires --portal URL, --project ID, and --sha COMMIT", err=True
+            )
+            raise typer.Exit(EXIT_ERROR)
+        try:
+            res = RemotePortalClient(url).submit_remote(pid, run_id, sha, note=note)
+        except RemoteError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
+        typer.echo(
+            f"submitted {res['commit_sha'][:12]} for {res['run_id']} ({res['verification_status']})"
+        )
+        return
+
     from asac.engine.apply import submit_step
     from asac.engine.runtime import make_context, project_root
     from asac.ports.state import NotFound, StateError
@@ -796,6 +814,60 @@ def submit(
         raise typer.Exit(EXIT_ERROR) from None
     _report(outcome, file)
     raise typer.Exit(int(outcome.code))
+
+
+@app.command()
+def login(
+    portal: Annotated[str, typer.Option("--portal", help="Portal base URL (https://...).")],
+    persona: Annotated[
+        str | None,
+        typer.Option("--persona", help="Dev persona id when the portal runs with ASAC_ENV=dev."),
+    ] = None,
+) -> None:
+    """Authenticate the CLI to a remote ASAC portal (outbound only, R1)."""
+    from asac.cli.remote import RemoteError, RemotePortalClient
+
+    if not persona:
+        typer.echo(f"Open {portal.rstrip('/')}/login in your browser to sign in via OIDC.")
+        return
+    try:
+        prof = RemotePortalClient(portal).login_dev(persona)
+    except RemoteError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    typer.echo(f"signed in to {prof.portal_url} as {prof.user_name}")
+
+
+@app.command()
+def checkout(
+    run_id: Annotated[str, typer.Argument(help="Run id to take over locally.")],
+    portal: Annotated[
+        str | None, typer.Option("--portal", help="Portal base URL (or ASAC_PORTAL_URL).")
+    ] = None,
+    project: Annotated[
+        str | None, typer.Option("--project", help="Project id (or ASAC_PROJECT).")
+    ] = None,
+) -> None:
+    """Take over a portal run in your local terminal/IDE (outbound pull under R1)."""
+    from asac.cli.remote import RemoteError, RemotePortalClient
+
+    url = portal or os.environ.get("ASAC_PORTAL_URL")
+    pid = project or os.environ.get("ASAC_PROJECT")
+    if not url or not pid:
+        typer.echo("error: checkout requires --portal URL and --project ID", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    try:
+        bundle = RemotePortalClient(url).takeover(pid, run_id)
+    except RemoteError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    typer.echo(f"run {bundle['run_id']} ({bundle['pipeline']}) handed off to local CLI")
+    if bundle.get("branch"):
+        typer.echo(f"  git fetch origin {bundle['branch']} && git checkout {bundle['branch']}")
+    typer.echo(
+        f"when done, push your commit and run:\n"
+        f"  asac submit {bundle['run_id']} --remote --portal {url} --project {pid} --sha <HEAD>"
+    )
 
 
 @evidence_app.command("show")
@@ -1187,7 +1259,7 @@ def _register_projects(data: Path, specs: list[str]) -> None:
     Safe to repeat: a pod that restarts passes the same flags. An existing id is left as it is
     (its name, team and access may have been edited in the portal since).
     """
-    from asac.adapters.projects_sqlite import SqliteProjectRegistry
+    from asac.adapters import open_projects
     from asac.ports.projects import PROJECT_ID, Project
 
     parsed: list[tuple[str, Path]] = []
@@ -1206,12 +1278,15 @@ def _register_projects(data: Path, specs: list[str]) -> None:
             raise typer.Exit(1)
         parsed.append((pid, path))
     data.mkdir(parents=True, exist_ok=True)
-    registry = SqliteProjectRegistry(data / "portal-admin.db")
+    registry = open_projects(data)
     known = {p.id for p in registry.load(include_archived=True).projects}
     for pid, path in parsed:
         if pid not in known:
             registry.create(Project(pid, pid, path))
             typer.echo(f"registered project {pid} ({path})")
+    close_r = getattr(registry, "close", None)
+    if callable(close_r):
+        close_r()
 
 
 def _say_which_state(manifest: Path) -> None:
@@ -1734,3 +1809,132 @@ def registry_install(
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(EXIT_BLOCKED) from None
     typer.echo(f"installed {res.ref} ({res.digest}) -> {res.path}")
+
+
+models_app = typer.Typer(
+    help="Inspect and test multi-model routing & gateways (L4).",
+    no_args_is_help=True,
+)
+app.add_typer(models_app, name="models")
+
+
+def _load_routing_rules(file: Path, vars_file: Path | None) -> list[Any]:
+    from asac.engine.routing import parse_routing_table
+    from asac.loader.load import load_vars
+
+    vp = _vars_path(file, vars_file)
+    if not vp.exists():
+        return []
+    vf = load_vars(vp)
+    return parse_routing_table(vf.values)
+
+
+@models_app.command("list")
+def models_list(
+    file: ManifestOpt = Path("asac.yaml"),
+    vars_file: Annotated[Path | None, typer.Option("--vars")] = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """List L4 multi-model routing rules configured in asac.vars.yaml."""
+    rules = _load_routing_rules(file, vars_file)
+    if as_json:
+        payload = [
+            {
+                "step": r.step,
+                "capability": r.capability,
+                "agent": r.agent,
+                "sensitivity": r.sensitivity,
+                "target": {
+                    "provider": r.target.provider,
+                    "model": r.target.model,
+                    "region": r.target.region,
+                    "gateway_kind": r.target.gateway_kind,
+                    "base_url": r.target.base_url,
+                },
+                "fallbacks": [
+                    {
+                        "provider": fb.provider,
+                        "model": fb.model,
+                        "region": fb.region,
+                        "gateway_kind": fb.gateway_kind,
+                        "base_url": fb.base_url,
+                    }
+                    for fb in r.fallbacks
+                ],
+            }
+            for r in rules
+        ]
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    if not rules:
+        typer.echo("No routing rules configured in asac.vars.yaml.")
+        return
+    for r in rules:
+        scope = (
+            f"step={r.step or '*'} cap={r.capability or '*'} "
+            f"agent={r.agent or '*'} sens={r.sensitivity or '*'}"
+        )
+        fbs = ", ".join(f"{fb.provider}/{fb.model}({fb.region})" for fb in r.fallbacks)
+        suffix = f"  fallback=[{fbs}]" if fbs else ""
+        typer.echo(
+            f"{scope} -> {r.target.provider}/{r.target.model} "
+            f"[{r.target.gateway_kind} region={r.target.region}]{suffix}"
+        )
+
+
+@models_app.command("test")
+def models_test(
+    file: ManifestOpt = Path("asac.yaml"),
+    vars_file: Annotated[Path | None, typer.Option("--vars")] = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Probe every configured model gateway endpoint and check reachability."""
+    from asac.engine.routing import HttpModelGateway
+    from asac.ports.gateway import ModelTarget
+
+    rules = _load_routing_rules(file, vars_file)
+    targets: list[ModelTarget] = []
+    seen: set[tuple[str, str, str]] = set()
+    for r in rules:
+        for t in (r.target, *r.fallbacks):
+            key = (t.provider, t.model, t.base_url)
+            if key not in seen:
+                seen.add(key)
+                targets.append(t)
+
+    if not targets:
+        typer.echo("[]" if as_json else "No routing targets to probe.")
+        return
+
+    gw = HttpModelGateway()
+    results = [gw.probe(t) for t in targets]
+    if as_json:
+        typer.echo(json.dumps([res.__dict__ for res in results], indent=2))
+    else:
+        for res in results:
+            status = "OK" if res.ok else "FAIL"
+            typer.echo(
+                f"{status:4s} {res.provider}/{res.model} "
+                f"(region={res.region}, {res.latency_ms}ms) {res.detail}"
+            )
+    if any(not res.ok for res in results):
+        raise typer.Exit(EXIT_ERROR)
+
+
+@app.command()
+def proxy(
+    host: Annotated[str, typer.Option(help="Bind host.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Listen port.")] = 8095,
+    upstream: Annotated[
+        str, typer.Option(help="Upstream LLM API base URL.")
+    ] = "https://api.anthropic.com",
+) -> None:
+    """Run the optional governed ``asac-llm-proxy`` sidecar (short-lived tokens, DLP, P8 spend)."""
+    from asac.proxy.app import create_proxy_app
+
+    api_key = os.environ.get("ASAC_UPSTREAM_API_KEY", "").strip()
+    if not api_key:
+        typer.echo("error: ASAC_UPSTREAM_API_KEY is not set", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    typer.echo(f"ASAC governed LLM proxy: http://{host}:{port}/ -> {upstream}")
+    _serve(create_proxy_app(upstream, api_key), host, port)

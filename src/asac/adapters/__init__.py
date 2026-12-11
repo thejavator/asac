@@ -19,6 +19,7 @@ from asac.adapters.file_mount import (
 from asac.adapters.state_sqlite import SqliteStateStore
 from asac.ports.harness import Harness
 from asac.ports.jobs import JobQueue
+from asac.ports.projects import ProjectRegistry
 from asac.ports.state import StateStore
 
 
@@ -105,10 +106,31 @@ def open_jobs(project_root: Path, project: str | None = None) -> JobQueue:
     return SqliteJobQueue(folder / "jobs.db")
 
 
+def open_projects(data_dir: Path) -> ProjectRegistry:
+    """Open the shared ``ProjectRegistry`` (Postgres if ``ASAC_STATE_URL`` is set, else SQLite)."""
+    url = os.environ.get("ASAC_STATE_URL")
+    if url:
+        if not url.startswith(("postgresql://", "postgres://")):
+            raise AdapterNotAvailable("ASAC_STATE_URL must start with postgresql://")
+        try:
+            from asac.adapters.projects_postgres import PostgresProjectRegistry
+        except ImportError:
+            raise AdapterNotAvailable(
+                "the Postgres project registry needs the 'postgres' extra "
+                "(pip install 'asac-cli[postgres]')"
+            ) from None
+        return PostgresProjectRegistry(url)
+    from asac.adapters.projects_sqlite import SqliteProjectRegistry
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return SqliteProjectRegistry(data_dir / "portal-admin.db")
+
+
 __all__ = [
     "AdapterContext",
     "AdapterNotAvailable",
     "HarnessError",
     "harness_factory",
     "open_jobs",
+    "open_projects",
 ]

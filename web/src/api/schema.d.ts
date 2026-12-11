@@ -58,6 +58,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Config */
+        get: operations["getProjectConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Costs
+         * @description FinOps aggregates across visible projects; unmeasured runs are never counted as $0.
+         */
+        get: operations["getCosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspace/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Workspace Summary
+         * @description Read-only workspace settings summary scoped to visible projects (all signed-in users).
+         */
+        get: operations["getWorkspaceSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/overview": {
         parameters: {
             query?: never;
@@ -516,6 +573,362 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/registry/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Templates
+         * @description List Golden Path templates available for Day-0 onboarding.
+         */
+        get: operations["listTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/onboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Onboard Project
+         * @description Day-0 onboarding: create a project from a Golden Path or import an existing repo.
+         */
+        post: operations["onboardProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Org Memory */
+        get: operations["listOrgMemory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Memory */
+        get: operations["listProjectMemory"];
+        put?: never;
+        /** Propose Memory */
+        post: operations["proposeMemory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/{memory_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Memory */
+        post: operations["approveMemory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/{memory_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Memory */
+        post: operations["dismissMemory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/specs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Specs */
+        get: operations["listSpecs"];
+        put?: never;
+        /** Create Spec */
+        post: operations["createSpec"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/specs/{spec_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Spec */
+        get: operations["getSpec"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/specs/{spec_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Spec Message */
+        post: operations["postSpecMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/specs/{spec_id}/questions/{qid}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Spec Question */
+        post: operations["resolveSpecQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/specs/{spec_id}/questions/{qid}/escalate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Escalate Spec Question */
+        post: operations["escalateSpecQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/specs/{spec_id}/launch-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Launch Spec Run */
+        post: operations["launchSpecRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Products */
+        get: operations["listProducts"];
+        put?: never;
+        /** Create Product */
+        post: operations["createProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/products/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Product */
+        get: operations["getProduct"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/products/{product_id}/export.yaml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Product */
+        get: operations["exportProductYaml"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/products/{product_id}/initiatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Initiatives */
+        get: operations["listInitiatives"];
+        put?: never;
+        /** Create Initiative */
+        post: operations["createInitiative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/products/{product_id}/initiatives/{init_id}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reconcile Initiative */
+        post: operations["reconcileInitiative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/products/{product_id}/initiatives/{init_id}/children/{project_id}/record-merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Child Merge */
+        post: operations["recordChildMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/runs/{run_id}/takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Takeover Run
+         * @description Hand a portal run over to the developer's local CLI (outbound pull under R1).
+         */
+        post: operations["takeoverRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/runs/{run_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remote Submit Run
+         * @description Accept a commit pushed from a workstation and trigger mandatory worker P8 replay.
+         */
+        post: operations["remoteSubmitRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/projects/{pid}/archive": {
         parameters: {
             query?: never;
@@ -707,6 +1120,20 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** AgentConfigOut */
+        AgentConfigOut: {
+            /** Name */
+            name: string;
+            /** Harness */
+            harness: string;
+            /** Skill */
+            skill: string;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: string[];
+        };
         /** ArtifactOut */
         ArtifactOut: {
             /** Step Id */
@@ -801,6 +1228,70 @@ export interface components {
             diff: string;
             /** Current Sha */
             current_sha: string;
+        };
+        /** ConnectionSummaryOut */
+        ConnectionSummaryOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "forge" | "tracker" | "wiki";
+            /** Provider */
+            provider?: string | null;
+            /** Target */
+            target?: string | null;
+            /** Url */
+            url?: string | null;
+            /** Probe Key */
+            probe_key?: string | null;
+            /** Secret Ref */
+            secret_ref?: string | null;
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+        };
+        /** CostsOut */
+        CostsOut: {
+            /**
+             * Assurance
+             * @enum {string}
+             */
+            assurance: "declared" | "verified";
+            /** Window */
+            window: string;
+            /** Total Cost Usd */
+            total_cost_usd: number;
+            /** Total Tokens */
+            total_tokens: number;
+            /** Total Runs */
+            total_runs: number;
+            /** Completed Runs */
+            completed_runs: number;
+            /** Failed Runs */
+            failed_runs: number;
+            /** Active Runs */
+            active_runs: number;
+            /** Avg Cost Per Run */
+            avg_cost_per_run: number | null;
+            /** Cost Unknown Runs */
+            cost_unknown_runs: number;
+            /** By Day */
+            by_day: components["schemas"]["DailyCostOut"][];
+            /** By Project */
+            by_project: components["schemas"]["ProjectCostOut"][];
+            /** By Workflow */
+            by_workflow: components["schemas"]["WorkflowCostOut"][];
+        };
+        /** DailyCostOut */
+        DailyCostOut: {
+            /** Date */
+            date: string;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Runs */
+            runs: number;
         };
         /** Decision */
         Decision: {
@@ -931,6 +1422,8 @@ export interface components {
             comment: string | null;
             /** Can Decide */
             can_decide: boolean;
+            /** Subject */
+            subject?: string | null;
             /** Action Digest */
             action_digest?: string | null;
             /** Expires At */
@@ -940,6 +1433,89 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** InitiativeChildOut */
+        InitiativeChildOut: {
+            /** Project Id */
+            project_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Wave */
+            wave: number;
+            /** Status */
+            status: string;
+            /** Pr Url */
+            pr_url?: string | null;
+            /** Merged Sha */
+            merged_sha?: string | null;
+            /** Contract Digest Used */
+            contract_digest_used: string;
+            /**
+             * Can Merge
+             * @default true
+             */
+            can_merge: boolean;
+            /**
+             * Merge Blockers
+             * @default []
+             */
+            merge_blockers: string[];
+        };
+        /** InitiativeIn */
+        InitiativeIn: {
+            /** Title */
+            title: string;
+            /** Request */
+            request: string;
+            /**
+             * Contract
+             * @default
+             */
+            contract: string;
+        };
+        /** InitiativeOut */
+        InitiativeOut: {
+            /** Initiative Id */
+            initiative_id: string;
+            /** Product Id */
+            product_id: string;
+            /** Title */
+            title: string;
+            /** Request Sha256 */
+            request_sha256: string;
+            /** Contract Digest */
+            contract_digest: string;
+            /** Status */
+            status: string;
+            /** Created By */
+            created_by: string;
+            /** Created At */
+            created_at: string;
+            /** Children */
+            children: components["schemas"]["InitiativeChildOut"][];
+        };
+        /** IntegrationSummaryOut */
+        IntegrationSummaryOut: {
+            /** Project Id */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "forge" | "tracker" | "wiki";
+            /** Provider */
+            provider?: string | null;
+            /** Target */
+            target?: string | null;
+            /** Url */
+            url?: string | null;
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
         };
         /** LoginOptions */
         LoginOptions: {
@@ -985,6 +1561,112 @@ export interface components {
             csrf: string;
             /** Organization */
             organization: string;
+        };
+        /** MemoryProposalIn */
+        MemoryProposalIn: {
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /**
+             * Scope
+             * @default project
+             * @enum {string}
+             */
+            scope: "project" | "org";
+            /**
+             * Category
+             * @default convention
+             */
+            category: string;
+            /** Source Run Id */
+            source_run_id?: string | null;
+            /** Source Step */
+            source_step?: string | null;
+            /** Source Sha */
+            source_sha?: string | null;
+            /** Review Due At */
+            review_due_at?: string | null;
+        };
+        /** MemoryProposalOut */
+        MemoryProposalOut: {
+            /** Memory Id */
+            memory_id: string;
+            /** Project Id */
+            project_id: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "project" | "org";
+            /** Category */
+            category: string;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Source Run Id */
+            source_run_id?: string | null;
+            /** Source Step */
+            source_step?: string | null;
+            /** Source Sha */
+            source_sha?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "dismissed";
+            /** Decided By */
+            decided_by?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Review Due At */
+            review_due_at?: string | null;
+            /** Created At */
+            created_at: string;
+        };
+        /** OnboardIn */
+        OnboardIn: {
+            /**
+             * Mode
+             * @default create
+             * @enum {string}
+             */
+            mode: "create" | "import";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Target Dir */
+            target_dir: string;
+            /**
+             * Template
+             * @default feature
+             */
+            template: string;
+            /** Team */
+            team?: string | null;
+            /** Repo */
+            repo?: string | null;
+            /**
+             * Access
+             * @default []
+             */
+            access: string[];
+        };
+        /** OnboardOut */
+        OnboardOut: {
+            project: components["schemas"]["ProjectAdminOut"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "imported";
+            /**
+             * Files Created
+             * @default []
+             */
+            files_created: string[];
         };
         /** OrgFloorIO */
         OrgFloorIO: {
@@ -1072,6 +1754,8 @@ export interface components {
             comment: string | null;
             /** Can Decide */
             can_decide: boolean;
+            /** Subject */
+            subject?: string | null;
             /** Action Digest */
             action_digest?: string | null;
             /** Expires At */
@@ -1092,8 +1776,6 @@ export interface components {
              * @default 0
              */
             cost_usd: number;
-            /** Subject */
-            subject?: string | null;
             /**
              * Urgency
              * @default none
@@ -1185,6 +1867,71 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** ProductIn */
+        ProductIn: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Repos
+             * @default []
+             */
+            repos: components["schemas"]["ProductRepoIO"][];
+            /**
+             * Source Mode
+             * @default portal
+             * @enum {string}
+             */
+            source_mode: "portal" | "gitops";
+        };
+        /** ProductOut */
+        ProductOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Repos */
+            repos: components["schemas"]["ProductRepoIO"][];
+            /** Waves */
+            waves: {
+                [key: string]: number;
+            };
+            /**
+             * Source Mode
+             * @enum {string}
+             */
+            source_mode: "portal" | "gitops";
+            /** Created At */
+            created_at: string;
+        };
+        /** ProductRepoIO */
+        ProductRepoIO: {
+            /** Project Id */
+            project_id: string;
+            /**
+             * Publishes
+             * @default []
+             */
+            publishes: string[];
+            /**
+             * Consumes
+             * @default []
+             */
+            consumes: string[];
+            /**
+             * Merge After
+             * @default []
+             */
+            merge_after: string[];
+        };
         /** ProjectAdminOut */
         ProjectAdminOut: {
             /** Id */
@@ -1201,6 +1948,67 @@ export interface components {
             access: string[];
             /** Archived */
             archived: boolean;
+        };
+        /** ProjectConfigOut */
+        ProjectConfigOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Team */
+            team: string | null;
+            /** Repo */
+            repo: string | null;
+            /** Manifest Path */
+            manifest_path: string;
+            /** Roles */
+            roles: string[];
+            /** Can Edit Vars */
+            can_edit_vars: boolean;
+            /** Can Edit Access */
+            can_edit_access: boolean;
+            /** Can Edit Pipeline */
+            can_edit_pipeline: boolean;
+            /** Connections */
+            connections: components["schemas"]["ConnectionSummaryOut"][];
+            /** Pipelines */
+            pipelines: string[];
+            /** Agents */
+            agents: components["schemas"]["AgentConfigOut"][];
+            /**
+             * Budgets
+             * @default {}
+             */
+            budgets: {
+                [key: string]: unknown;
+            };
+            /**
+             * Vault Refs
+             * @default []
+             */
+            vault_refs: components["schemas"]["VaultRefOut"][];
+        };
+        /** ProjectCostOut */
+        ProjectCostOut: {
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Team */
+            team: string | null;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Tokens */
+            tokens: number;
+            /** Runs */
+            runs: number;
+            /** Cost Unknown Runs */
+            cost_unknown_runs: number;
+            /**
+             * Unavailable
+             * @default false
+             */
+            unavailable: boolean;
         };
         /**
          * ProjectFiguresOut
@@ -1289,6 +2097,22 @@ export interface components {
              * @default false
              */
             error: boolean;
+            /** Forge Kind */
+            forge_kind?: string | null;
+            /** Forge Repo */
+            forge_repo?: string | null;
+            /** Tracker Kind */
+            tracker_kind?: string | null;
+            /**
+             * Cost Usd
+             * @default 0
+             */
+            cost_usd: number;
+            /**
+             * Cost Unknown Runs
+             * @default 0
+             */
+            cost_unknown_runs: number;
         };
         /** ProjectProfileIO */
         ProjectProfileIO: {
@@ -1318,6 +2142,40 @@ export interface components {
             repo?: string | null;
             /** Access */
             access?: string[];
+        };
+        /** RecordMergeIn */
+        RecordMergeIn: {
+            /** Merged Sha */
+            merged_sha: string;
+            /** Pr Url */
+            pr_url?: string | null;
+        };
+        /** RemoteSubmitIn */
+        RemoteSubmitIn: {
+            /** Commit Sha */
+            commit_sha: string;
+            /** Step Id */
+            step_id?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** RemoteSubmitOut */
+        RemoteSubmitOut: {
+            /** Run Id */
+            run_id: string;
+            /** Project Id */
+            project_id: string;
+            /** Commit Sha */
+            commit_sha: string;
+            /**
+             * Verification Status
+             * @default queued_for_worker_p8
+             * @constant
+             */
+            verification_status: "queued_for_worker_p8";
         };
         /** RequestOut */
         RequestOut: {
@@ -1424,6 +2282,156 @@ export interface components {
             /** Branch */
             branch: string;
         };
+        /** SpecCreateIn */
+        SpecCreateIn: {
+            /** Title */
+            title: string;
+            /** Request */
+            request: string;
+            /** Source Ref */
+            source_ref?: string | null;
+            /**
+             * Spec Level
+             * @default 3
+             */
+            spec_level: number;
+            /**
+             * Active Skills
+             * @default [
+             *       "grill-me",
+             *       "write-a-prd",
+             *       "vertical-slice"
+             *     ]
+             */
+            active_skills: string[];
+        };
+        /** SpecDetailOut */
+        SpecDetailOut: {
+            session: components["schemas"]["SpecSessionOut"];
+            /** Messages */
+            messages: components["schemas"]["SpecMessageOut"][];
+            /** Questions */
+            questions: components["schemas"]["SpecQuestionOut"][];
+        };
+        /** SpecEscalateIn */
+        SpecEscalateIn: {
+            /**
+             * Target Role
+             * @default tech_lead
+             */
+            target_role: string;
+        };
+        /** SpecLaunchIn */
+        SpecLaunchIn: {
+            /** Pipeline */
+            pipeline: string;
+            /** Run Id */
+            run_id?: string | null;
+        };
+        /** SpecLaunchOut */
+        SpecLaunchOut: {
+            spec: components["schemas"]["SpecSessionOut"];
+            /** Run Id */
+            run_id: string;
+            /** Pipeline */
+            pipeline: string;
+        };
+        /** SpecMessageIn */
+        SpecMessageIn: {
+            /** Content */
+            content: string;
+            /** Spec Md */
+            spec_md?: string | null;
+            /** Intent Md */
+            intent_md?: string | null;
+            /** Plan Md */
+            plan_md?: string | null;
+        };
+        /** SpecMessageOut */
+        SpecMessageOut: {
+            /** Seq */
+            seq: number;
+            /** Author */
+            author: string;
+            /** Role */
+            role: string;
+            /** Content */
+            content: string;
+            /** At */
+            at: string;
+        };
+        /** SpecQuestionOut */
+        SpecQuestionOut: {
+            /** Question Id */
+            question_id: string;
+            /** Code */
+            code: string;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Owner Role */
+            owner_role: string;
+            /** Recommendation */
+            recommendation: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "escalated" | "resolved";
+            /** Decision */
+            decision?: string | null;
+            /** Decided By */
+            decided_by?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
+        };
+        /** SpecResolveIn */
+        SpecResolveIn: {
+            /** Decision */
+            decision: string;
+        };
+        /** SpecSessionOut */
+        SpecSessionOut: {
+            /** Spec Id */
+            spec_id: string;
+            /** Project Id */
+            project_id: string;
+            /** Source Ref */
+            source_ref?: string | null;
+            /** Title */
+            title: string;
+            /** Spec Level */
+            spec_level: number;
+            /** Active Skills */
+            active_skills: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "grilling" | "needs_dev" | "ready" | "in_run" | "archived";
+            /** Spec Sha256 */
+            spec_sha256?: string | null;
+            /** Intent Md */
+            intent_md: string;
+            /** Spec Md */
+            spec_md: string;
+            /** Plan Md */
+            plan_md: string;
+            /** Run Id */
+            run_id?: string | null;
+            /**
+             * Cost Usd
+             * @default 0
+             */
+            cost_usd: number;
+            /** Created By */
+            created_by: string;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+        };
         /** SpendOut */
         SpendOut: {
             /** Tokens */
@@ -1449,6 +2457,44 @@ export interface components {
             id: string;
             /** Status */
             status: string;
+        };
+        /** TakeoverBundleOut */
+        TakeoverBundleOut: {
+            /** Run Id */
+            run_id: string;
+            /** Project Id */
+            project_id: string;
+            /** Pipeline */
+            pipeline: string;
+            /** Branch */
+            branch?: string | null;
+            /** Base Sha */
+            base_sha?: string | null;
+            /** Step Id */
+            step_id?: string | null;
+            /**
+             * Request Title
+             * @default
+             */
+            request_title: string;
+            /** Cli Command */
+            cli_command: string;
+        };
+        /** TemplateOut */
+        TemplateOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Pipelines */
+            pipelines: string[];
+            /**
+             * Source
+             * @default builtin
+             */
+            source: string;
         };
         /** TriggerOut */
         TriggerOut: {
@@ -1522,6 +2568,72 @@ export interface components {
             /** Secret */
             secret: boolean;
         };
+        /** VaultRefOut */
+        VaultRefOut: {
+            /** Key */
+            key: string;
+            /** Reference */
+            reference: string;
+        };
+        /** WorkflowCostOut */
+        WorkflowCostOut: {
+            /** Pipeline */
+            pipeline: string;
+            /** Runs */
+            runs: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Avg Cost Usd */
+            avg_cost_usd: number | null;
+            /** Cost Unknown Runs */
+            cost_unknown_runs: number;
+        };
+        /** WorkspaceAgentOut */
+        WorkspaceAgentOut: {
+            /** Project Id */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Agent */
+            agent: string;
+            /** Harness */
+            harness: string;
+            /** Skill */
+            skill: string;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: string[];
+        };
+        /** WorkspaceSummaryOut */
+        WorkspaceSummaryOut: {
+            /** Is Admin */
+            is_admin: boolean;
+            /** Organization */
+            organization: string;
+            /** Org Roles */
+            org_roles: string[];
+            /** Projects Count */
+            projects_count: number;
+            /** Integrations */
+            integrations: components["schemas"]["IntegrationSummaryOut"][];
+            /** Agents */
+            agents: components["schemas"]["WorkspaceAgentOut"][];
+            /** Vault Refs */
+            vault_refs: components["schemas"]["WorkspaceVaultRefOut"][];
+        };
+        /** WorkspaceVaultRefOut */
+        WorkspaceVaultRefOut: {
+            /** Project Id */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Key */
+            key: string;
+            /** Reference */
+            reference: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1587,6 +2699,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOut"][];
+                };
+            };
+        };
+    };
+    getProjectConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getCosts: {
+        parameters: {
+            query?: {
+                window?: "7d" | "30d" | "90d" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getWorkspaceSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSummaryOut"];
                 };
             };
         };
@@ -2559,6 +3753,812 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectAdminOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateOut"][];
+                };
+            };
+        };
+    };
+    onboardProject: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listOrgMemory: {
+        parameters: {
+            query?: {
+                status?: ("pending" | "approved" | "dismissed") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryProposalOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listProjectMemory: {
+        parameters: {
+            query?: {
+                status?: ("pending" | "approved" | "dismissed") | null;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryProposalOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    proposeMemory: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryProposalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approveMemory: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                memory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismissMemory: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                memory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listSpecs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecSessionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    createSpec: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getSpec: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                spec_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    postSpecMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                spec_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolveSpecQuestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                spec_id: string;
+                qid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecResolveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    escalateSpecQuestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                spec_id: string;
+                qid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecEscalateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    launchSpecRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                spec_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecLaunchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecLaunchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOut"][];
+                };
+            };
+        };
+    };
+    createProduct: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    exportProductYaml: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listInitiatives: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InitiativeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    createInitiative: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InitiativeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InitiativeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reconcileInitiative: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                product_id: string;
+                init_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InitiativeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recordChildMerge: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                product_id: string;
+                init_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordMergeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InitiativeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    takeoverRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeoverBundleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remoteSubmitRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoteSubmitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteSubmitOut"];
                 };
             };
             /** @description Validation Error */

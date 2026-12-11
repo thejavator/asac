@@ -2,18 +2,23 @@ import { useEffect, useState } from "react";
 
 const BASE = "/app";
 
+function readParts(): string[] {
+  return window.location.pathname.slice(BASE.length).split("/").filter(Boolean).map(decodeURIComponent);
+}
+
 export function useRoute(): [string[], (to: string) => void] {
-  const read = () =>
-    window.location.pathname.slice(BASE.length).split("/").filter(Boolean).map(decodeURIComponent);
-  const [parts, setParts] = useState<string[]>(read);
+  const [loc, setLoc] = useState<{ parts: string[]; search: string }>(() => ({
+    parts: readParts(),
+    search: window.location.search,
+  }));
   useEffect(() => {
-    const on = () => setParts(read());
+    const on = () => setLoc({ parts: readParts(), search: window.location.search });
     window.addEventListener("popstate", on);
     return () => window.removeEventListener("popstate", on);
   }, []);
   const go = (to: string) => {
     window.history.pushState({}, "", BASE + to);
-    setParts(read());
+    setLoc({ parts: readParts(), search: window.location.search });
   };
-  return [parts, go];
+  return [loc.parts, go];
 }
