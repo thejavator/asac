@@ -8,24 +8,29 @@ from __future__ import annotations
 
 import os
 import secrets
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from asac.adapters import open_jobs, open_projects, state_dir
-from asac.adapters.admin_sqlite import SqliteAdminStore
+from asac.adapters import (
+    open_admin,
+    open_jobs,
+    open_products,
+    open_projects,
+    open_sdd_memory,
+    state_dir,
+)
 from asac.adapters.artifacts_fs import FsArtifactStore
 from asac.adapters.drafts_sqlite import SqliteDraftStore
 from asac.adapters.forge_factory import forge_from_vars
 from asac.adapters.links_factory import tracker_from_vars, wiki_from_vars
-from asac.adapters.sdd_memory_sqlite import SqliteSddMemoryStore
 from asac.adapters.vars_file import FileVarsStore
 from asac.engine.apply import create_run, execute
-from asac.engine.products import SqliteProductStore
 from asac.engine.request import RunRequestData
 from asac.engine.runtime import make_context, open_store, project_root
 from asac.engine.sdd_griller import LiveSpecGriller, SpecGriller
@@ -93,7 +98,7 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
     sessions = SessionStore(session_db)
     login_limit = RateLimiter(limit=10, window=60)
     decision_limit = RateLimiter(limit=30, window=60)
-    admin = SqliteAdminStore(session_db.parent / "portal-admin.db")
+    admin = open_admin(session_db.parent)
 
     app = FastAPI(title="ASAC portal", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -235,6 +240,134 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
         resp = RedirectResponse("/app/", 303)
         set_cookie(resp, sid)
         return resp
+
+    # --- CLI Device Authorization Flow (R1 outbound-only OIDC login) ------------------
+    device_codes: dict[str, dict[str, Any]] = {}
+
+    def _prune_device_codes() -> None:
+        now_ts = time.time()
+        expired = [k for k, v in device_codes.items() if float(v["expires_at"]) <= now_ts]
+        for k in expired:
+            device_codes.pop(k, None)
+
+    @app.post("/api/v1/auth/device")
+    def cli_device_start(request: Request) -> dict[str, Any]:
+        if not login_limit.allow(client_key(request)):
+            raise HTTPException(429, "too many login attempts")
+        _prune_device_codes()
+        device_code = secrets.token_urlsafe(32)
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        raw_user = "".join(secrets.choice(alphabet) for _ in range(8))
+        user_code = f"{raw_user[:4]}-{raw_user[4:]}"
+        base = str(request.base_url).rstrip("/")
+        device_codes[device_code] = {
+            "user_code": user_code,
+            "status": "pending",
+            "expires_at": time.time() + 600,
+            "session": None,
+        }
+        return {
+            "device_code": device_code,
+            "user_code": user_code,
+            "verification_uri": f"{base}/cli/verify",
+            "verification_uri_complete": f"{base}/cli/verify?code={user_code}",
+            "expires_in": 600,
+            "interval": 2,
+        }
+
+    @app.get("/cli/verify")
+    def cli_device_verify_page(request: Request, code: str = "") -> Response:
+        got = current(request)
+        if got is None:
+            return RedirectResponse("/login", 303)
+        _, data = got
+        csrf_tok = str(data.get("csrf", ""))
+        safe_code = (
+            code.strip()
+            .upper()
+            .replace("&", "&amp;")
+            .replace('"', "&quot;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        )
+        safe_name = (
+            str(data["user"]["name"])
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        )
+        html = (
+            "<!doctype html><html><head><meta charset='utf-8'><title>ASAC CLI Sign-in</title>"
+            "</head><body style='font-family:system-ui;max-width:460px;margin:4rem auto;"
+            "padding:1.5rem'>"
+            "<h2>Approve ASAC CLI sign-in</h2>"
+            f"<p>Signed in as <b>{safe_name}</b>. Confirm the device code in your terminal:</p>"
+            "<form method='post' action='/cli/verify'>"
+            f"<input type='hidden' name='csrf' value='{csrf_tok}'/>"
+            f"<input name='code' value='{safe_code}' placeholder='XXXX-XXXX' required "
+            "style='font-family:monospace;font-size:1.25rem;padding:0.5rem;width:12rem;"
+            "text-transform:uppercase'/> "
+            "<button type='submit' style='padding:0.6rem 1.1rem'>Approve CLI</button>"
+            "</form></body></html>"
+        )
+        return HTMLResponse(html)
+
+    @app.post("/cli/verify")
+    async def cli_device_verify_submit(request: Request) -> Response:
+        _, data = require(request)
+        ctype = request.headers.get("content-type", "")
+        if "application/json" in ctype:
+            body = await request.json()
+            code = str(body.get("code", "")).strip().upper()
+            csrf_tok = str(request.headers.get("x-csrf-token") or body.get("csrf", ""))
+        else:
+            form = await request.form()
+            code = str(form.get("code", "")).strip().upper()
+            csrf_tok = str(form.get("csrf", ""))
+        check_csrf(data, csrf_tok)
+        _prune_device_codes()
+        match_key = next(
+            (
+                k
+                for k, v in device_codes.items()
+                if v["user_code"] == code and v["status"] == "pending"
+            ),
+            None,
+        )
+        if match_key is None:
+            raise HTTPException(404, "unknown or expired CLI device code")
+        user = data["user"]
+        cli_csrf = secrets.token_urlsafe(32)
+        cli_sid = sessions.create({"user": dict(user), "csrf": cli_csrf})
+        device_codes[match_key]["status"] = "approved"
+        device_codes[match_key]["session"] = {
+            "cookie": cli_sid,
+            "csrf": cli_csrf,
+            "user_name": str(user["name"]),
+        }
+        if "application/json" in ctype:
+            return JSONResponse({"status": "approved", "user_name": str(user["name"])})
+        return HTMLResponse(
+            "<!doctype html><html><body style='font-family:system-ui;max-width:460px;"
+            "margin:4rem auto'>"
+            "<h2>CLI approved</h2><p>You can close this tab and return to your terminal.</p>"
+            "</body></html>"
+        )
+
+    @app.post("/api/v1/auth/device/token")
+    async def cli_device_token(request: Request) -> Response:
+        _prune_device_codes()
+        body = await request.json()
+        device_code = str(body.get("device_code", ""))
+        entry = device_codes.get(device_code)
+        if entry is None:
+            return JSONResponse({"status": "expired"}, status_code=410)
+        if entry["status"] != "approved" or not isinstance(entry["session"], dict):
+            return JSONResponse({"status": "authorization_pending"}, status_code=202)
+        # One-shot consumption: remove device_code immediately once exchanged.
+        session_payload = dict(entry["session"])
+        device_codes.pop(device_code, None)
+        return JSONResponse(session_payload, status_code=200)
 
     forge_for: Callable[[Project], Forge | None] = settings.forge_factory or (
         lambda p: forge_from_vars(
@@ -384,8 +517,8 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
             probe=probe_url,
             admin=admin,
             drafts=SqliteDraftStore(session_db.parent / "portal-admin.db"),
-            sdd_memory=SqliteSddMemoryStore(session_db.parent / "portal-admin.db"),
-            products=SqliteProductStore(session_db.parent / "portal-admin.db"),
+            sdd_memory=open_sdd_memory(session_db.parent),
+            products=open_products(session_db.parent),
             spec_griller=settings.spec_griller or LiveSpecGriller(harness=settings.harness),
             enqueue_runs=settings.enqueue_runs,
             tracker=tracker_for,

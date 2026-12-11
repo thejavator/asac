@@ -399,6 +399,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/runs/{run_id}/deliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deliver Run
+         * @description Push a completed run's local branch and open a PR/MR without re-running steps.
+         */
+        post: operations["deliverRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{pid}/variables": {
         parameters: {
             query?: never;
@@ -1157,6 +1177,84 @@ export interface paths {
         put?: never;
         /** Propose Draft */
         post: operations["proposeDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/registry/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Skills Catalog
+         * @description List available built-in Golden Path skills and external OCI/FS registry skills (L8).
+         */
+        get: operations["listSkillsCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Project Routing */
+        get: operations["getProjectRouting"];
+        /** Put Project Routing */
+        put: operations["putProjectRouting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/runs/{run_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Run Events
+         * @description Stream live run state updates over SSE (``text/event-stream``).
+         */
+        get: operations["streamRunEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/specs/{spec_id}/messages/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream Spec Message
+         * @description Post a message in Spec Studio and stream AI grilling progress & chunks via SSE.
+         */
+        post: operations["streamSpecMessage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2222,6 +2320,27 @@ export interface components {
             /** Extra Sensitive Paths */
             extra_sensitive_paths?: string[];
         };
+        /** ProjectRoutingIO */
+        ProjectRoutingIO: {
+            /**
+             * Project Id
+             * @default
+             */
+            project_id: string;
+            /**
+             * Critic Distinct
+             * @default none
+             * @enum {string}
+             */
+            critic_distinct: "none" | "provider" | "model";
+            /** Llm Proxy Url */
+            llm_proxy_url?: string | null;
+            /**
+             * Rules
+             * @default []
+             */
+            rules: components["schemas"]["RoutingRuleIO"][];
+        };
         /** ProjectUpdate */
         ProjectUpdate: {
             /** Name */
@@ -2290,6 +2409,19 @@ export interface components {
              */
             title: string;
         };
+        /** RoutingRuleIO */
+        RoutingRuleIO: {
+            /** Step */
+            step: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Base Url */
+            base_url?: string | null;
+            /** Max Cost Usd */
+            max_cost_usd?: number | null;
+        };
         /** RunDetail */
         RunDetail: {
             run: components["schemas"]["RunOut"];
@@ -2324,6 +2456,11 @@ export interface components {
             branch?: string | null;
             /** Delivery Note */
             delivery_note?: string | null;
+            /**
+             * Can Deliver
+             * @default false
+             */
+            can_deliver: boolean;
             /** Evidence */
             evidence: components["schemas"]["EvidenceOut"][];
             /** Gates */
@@ -2366,6 +2503,40 @@ export interface components {
             items: components["schemas"]["RunOut"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** SkillCatalogOut */
+        SkillCatalogOut: {
+            /** Ref */
+            ref: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @default skill
+             */
+            kind: string;
+            /**
+             * Version
+             * @default builtin
+             */
+            version: string;
+            /**
+             * Source
+             * @default builtin
+             */
+            source: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Digest */
+            digest?: string | null;
+            /**
+             * Verified
+             * @default true
+             */
+            verified: boolean;
         };
         /** SourceOut */
         SourceOut: {
@@ -3435,6 +3606,40 @@ export interface operations {
         };
     };
     resumeRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedRun"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deliverRun: {
         parameters: {
             query?: never;
             header?: {
@@ -5263,6 +5468,177 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConflictOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listSkillsCatalog: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillCatalogOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getProjectRouting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRoutingIO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    putProjectRouting: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectRoutingIO"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRoutingIO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    streamRunEvents: {
+        parameters: {
+            query?: {
+                max_seconds?: number;
+            };
+            header?: never;
+            path: {
+                pid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    streamSpecMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                spec_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Bot, KeyRound, Lock, Pencil, Plug, Plus, RotateCcw, Save, ScrollText, ShieldCheck, Users, X } from "lucide-react";
+import { Archive, Bot, Cpu, KeyRound, Lock, Package, Pencil, Plug, Plus, RotateCcw, Save, ScrollText, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { useState } from "react";
 import { api, csrfHeader, unwrap } from "../api/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -307,6 +307,8 @@ export function AdminPage({ isAdmin, go }: { isAdmin: boolean; go: (to: string) 
           <TabsTrigger value="projects" className="gap-1.5">Projects</TabsTrigger>
           <TabsTrigger value="integrations" className="gap-1.5"><Plug className="size-3.5" /> Integrations</TabsTrigger>
           <TabsTrigger value="agents" className="gap-1.5"><Bot className="size-3.5" /> Agents</TabsTrigger>
+          <TabsTrigger value="routing" className="gap-1.5"><Cpu className="size-3.5" /> Routing (L4)</TabsTrigger>
+          <TabsTrigger value="skills" className="gap-1.5"><Package className="size-3.5" /> Skills (L8)</TabsTrigger>
           <TabsTrigger value="secrets" className="gap-1.5"><KeyRound className="size-3.5" /> Secrets</TabsTrigger>
           <TabsTrigger value="governance" className="gap-1.5"><ShieldCheck className="size-3.5" /> Governance Floor</TabsTrigger>
           <TabsTrigger value="events" className="gap-1.5"><ScrollText className="size-3.5" /> Audit & Events</TabsTrigger>
@@ -450,6 +452,14 @@ export function AdminPage({ isAdmin, go }: { isAdmin: boolean; go: (to: string) 
           </TableCard>
         </TabsContent>
 
+        <TabsContent value="routing">
+          <RoutingAdminTab projects={projects.data ?? []} isAdmin={isAdmin} />
+        </TabsContent>
+
+        <TabsContent value="skills">
+          <SkillsCatalogTab />
+        </TabsContent>
+
         <TabsContent value="secrets">
           <TableCard title="Vault secret references" description="Secret keys always stay in the external vault — only ${vault.*} references are shown here.">
             {!summary.data || summary.data.vault_refs.length === 0 ? (
@@ -508,5 +518,251 @@ export function AdminPage({ isAdmin, go }: { isAdmin: boolean; go: (to: string) 
         </TabsContent>
       </Tabs>
     </Page>
+  );
+}
+
+type RoutingRuleDraft = { step: string; provider: string; model: string; base_url: string };
+
+function RoutingAdminTab({
+  projects,
+  isAdmin,
+}: {
+  projects: Array<{ id: string; name: string }>;
+  isAdmin: boolean;
+}) {
+  const qc = useQueryClient();
+  const [selectedPid, setSelectedPid] = useState<string>(projects[0]?.id ?? "");
+  const pid = selectedPid || projects[0]?.id || "";
+  const q = useQuery({
+    enabled: Boolean(pid),
+    queryKey: ["project-routing", pid],
+    queryFn: () => unwrap(api.GET("/projects/{pid}/routing", { params: { path: { pid } } })),
+  });
+  const [criticDistinct, setCriticDistinct] = useState<"none" | "provider" | "model" | null>(null);
+  const [proxyUrl, setProxyUrl] = useState<string | null>(null);
+  const [rules, setRules] = useState<RoutingRuleDraft[] | null>(null);
+  const [newRule, setNewRule] = useState<RoutingRuleDraft>({ step: "review", provider: "anthropic", model: "claude-sonnet-4-6", base_url: "" });
+
+  const currentCritic = criticDistinct ?? q.data?.critic_distinct ?? "none";
+  const currentProxy = proxyUrl ?? q.data?.llm_proxy_url ?? "";
+  const currentRules: RoutingRuleDraft[] =
+    rules ??
+    (q.data?.rules ?? []).map((r) => ({
+      step: r.step,
+      provider: r.provider,
+      model: r.model,
+      base_url: r.base_url ?? "",
+    }));
+
+  const save = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.PUT("/projects/{pid}/routing", {
+          params: { path: { pid } },
+          body: {
+            project_id: pid,
+            critic_distinct: currentCritic,
+            llm_proxy_url: currentProxy.trim() || null,
+            rules: currentRules.map((r) => ({
+              step: r.step.trim(),
+              provider: r.provider.trim(),
+              model: r.model.trim(),
+              base_url: r.base_url.trim() || null,
+            })),
+          },
+          headers: csrfHeader(),
+        }),
+      ),
+    onSuccess: () => {
+      setCriticDistinct(null);
+      setProxyUrl(null);
+      setRules(null);
+      void qc.invalidateQueries({ queryKey: ["project-routing", pid] });
+    },
+  });
+
+  if (projects.length === 0) return <Empty>No projects available to configure routing.</Empty>;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Multi-Model Routing (L4) & Verified Proxy (P8)</CardTitle>
+        <CardDescription>
+          Route individual steps to distinct LLM providers/models, enforce Author vs Critic separation (G6), and bind the governed asac-llm-proxy.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-5">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field id="rt-proj" label="Project">
+            <select
+              id="rt-proj"
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={pid}
+              onChange={(e) => {
+                setSelectedPid(e.target.value);
+                setCriticDistinct(null);
+                setProxyUrl(null);
+                setRules(null);
+              }}
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name} ({p.id})</option>
+              ))}
+            </select>
+          </Field>
+          <Field id="rt-critic" label="Author vs Critic separation (G6)">
+            <select
+              id="rt-critic"
+              disabled={!isAdmin}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={currentCritic}
+              onChange={(e) => setCriticDistinct(e.target.value as "none" | "provider" | "model")}
+            >
+              <option value="none">None</option>
+              <option value="model">Distinct model</option>
+              <option value="provider">Distinct provider</option>
+            </select>
+          </Field>
+          <Field id="rt-proxy" label="Governed LLM Proxy URL (P8)" hint="e.g. http://proxy:8095 for Verified Spend & DLP">
+            <Input
+              id="rt-proxy"
+              disabled={!isAdmin}
+              className="font-mono text-xs"
+              placeholder="http://proxy:8095"
+              value={currentProxy}
+              onChange={(e) => setProxyUrl(e.target.value)}
+            />
+          </Field>
+        </div>
+
+        <div className="grid gap-2">
+          <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Step routing rules ({currentRules.length})</div>
+          {currentRules.length === 0 ? (
+            <p className="rounded-lg border border-dashed p-4 text-xs text-muted-foreground">No per-step routing override configured yet.</p>
+          ) : (
+            <div className="grid gap-2">
+              {currentRules.map((r, idx) => (
+                <div key={`${r.step}-${idx}`} className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+                  <Badge variant="secondary" className="font-mono">{r.step}</Badge>
+                  <span className="font-mono font-medium">{r.provider}</span>
+                  <span className="text-muted-foreground">→</span>
+                  <span className="font-mono">{r.model}</span>
+                  {r.base_url && <span className="font-mono text-muted-foreground">({r.base_url})</span>}
+                  {isAdmin && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="ml-auto h-7 w-7 p-0 text-destructive"
+                      onClick={() => setRules(currentRules.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {isAdmin && (
+          <div className="grid gap-3 rounded-xl border bg-muted/20 p-3 sm:grid-cols-4">
+            <Input
+              placeholder="Step (e.g. review)"
+              className="h-8 font-mono text-xs"
+              value={newRule.step}
+              onChange={(e) => setNewRule({ ...newRule, step: e.target.value })}
+            />
+            <Input
+              placeholder="Provider (anthropic, openai…)"
+              className="h-8 font-mono text-xs"
+              value={newRule.provider}
+              onChange={(e) => setNewRule({ ...newRule, provider: e.target.value })}
+            />
+            <Input
+              placeholder="Model id"
+              className="h-8 font-mono text-xs"
+              value={newRule.model}
+              onChange={(e) => setNewRule({ ...newRule, model: e.target.value })}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs"
+              disabled={!newRule.step.trim() || !newRule.provider.trim() || !newRule.model.trim()}
+              onClick={() => {
+                setRules([...currentRules.filter((r) => r.step !== newRule.step.trim()), { ...newRule }]);
+                setNewRule({ step: "", provider: "anthropic", model: "", base_url: "" });
+              }}
+            >
+              <Plus className="size-3.5" /> Add rule
+            </Button>
+          </div>
+        )}
+
+        {save.error && <ErrorAlert title="Could not save routing">{save.error.message}</ErrorAlert>}
+        {isAdmin && (
+          <FormActions>
+            <Button type="button" disabled={save.isPending} onClick={() => save.mutate()}>
+              <Save className="size-4" /> {save.isPending ? "Saving…" : "Save routing configuration"}
+            </Button>
+          </FormActions>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SkillsCatalogTab() {
+  const [search, setSearch] = useState("");
+  const q = useQuery({
+    queryKey: ["skills-catalog", search],
+    queryFn: () => unwrap(api.GET("/registry/skills", { params: { query: { q: search } } })),
+  });
+  return (
+    <TableCard
+      title="OCI & Golden Path Skills Catalog (L8)"
+      description="Verified skills available from configured OCI / filesystem registries and built-in ASAC templates."
+    >
+      <div className="border-b px-6 py-3">
+        <Input
+          placeholder="Search skills by name, template, or OCI ref…"
+          className="max-w-md"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+      {q.isPending ? (
+        <div className="p-6"><Skeleton className="h-32" /></div>
+      ) : !q.data || q.data.length === 0 ? (
+        <div className="p-6"><Empty>No matching skills found in catalog.</Empty></div>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="pl-6">Skill</TableHead>
+              <TableHead>Reference</TableHead>
+              <TableHead>Source</TableHead>
+              <TableHead className="hidden md:table-cell">Description</TableHead>
+              <TableHead className="pr-6 text-right">Integrity</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {q.data.map((s) => (
+              <TableRow key={s.ref}>
+                <TableCell className="pl-6 font-medium">{s.name}</TableCell>
+                <TableCell className="font-mono text-xs">{s.ref}</TableCell>
+                <TableCell><Badge variant="outline" className="font-mono text-[11px]">{s.source}</Badge></TableCell>
+                <TableCell className="hidden max-w-md truncate text-xs text-muted-foreground md:table-cell">{s.description}</TableCell>
+                <TableCell className="pr-6 text-right">
+                  {s.verified ? <StatusBadge state="ok">Verified</StatusBadge> : <StatusBadge state="wait">Unverified</StatusBadge>}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </TableCard>
   );
 }

@@ -18,8 +18,49 @@ import { StatusBadge } from "../components/StatusBadge";
 export function ProductsPage({ isAdmin, go }: { isAdmin: boolean; go: (to: string) => void }) {
   const qc = useQueryClient();
   const productsQ = useQuery({ queryKey: ["products"], queryFn: () => unwrap(api.GET("/products")) });
+  const projectsQ = useQuery({ queryKey: ["projects"], queryFn: () => unwrap(api.GET("/projects")) });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const activeId = selectedId ?? productsQ.data?.[0]?.id ?? null;
+
+  const [newProdOpen, setNewProdOpen] = useState(false);
+  const [prodId, setProdId] = useState("");
+  const [prodName, setProdName] = useState("");
+  const [prodDesc, setProdDesc] = useState("");
+  const [prodRepos, setProdRepos] = useState<Array<{ project_id: string; publishes: string; merge_after: string }>>([
+    { project_id: "", publishes: "", merge_after: "" },
+  ]);
+
+  const createProduct = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST("/products", {
+          body: {
+            id: prodId.trim(),
+            name: prodName.trim(),
+            description: prodDesc.trim(),
+            repos: prodRepos
+              .filter((r) => r.project_id.trim())
+              .map((r) => ({
+                project_id: r.project_id.trim(),
+                publishes: r.publishes.split(",").map((s) => s.trim()).filter(Boolean),
+                consumes: [],
+                merge_after: r.merge_after.split(",").map((s) => s.trim()).filter(Boolean),
+              })),
+            source_mode: "portal",
+          },
+          headers: csrfHeader(),
+        }),
+      ),
+    onSuccess: (created) => {
+      setNewProdOpen(false);
+      setProdId("");
+      setProdName("");
+      setProdDesc("");
+      setProdRepos([{ project_id: "", publishes: "", merge_after: "" }]);
+      setSelectedId(created.id);
+      void qc.invalidateQueries({ queryKey: ["products"] });
+    },
+  });
 
   const initsQ = useQuery({
     enabled: Boolean(activeId),
@@ -69,6 +110,84 @@ export function ProductsPage({ isAdmin, go }: { isAdmin: boolean; go: (to: strin
         title="Products & Multi-Repo Initiatives (L5)"
         description="Coordinate cross-repository waves, shared contracts, and merge_after locks across back-end and front-end repositories."
         badge={<Badge variant="secondary" className="gap-1"><Layers className="size-3" /> {products.length} products</Badge>}
+        actions={
+          isAdmin ? (
+            <Dialog open={newProdOpen} onOpenChange={setNewProdOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm" className="shadow-sm shadow-primary/25">
+                  <Plus className="size-3.5" /> New Product
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-xl">
+                <DialogHeader>
+                  <DialogTitle>Create Multi-Repo Product (L5)</DialogTitle>
+                  <DialogDescription>
+                    Group repositories into wave-ordered dependencies with shared contracts and merge_after locks.
+                  </DialogDescription>
+                </DialogHeader>
+                <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); createProduct.mutate(); }}>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field id="pr-id" label="Product ID">
+                      <Input id="pr-id" required pattern="[a-z][a-z0-9\-]{0,40}" className="font-mono" placeholder="checkout-suite" value={prodId} onChange={(e) => setProdId(e.target.value)} />
+                    </Field>
+                    <Field id="pr-name" label="Display name">
+                      <Input id="pr-name" required placeholder="Checkout Suite" value={prodName} onChange={(e) => setProdName(e.target.value)} />
+                    </Field>
+                  </div>
+                  <Field id="pr-desc" label="Description (optional)">
+                    <Input id="pr-desc" placeholder="Billing API + Web Front-end" value={prodDesc} onChange={(e) => setProdDesc(e.target.value)} />
+                  </Field>
+                  <div className="grid gap-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium">Repositories & wave dependencies</span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => setProdRepos([...prodRepos, { project_id: "", publishes: "", merge_after: "" }])}
+                      >
+                        <Plus className="size-3" /> Add repo
+                      </Button>
+                    </div>
+                    {prodRepos.map((row, idx) => (
+                      <div key={idx} className="grid gap-2 rounded-lg border bg-muted/20 p-2.5 sm:grid-cols-3">
+                        <select
+                          required
+                          className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs"
+                          value={row.project_id}
+                          onChange={(e) => setProdRepos(prodRepos.map((r, i) => (i === idx ? { ...r, project_id: e.target.value } : r)))}
+                        >
+                          <option value="">Select project…</option>
+                          {(projectsQ.data ?? []).map((p) => (
+                            <option key={p.id} value={p.id}>{p.id}</option>
+                          ))}
+                        </select>
+                        <Input
+                          className="h-8 font-mono text-xs"
+                          placeholder="publishes (e.g. openapi)"
+                          value={row.publishes}
+                          onChange={(e) => setProdRepos(prodRepos.map((r, i) => (i === idx ? { ...r, publishes: e.target.value } : r)))}
+                        />
+                        <Input
+                          className="h-8 font-mono text-xs"
+                          placeholder="merge_after (project ids)"
+                          value={row.merge_after}
+                          onChange={(e) => setProdRepos(prodRepos.map((r, i) => (i === idx ? { ...r, merge_after: e.target.value } : r)))}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  {createProduct.error && <ErrorAlert title="Could not create product">{createProduct.error.message}</ErrorAlert>}
+                  <DialogFooter>
+                    <Button type="button" variant="outline" onClick={() => setNewProdOpen(false)}>Cancel</Button>
+                    <Button type="submit" disabled={createProduct.isPending}>Create Product</Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+          ) : undefined
+        }
       />
 
       {productsQ.isError && <ErrorAlert title="Could not load products">{productsQ.error.message}</ErrorAlert>}

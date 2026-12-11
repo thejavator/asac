@@ -339,15 +339,58 @@ class OciRegistry:
             )
         return Resolved(entry.ref, entry.version, actual_digest, str(cache_path))
 
-    def search(self, query: str) -> list[str]:
+    def list_entries(self, query: str = "") -> list[RegistryEntry]:
         needle = query.strip().lower()
         index = self._load_index()
-        out: list[str] = []
+        out: list[RegistryEntry] = []
         for entry in index.entries.values():
             haystack = f"{entry.ref} {entry.kind} {entry.description}".lower()
             if not needle or needle in haystack:
-                out.append(entry.ref)
-        return sorted(out)
+                out.append(entry)
+        return sorted(out, key=lambda e: e.ref)
+
+    def search(self, query: str) -> list[str]:
+        return [e.ref for e in self.list_entries(query)]
+
+
+def verify_cosign(
+    oci_ref: str,
+    *,
+    key_path: Path | None = None,
+    certificate_identity: str | None = None,
+    certificate_oidc_issuer: str | None = None,
+    cosign: str | None = None,
+) -> bool:
+    """Verify an OCI artifact signature with ``cosign verify`` (fail-closed)."""
+    import subprocess
+
+    binary = cosign or shutil.which("cosign")
+    if not binary:
+        raise RegistryError("cosign binary not found on PATH; refusing unverified OCI artifact")
+    cmd = [binary, "verify"]
+    if key_path is not None:
+        cmd.extend(["--key", str(key_path)])
+    else:
+        if not certificate_identity or not certificate_oidc_issuer:
+            raise RegistryError(
+                "cosign keyless verification requires certificate_identity and "
+                "certificate_oidc_issuer"
+            )
+        cmd.extend(
+            [
+                "--certificate-identity",
+                certificate_identity,
+                "--certificate-oidc-issuer",
+                certificate_oidc_issuer,
+            ]
+        )
+    cmd.append(oci_ref)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)  # noqa: S603
+    if proc.returncode != 0:
+        raise RegistryError(
+            f"cosign verification failed for {oci_ref}: {proc.stderr.strip()[:200]}"
+        )
+    return True
 
 
 __all__ = [
@@ -355,4 +398,5 @@ __all__ = [
     "OCI_LAYER_MEDIA",
     "OCI_MANIFEST_MEDIA",
     "OciRegistry",
+    "verify_cosign",
 ]

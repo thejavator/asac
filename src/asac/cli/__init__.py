@@ -394,8 +394,39 @@ def apply(
             "--enqueue", help="Put the run in the job queue for `asac worker`; run nothing."
         ),
     ] = False,
+    remote: Annotated[
+        bool,
+        typer.Option("--remote", help="Start the run on a remote ASAC portal via HTTPS."),
+    ] = False,
+    portal: Annotated[
+        str | None, typer.Option("--portal", help="Remote portal URL (or ASAC_PORTAL_URL).")
+    ] = None,
+    project: Annotated[
+        str | None, typer.Option("--project", help="Project id on the remote portal.")
+    ] = None,
 ) -> None:
     """Execute a pipeline. Exits 2 at a gate (never waits unless --watch)."""
+    if remote:
+        from asac.cli.remote import RemoteError, RemotePortalClient
+
+        url = portal or os.environ.get("ASAC_PORTAL_URL")
+        pid = project or os.environ.get("ASAC_PROJECT")
+        if not url or not pid or not pipeline:
+            typer.echo(
+                "error: --remote requires --portal URL, --project ID, and --pipeline NAME",
+                err=True,
+            )
+            raise typer.Exit(EXIT_ERROR)
+        title = (request or "").splitlines()[0][:120] if request else ""
+        try:
+            res = RemotePortalClient(url).start_run(
+                pid, pipeline, request_title=title, request_body=request or ""
+            )
+        except RemoteError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
+        typer.echo(f"started remote run {res['run_id']} on {url} (project {pid})")
+        return
     if enqueue:
         if watch or resume is not None or reopen:
             typer.echo("error: --enqueue starts a new run: it cannot be combined with "
@@ -672,8 +703,44 @@ def run(
 def status(
     file: ManifestOpt = Path("asac.yaml"),
     run_id: Annotated[str | None, typer.Option("--run-id")] = None,
+    remote: Annotated[
+        bool, typer.Option("--remote", help="Query a remote ASAC portal via HTTPS.")
+    ] = False,
+    portal: Annotated[
+        str | None, typer.Option("--portal", help="Remote portal URL (or ASAC_PORTAL_URL).")
+    ] = None,
+    project: Annotated[
+        str | None, typer.Option("--project", help="Project id on the remote portal.")
+    ] = None,
 ) -> None:
     """Show runs, or the steps of one run."""
+    if remote:
+        from asac.cli.remote import RemoteError, RemotePortalClient
+
+        url = portal or os.environ.get("ASAC_PORTAL_URL")
+        pid = project or os.environ.get("ASAC_PROJECT")
+        if not url or not pid:
+            typer.echo("error: --remote requires --portal URL and --project ID", err=True)
+            raise typer.Exit(EXIT_ERROR)
+        cli = RemotePortalClient(url)
+        try:
+            if run_id is None:
+                runs = cli.list_runs(pid)
+                if not runs:
+                    typer.echo("no runs")
+                for r in runs:
+                    typer.echo(f"{r['run_id']}  {r['pipeline']:<12} {r['status']}")
+                return
+            detail = cli.get_run(pid, run_id)
+        except RemoteError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
+        r_obj = detail["run"]
+        typer.echo(f"{r_obj['run_id']}  {r_obj['pipeline']}  {r_obj['status']}")
+        for step in r_obj.get("steps", []):
+            typer.echo(f"  {step['id']:<14} {step['status']}")
+        return
+
     from asac.ports.state import NotFound
 
     store = store_for_path(file)
@@ -726,8 +793,35 @@ def approve(
     no_resume: Annotated[
         bool, typer.Option("--no-resume", help="Only record the decision.")
     ] = False,
+    remote: Annotated[
+        bool, typer.Option("--remote", help="Decide the gate on a remote ASAC portal via HTTPS.")
+    ] = False,
+    portal: Annotated[
+        str | None, typer.Option("--portal", help="Remote portal URL (or ASAC_PORTAL_URL).")
+    ] = None,
+    project: Annotated[
+        str | None, typer.Option("--project", help="Project id on the remote portal.")
+    ] = None,
 ) -> None:
     """Approve (or reject) a pending gate, then continue the run (unless --no-resume)."""
+    if remote:
+        from asac.cli.remote import RemoteError, RemotePortalClient
+
+        url = portal or os.environ.get("ASAC_PORTAL_URL")
+        pid = project or os.environ.get("ASAC_PROJECT")
+        if not url or not pid:
+            typer.echo("error: --remote requires --portal URL and --project ID", err=True)
+            raise typer.Exit(EXIT_ERROR)
+        try:
+            res = RemotePortalClient(url).decide_gate(
+                pid, gate_id, "reject" if reject else "approve", comment=comment or ""
+            )
+        except RemoteError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(EXIT_ERROR) from None
+        typer.echo(f"{gate_id}: {res['gate']['status']} ({res.get('resumed', '')})")
+        return
+
     from asac.engine.apply import Forbidden, decide_gate
     from asac.ports.state import GateError, NotFound, StateError
 
@@ -775,17 +869,28 @@ def submit(
 ) -> None:
     """Hand back the step you worked on. Its checks run; its evidence is recorded if they pass."""
     if remote:
+        import subprocess
+
         from asac.cli.remote import RemoteError, RemotePortalClient
 
         url = portal or os.environ.get("ASAC_PORTAL_URL")
         pid = project or os.environ.get("ASAC_PROJECT")
-        if not url or not pid or not sha:
+        resolved_sha = sha
+        if not resolved_sha:
+            done = subprocess.run(
+                ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+            )
+            if done.returncode == 0 and done.stdout.strip():
+                resolved_sha = done.stdout.strip()
+        if not url or not pid or not resolved_sha:
             typer.echo(
-                "error: --remote requires --portal URL, --project ID, and --sha COMMIT", err=True
+                "error: --remote requires --portal URL, --project ID, and --sha COMMIT "
+                "(or a git checkout with HEAD)",
+                err=True,
             )
             raise typer.Exit(EXIT_ERROR)
         try:
-            res = RemotePortalClient(url).submit_remote(pid, run_id, sha, note=note)
+            res = RemotePortalClient(url).submit_remote(pid, run_id, resolved_sha, note=note)
         except RemoteError as exc:
             typer.echo(f"error: {exc}", err=True)
             raise typer.Exit(EXIT_ERROR) from None
@@ -823,15 +928,24 @@ def login(
         str | None,
         typer.Option("--persona", help="Dev persona id when the portal runs with ASAC_ENV=dev."),
     ] = None,
+    timeout: Annotated[
+        float, typer.Option("--timeout", help="Seconds to wait for OIDC browser approval.")
+    ] = 300.0,
 ) -> None:
     """Authenticate the CLI to a remote ASAC portal (outbound only, R1)."""
     from asac.cli.remote import RemoteError, RemotePortalClient
 
-    if not persona:
-        typer.echo(f"Open {portal.rstrip('/')}/login in your browser to sign in via OIDC.")
-        return
+    cli = RemotePortalClient(portal)
     try:
-        prof = RemotePortalClient(portal).login_dev(persona)
+        if persona:
+            prof = cli.login_dev(persona)
+        else:
+            ch = cli.start_device_login()
+            typer.echo(f"Open {ch.verification_uri_complete} in your browser to sign in via OIDC.")
+            typer.echo(f"Confirmation code: {ch.user_code}")
+            prof = cli.poll_device_login(
+                ch.device_code, timeout=timeout, interval=float(ch.interval)
+            )
     except RemoteError as exc:
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(EXIT_ERROR) from None
@@ -847,8 +961,14 @@ def checkout(
     project: Annotated[
         str | None, typer.Option("--project", help="Project id (or ASAC_PROJECT).")
     ] = None,
+    exec_git: Annotated[
+        bool,
+        typer.Option("--exec", help="Run `git fetch origin <branch> && git checkout <branch>`."),
+    ] = False,
 ) -> None:
     """Take over a portal run in your local terminal/IDE (outbound pull under R1)."""
+    import subprocess
+
     from asac.cli.remote import RemoteError, RemotePortalClient
 
     url = portal or os.environ.get("ASAC_PORTAL_URL")
@@ -862,12 +982,44 @@ def checkout(
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(EXIT_ERROR) from None
     typer.echo(f"run {bundle['run_id']} ({bundle['pipeline']}) handed off to local CLI")
-    if bundle.get("branch"):
-        typer.echo(f"  git fetch origin {bundle['branch']} && git checkout {bundle['branch']}")
+    branch = bundle.get("branch")
+    if branch:
+        if exec_git:
+            subprocess.run(["git", "fetch", "origin", branch], check=True)  # noqa: S603, S607
+            subprocess.run(["git", "checkout", branch], check=True)  # noqa: S603, S607
+            typer.echo(f"checked out {branch}")
+        else:
+            typer.echo(f"  git fetch origin {branch} && git checkout {branch}")
     typer.echo(
         f"when done, push your commit and run:\n"
-        f"  asac submit {bundle['run_id']} --remote --portal {url} --project {pid} --sha <HEAD>"
+        f"  asac submit {bundle['run_id']} --remote --portal {url} --project {pid}"
     )
+
+
+@app.command()
+def deliver(
+    run_id: Annotated[str, typer.Argument(help="Completed run id to push and open a PR/MR for.")],
+    portal: Annotated[
+        str | None, typer.Option("--portal", help="Portal base URL (or ASAC_PORTAL_URL).")
+    ] = None,
+    project: Annotated[
+        str | None, typer.Option("--project", help="Project id (or ASAC_PROJECT).")
+    ] = None,
+) -> None:
+    """Trigger remote git push & PR/MR opening on a completed portal run."""
+    from asac.cli.remote import RemoteError, RemotePortalClient
+
+    url = portal or os.environ.get("ASAC_PORTAL_URL")
+    pid = project or os.environ.get("ASAC_PROJECT")
+    if not url or not pid:
+        typer.echo("error: deliver requires --portal URL and --project ID", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    try:
+        res = RemotePortalClient(url).deliver_run(pid, run_id)
+    except RemoteError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    typer.echo(f"delivery requested for {res['run_id']} on {url}")
 
 
 @evidence_app.command("show")

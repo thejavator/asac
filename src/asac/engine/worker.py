@@ -119,6 +119,7 @@ def execute_run_request(
     fallback_manifest: Path | None = None,
     runner: Runner | None = None,
     forge_override: Forge | None = None,
+    products: Any | None = None,
 ) -> Outcome:
     """Execute one ``RunRequest``, resolving its project dynamically when a registry is provided.
 
@@ -192,11 +193,58 @@ def execute_run_request(
                 clock.now_iso(),
                 detail=f"{req.request.source}:{req.request.key}:issue_opened",
             )
-        return execute(ctx, req.run_id)
+        outcome = execute(ctx, req.run_id)
+        if outcome.code == Exit.COMPLETED and proj_key:
+            _reconcile_product_initiatives(products, proj_key, req.run_id)
+        return outcome
     finally:
         close_s = getattr(run_store, "close", None)
         if callable(close_s):
             close_s()
+
+
+def _reconcile_product_initiatives(products: Any | None, project_id: str, run_id: str) -> None:
+    """Best-effort L5 reconciliation: unlock ``merge_after`` locks when a child run finishes."""
+    import contextlib
+
+    store = products
+    opened_locally = False
+    if store is None:
+        import os
+
+        if not (os.environ.get("ASAC_STATE_URL") or os.environ.get("ASAC_STATE_DIR")):
+            return
+        with contextlib.suppress(Exception):
+            from asac.adapters import open_products
+
+            base = Path(os.environ.get("ASAC_STATE_DIR", ".asac-state")) / "portal"
+            if os.environ.get("ASAC_STATE_URL") or (base / "portal-admin.db").is_file():
+                store = open_products(base)
+                opened_locally = True
+    if store is None:
+        return
+    try:
+        for prod in store.list_products():
+            if not any(r.project_id == project_id for r in prod.repos):
+                continue
+            for init in store.list_initiatives(prod.id):
+                if init.status == "completed":
+                    continue
+                for child in init.children:
+                    if child.project_id == project_id and child.status != "merged":
+                        with contextlib.suppress(Exception):
+                            store.record_child_merge(
+                                init.initiative_id, project_id, merged_sha=run_id
+                            )
+                            store.reconcile(init.initiative_id)
+    except Exception:
+        pass
+    finally:
+        if opened_locally:
+            close_p = getattr(store, "close", None)
+            if callable(close_p):
+                with contextlib.suppress(Exception):
+                    close_p()
 
 
 def enqueue_run(queue: JobQueue, request: RunRequest) -> int:
