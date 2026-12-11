@@ -4,10 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { api } from "../api/client";
 import { CostsPage } from "./Costs";
+import { DecisionRoom } from "./DecisionRoom";
 import { MemoryPage } from "./Memory";
 import { ProductsPage } from "./Products";
 import { RunDetailPage } from "./RunDetail";
 import { SpecStudioPage } from "./SpecStudio";
+import { buildExplorerItems, DeliverableExplorer } from "../components/DeliverableExplorer";
 
 function wrap(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -235,9 +237,65 @@ describe("Portal UI journeys (P0, P2 bis, P3)", () => {
     await waitFor(() => {
       expect(postSpy).toHaveBeenCalledWith(
         "/projects/{pid}/specs/{spec_id}/grill",
-        expect.objectContaining({ params: { path: { pid: "billing-api", spec_id: "spec_1" } } }),
+        expect.objectContaining({
+          params: { path: { pid: "billing-api", spec_id: "spec_1" } },
+          body: { mode: "grill" },
+        }),
       );
     });
+
+    fireEvent.click(screen.getByRole("button", { name: /Challenge spec/i }));
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith(
+        "/projects/{pid}/specs/{spec_id}/grill",
+        expect.objectContaining({
+          params: { path: { pid: "billing-api", spec_id: "spec_1" } },
+          body: { mode: "challenge" },
+        }),
+      );
+    });
+  });
+
+  it("DecisionRoom shows unified SDD Escalations and opens SpecStudio on click", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: [
+        {
+          kind: "spec_escalation",
+          gate_id: "spec_q2",
+          run_id: "spec_1",
+          step_id: "Q2",
+          type: "sdd_escalation",
+          role: "tech_lead",
+          status: "pending",
+          requested_at: "2026-12-11T12:00:00Z",
+          timeout_at: null,
+          decided_by: null,
+          decided_at: null,
+          comment: "Confirm rounding contract",
+          can_decide: true,
+          project_id: "billing-api",
+          project_name: "Billing API",
+          pipeline: "sdd",
+          urgency: "none",
+          checks: [],
+          files: [],
+          cost_usd: 0,
+          spec_id: "spec_1",
+          spec_title: "Tiered discounts",
+          question_id: "q2",
+          question_code: "Q2",
+          question_title: "VAT rounding layer",
+          escalated_by: "PO",
+        },
+      ],
+      response: new Response(),
+    } as never);
+    const go = vi.fn();
+    wrap(<DecisionRoom go={go} />);
+    expect(await screen.findByText("VAT rounding layer")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /SDD Escalations \(1\)/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Decide$/i }));
+    expect(go).toHaveBeenCalledWith("/p/billing-api/specs/spec_1?question=q2&from=inbox");
   });
 
   it("RunDetailPage transitions from skeleton to loaded data without hook-order crash (#310)", async () => {
@@ -288,5 +346,47 @@ describe("Portal UI journeys (P0, P2 bis, P3)", () => {
     wrap(<RunDetailPage pid="demo-day0" runId="run_bootstrap_spec_1" go={vi.fn()} />);
     expect((await screen.findAllByText("run_bootstrap_spec_1")).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("heading", { name: "bootstrap" })).toBeTruthy();
+  });
+
+  it("DeliverableExplorer groups files by folder, auto-selects, and renders review-output.txt as Markdown", async () => {
+    vi.spyOn(api, "GET").mockImplementation((path: string) => {
+      if (path === "/projects/{pid}/runs/{run_id}/files/content") {
+        return Promise.resolve({
+          data: { name: "app/main.py", size: 28, binary: false, truncated: false, content: "def main():\n    return 42\n" },
+          response: new Response(),
+        }) as never;
+      }
+      return Promise.resolve({
+        data: {
+          name: "review-output.txt",
+          size: 180,
+          binary: false,
+          truncated: false,
+          content: JSON.stringify({
+            type: "result",
+            is_error: false,
+            total_cost_usd: 0.05,
+            duration_ms: 4200,
+            num_turns: 2,
+            result: "# Review verdict\n\nAll tests are green.",
+          }),
+        },
+        response: new Response(),
+      }) as never;
+    });
+
+    const items = buildExplorerItems(
+      [{ path: "app/main.py", step_id: "scaffolding", change: "added", commit_sha: "a".repeat(40) }],
+      [{ name: "review-output.txt", step_id: "review", size: 180 }],
+      (n) => `/dl/${n}`,
+    );
+    wrap(<DeliverableExplorer pid="demo-day0" runId="r1" items={items} />);
+
+    // Auto-selects first file without needing to click a "View" button
+    expect(await screen.findByText("def main():")).toBeTruthy();
+    // Clicking review-output.txt renders the extracted Markdown report instead of raw JSON
+    fireEvent.click(screen.getByRole("option", { name: /review-output\.txt/i }));
+    expect(await screen.findByRole("heading", { name: "Review verdict" })).toBeTruthy();
+    expect(screen.getByText("All tests are green.")).toBeTruthy();
   });
 });

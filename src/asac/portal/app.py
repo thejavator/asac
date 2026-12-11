@@ -312,6 +312,7 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
                     close_q = getattr(queue, "close", None)
                     if callable(close_q):
                         close_q()
+                store.set_run_status(run_id, "running")
                 store.append_audit(run_id, "portal", "run.enqueued", _now(), detail=f"job={jid}")
                 return f"Run {run_id}: queued for worker (job {jid})"
             manifest = load_manifest(project.manifest)
@@ -386,6 +387,7 @@ def create_app(settings: PortalSettings, oidc_client: OidcClient | None = None) 
             sdd_memory=SqliteSddMemoryStore(session_db.parent / "portal-admin.db"),
             products=SqliteProductStore(session_db.parent / "portal-admin.db"),
             spec_griller=settings.spec_griller or LiveSpecGriller(harness=settings.harness),
+            enqueue_runs=settings.enqueue_runs,
             tracker=tracker_for,
             wiki=settings.wiki_factory
             or (lambda p: wiki_from_vars(FileVarsStore(p.manifest.parent / "asac.vars.yaml"))),

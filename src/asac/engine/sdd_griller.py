@@ -29,6 +29,7 @@ from asac.ports.gateway import ModelTarget
 from asac.templates.render import render_template
 
 GrillerMode = Literal["live_harness", "live_api", "deterministic_fallback"]
+GrillMode = Literal["grill", "challenge"]
 
 _IGNORED_DIRS = frozenset(
     {
@@ -80,9 +81,16 @@ class GrillQuestionDraft:
 
 
 @dataclass(frozen=True)
+class ResolvedQuestionDraft:
+    code: str
+    decision: str
+
+
+@dataclass(frozen=True)
 class GrillTurnResult:
     reply: str
     questions: tuple[GrillQuestionDraft, ...] = ()
+    resolved_questions: tuple[ResolvedQuestionDraft, ...] = ()
     intent_md: str | None = None
     spec_md: str | None = None
     plan_md: str | None = None
@@ -105,6 +113,7 @@ class SpecGriller(Protocol):
         approved_memory: list[MemoryProposal],
         user_message: str,
         is_initial: bool = False,
+        grill_mode: GrillMode = "grill",
     ) -> GrillTurnResult: ...
 
 
@@ -189,6 +198,7 @@ def build_grill_prompt(
     approved_memory: list[MemoryProposal],
     user_message: str,
     include_repo_snapshot: bool,
+    grill_mode: GrillMode = "grill",
 ) -> str:
     """Build the structured readonly SDD ``grill-me`` prompt for the AI analyst."""
     skills_section = _load_active_skills(project_root, session.active_skills)
@@ -237,13 +247,45 @@ def build_grill_prompt(
     if include_repo_snapshot:
         parts.extend(["", collect_repo_snapshot(project_root)])
 
+    mode_instructions = (
+        [
+            "## Mode: RED-TEAM CHALLENGE (Devil's Advocate)",
+            "Actively challenge the current SPEC.md, INTENT.md, and PLAN.md against the codebase:",
+            "- Hunt for hidden edge cases, security/validation gaps, backwards-compatibility risks,"
+            " and unverified assumptions.",
+            "- If you find real gaps, raise up to 1 critical new question (or up to 2 if strictly "
+            "independent) so the spec is reopened until resolved.",
+            "- If the spec is genuinely solid and no blocking gap remains, return `questions: []` "
+            "and confirm why.",
+        ]
+        if grill_mode == "challenge"
+        else [
+            "## Mode: SOCRATIC GRILL-ME (1 Question at a Time)",
+            "- Ask AT MOST ONE new question per turn (`questions` must have 0 or 1 item).",
+            "- Prioritize the most impactful unresolved branch for the current user.",
+            "- If a previous question is `escalated`, skip it asynchronously and ask the next "
+            "independent question (do not block on the escalated branch).",
+            "- Natural resolution: if the user's latest message gives a clear decision for an open "
+            'question (e.g. Q1), include `{"code": "Q1", "decision": "..."}` in '
+            "`resolved_questions` and ask the next question.",
+            "- Challenge/debate: if the user challenges a recommendation or asks a counter-question"
+            " without deciding yet, leave `resolved_questions: []`, debate constructively, and"
+            " keep the open question active.",
+        ]
+    )
+
     parts.extend(
         [
+            "",
+            *mode_instructions,
             "",
             "## Required Output Format",
             "Return ONLY a valid JSON object (no prose outside JSON) with this exact shape:",
             "{",
             '  "reply": "Concise analyst reply in user language referencing real repo files",',
+            '  "resolved_questions": [',
+            '    { "code": "Q1", "decision": "Clear summary of the user decision" }',
+            "  ],",
             '  "questions": [',
             "    {",
             f'      "code": "Q{next_idx}",',
@@ -260,7 +302,7 @@ def build_grill_prompt(
             "}",
             "Notes:",
             "- Only add NEW unresolved questions (do not duplicate existing question codes).",
-            "- Return an empty `questions` list when all ambiguities are resolved.",
+            "- Return `questions: []` when all ambiguities are resolved.",
             "- Every question `owner_role` must be either `product_owner` or `tech_lead`.",
         ]
     )
@@ -301,12 +343,15 @@ def _to_turn_result(
     tokens: int,
     provider: str,
     mode: GrillerMode,
+    max_questions: int = 1,
 ) -> GrillTurnResult:
     raw_qs = payload.get("questions") or []
     drafts: list[GrillQuestionDraft] = []
     next_num = len(existing_codes) + 1
     if isinstance(raw_qs, list):
         for item in raw_qs:
+            if len(drafts) >= max_questions:
+                break
             if not isinstance(item, dict):
                 continue
             code = str(item.get("code") or f"Q{next_num}").strip()
@@ -330,6 +375,16 @@ def _to_turn_result(
                     recommendation=str(item.get("recommendation") or "").strip(),
                 )
             )
+    resolved: list[ResolvedQuestionDraft] = []
+    raw_res = payload.get("resolved_questions") or []
+    if isinstance(raw_res, list):
+        for item in raw_res:
+            if not isinstance(item, dict):
+                continue
+            rc = str(item.get("code") or "").strip()
+            rd = str(item.get("decision") or "").strip()
+            if rc and rd:
+                resolved.append(ResolvedQuestionDraft(code=rc, decision=rd))
     reply = str(payload.get("reply") or "").strip() or "Spec analysis updated."
     intent_md = payload.get("intent_md")
     spec_md = payload.get("spec_md")
@@ -337,6 +392,7 @@ def _to_turn_result(
     return GrillTurnResult(
         reply=reply,
         questions=tuple(drafts),
+        resolved_questions=tuple(resolved),
         intent_md=str(intent_md) if isinstance(intent_md, str) and intent_md.strip() else None,
         spec_md=str(spec_md) if isinstance(spec_md, str) and spec_md.strip() else None,
         plan_md=str(plan_md) if isinstance(plan_md, str) and plan_md.strip() else None,
@@ -439,6 +495,7 @@ class LiveSpecGriller:
         prompt: str,
         target: ModelTarget | None,
         existing_codes: set[str],
+        max_questions: int = 1,
     ) -> GrillTurnResult:
         argv = [
             "claude",
@@ -474,6 +531,7 @@ class LiveSpecGriller:
             tokens=report.tokens,
             provider=target.provider if target else "claude-code",
             mode="live_harness",
+            max_questions=max_questions,
         )
 
     def _run_direct_api(
@@ -482,6 +540,7 @@ class LiveSpecGriller:
         prompt: str,
         target: ModelTarget | None,
         existing_codes: set[str],
+        max_questions: int = 1,
     ) -> GrillTurnResult:
         ant_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
         ant_auth = (
@@ -560,6 +619,7 @@ class LiveSpecGriller:
                     tokens=t_in + t_out,
                     provider=target.provider if target else "anthropic",
                     mode="live_api",
+                    max_questions=max_questions,
                 )
 
             api_key = oai_key or llm_key
@@ -606,6 +666,7 @@ class LiveSpecGriller:
                 tokens=t_in + t_out,
                 provider=target.provider if target else "openai",
                 mode="live_api",
+                max_questions=max_questions,
             )
         finally:
             if self._http_client is None:
@@ -623,6 +684,7 @@ class LiveSpecGriller:
         approved_memory: list[MemoryProposal],
         user_message: str,
         is_initial: bool = False,
+        grill_mode: GrillMode = "grill",
     ) -> GrillTurnResult:
         del manifest
         mode_pref = os.environ.get("ASAC_SPEC_GRILLER_MODE", "auto").strip().lower()
@@ -632,6 +694,7 @@ class LiveSpecGriller:
 
         target = self._resolve_target(vars_values)
         existing_codes = {q.code for q in questions}
+        max_q = 2 if grill_mode == "challenge" else 1
 
         has_api_key = bool(
             os.environ.get("ANTHROPIC_API_KEY", "").strip()
@@ -660,9 +723,13 @@ class LiveSpecGriller:
                     approved_memory=approved_memory,
                     user_message=user_message,
                     include_repo_snapshot=True,
+                    grill_mode=grill_mode,
                 )
                 return self._run_direct_api(
-                    prompt=prompt, target=target, existing_codes=set(existing_codes)
+                    prompt=prompt,
+                    target=target,
+                    existing_codes=set(existing_codes),
+                    max_questions=max_q,
                 )
             except Exception as exc:
                 errors.append(f"api: {exc}")
@@ -677,12 +744,14 @@ class LiveSpecGriller:
                     approved_memory=approved_memory,
                     user_message=user_message,
                     include_repo_snapshot=False,
+                    grill_mode=grill_mode,
                 )
                 return self._run_harness_claude(
                     project_root=project_root,
                     prompt=prompt,
                     target=target,
                     existing_codes=set(existing_codes),
+                    max_questions=max_q,
                 )
             except Exception as exc:
                 errors.append(f"claude: {exc}")
@@ -697,9 +766,13 @@ class LiveSpecGriller:
                     approved_memory=approved_memory,
                     user_message=user_message,
                     include_repo_snapshot=True,
+                    grill_mode=grill_mode,
                 )
                 return self._run_direct_api(
-                    prompt=prompt, target=target, existing_codes=set(existing_codes)
+                    prompt=prompt,
+                    target=target,
+                    existing_codes=set(existing_codes),
+                    max_questions=max_q,
                 )
             except Exception as exc:
                 errors.append(f"api: {exc}")
@@ -714,10 +787,12 @@ class LiveSpecGriller:
 
 
 __all__ = [
+    "GrillMode",
     "GrillQuestionDraft",
     "GrillTurnResult",
     "GrillerMode",
     "LiveSpecGriller",
+    "ResolvedQuestionDraft",
     "SpecGriller",
     "build_grill_prompt",
     "collect_repo_snapshot",

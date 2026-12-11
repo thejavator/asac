@@ -117,15 +117,23 @@ def test_autorun_under_the_sandbox_launches_the_tool_through_srt(
 def test_the_sandbox_is_off_by_default_and_on_when_asked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from asac.engine.runtime import _domains, _flag
+    from asac.engine.runtime import _as_bool, _domains, _flag
 
     monkeypatch.delenv("ASAC_SANDBOX", raising=False)
     assert _flag(None, False) is False  # not on by accident
     assert _flag("1", False) is True
+    assert _as_bool("false", True) is False
+    assert _as_bool("0", True) is False
+    assert _as_bool("true", False) is True
     assert _domains("api.example.com, other.example.com", {}) == (
         "api.example.com", "other.example.com",
     )  # fmt: skip
     assert _domains(None, {"sandbox_domains": ["a.example.com"]}) == ("a.example.com",)
+    # Portal Variables page stores strings in asac.vars.yaml; must not split char-by-char
+    assert _domains(None, {"sandbox_domains": "api.anthropic.com, proxy.corp.internal"}) == (
+        "api.anthropic.com",
+        "proxy.corp.internal",
+    )
     assert _domains(None, {}) == ()  # no domain listed: no network at all
 
 

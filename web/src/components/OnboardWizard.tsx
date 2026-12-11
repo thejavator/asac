@@ -20,7 +20,8 @@ export function OnboardWizard({ go }: { go: (to: string) => void }) {
   const [id, setId] = useState("");
   const [name, setName] = useState("");
   const [targetDir, setTargetDir] = useState("");
-  const [template, setTemplate] = useState("feature");
+  const [template, setTemplate] = useState("bootstrap");
+  const [executionMode, setExecutionMode] = useState<"auto" | "delegate" | "assist">("auto");
   const [team, setTeam] = useState("");
   const [repo, setRepo] = useState("");
 
@@ -40,6 +41,7 @@ export function OnboardWizard({ go }: { go: (to: string) => void }) {
             name,
             target_dir: targetDir,
             template,
+            execution_mode: executionMode,
             team: team || null,
             repo: repo || null,
             access: [],
@@ -139,9 +141,45 @@ export function OnboardWizard({ go }: { go: (to: string) => void }) {
             <Field id="ob-team" label="Team (optional)">
               <Input id="ob-team" placeholder="platform" value={team} onChange={(e) => setTeam(e.target.value)} />
             </Field>
-            <Field id="ob-repo" label="Repository URL (optional)">
+            <Field
+              id="ob-repo"
+              label="Repository URL (optional)"
+              hint="GitHub or GitLab URL auto-configures remote git delivery (deliver=true + ${vault.forge_token})."
+            >
               <Input id="ob-repo" placeholder="https://github.com/org/repo" value={repo} onChange={(e) => setRepo(e.target.value)} />
             </Field>
+            {mode === "create" && (
+              <Field
+                id="ob-exec-mode"
+                label="Execution mode"
+                hint="Auto picks Docker isolated (delegate) when running with a worker queue, or Local assist otherwise."
+                className="sm:col-span-2"
+              >
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ["auto", "Auto (recommended)"],
+                      ["delegate", "Docker isolated"],
+                      ["assist", "Local assisted"],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setExecutionMode(val)}
+                      className={cn(
+                        "rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors",
+                        executionMode === val
+                          ? "border-primary bg-primary/[0.08] text-primary"
+                          : "border-border bg-card text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            )}
           </div>
 
           <div className="grid gap-2">

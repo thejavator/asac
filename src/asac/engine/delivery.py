@@ -16,6 +16,7 @@ from asac.engine.run_state import RunState
 from asac.governance.digest import check_approval_freshness, mr_digest
 from asac.governance.floor import OrgFloor, effective_mode
 from asac.ports.forge import Conflict, ForgeError
+from asac.ports.forge import NotFound as ForgeNotFound
 from asac.ports.notifier import Notification, NotifyError
 from asac.ports.state import GateRecord, NotFound
 from asac.ports.tracker import TrackerError
@@ -172,6 +173,21 @@ def _publish_and_open_gate(ctx: Context, run_id: str, state: RunState) -> Outcom
 
     try:
         target = forge.default_branch()
+        # Day-0 empty remote repositories have no target branch yet: push the local base
+        # branch first so opening the bootstrap MR/PR succeeds against target.
+        with suppress(ForgeError):
+            try:
+                forge.head(target)
+            except ForgeNotFound:
+                base_sha = forge.push_branch(ctx.root, target)
+                store.append_audit(
+                    run_id,
+                    ctx.actor,
+                    "branch.pushed",
+                    now_iso(),
+                    MERGE_STEP,
+                    f"branch={target} sha={base_sha} (initialized remote base)",
+                )
         title, desc = _cr_title_and_body(ctx, run_id, state)
         cr = forge.open_change_request(branch, target, title, desc)
     except ForgeError as exc:

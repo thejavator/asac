@@ -191,7 +191,7 @@
     "/decisions": {
       "get": {
         "summary": "Decisions",
-        "description": "Pending gates of every visible project (or one), oldest first.\n\n``mine`` keeps only the gates the signed-in user's roles allow them to decide.",
+        "description": "Pending run gates and escalated SDD questions of visible projects, oldest first.\n\n``mine`` keeps only items the signed-in user's roles allow them to decide.",
         "operationId": "listDecisions",
         "parameters": [
           {
@@ -2292,7 +2292,7 @@
     "/projects/{pid}/specs/{spec_id}/grill": {
       "post": {
         "summary": "Regrill Spec",
-        "description": "Run an on-demand readonly AI grill-me round against the repo and approved memory.",
+        "description": "Run an on-demand readonly AI grill-me or Red-team challenge round (D5).",
         "operationId": "regrillSpec",
         "parameters": [
           {
@@ -2324,6 +2324,92 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SpecGrillIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/specs/{spec_id}/documents": {
+      "put": {
+        "summary": "Update Spec Documents",
+        "description": "Directly edit INTENT.md / SPEC.md / PLAN.md and recompute spec_sha256 if ready (D5).",
+        "operationId": "updateSpecDocuments",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "spec_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Spec Id"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecDocumentsIn"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2401,6 +2487,74 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{pid}/specs/{spec_id}/questions/{qid}/reopen": {
+      "post": {
+        "summary": "Reopen Spec Question",
+        "description": "Reopen a resolved question for challenge and invalidate spec_sha256 (D5).",
+        "operationId": "reopenSpecQuestion",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "spec_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Spec Id"
+            }
+          },
+          {
+            "name": "qid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Qid"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -5260,6 +5414,16 @@
             "title": "Template",
             "default": "feature"
           },
+          "execution_mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "delegate",
+              "assist"
+            ],
+            "title": "Execution Mode",
+            "default": "auto"
+          },
           "team": {
             "anyOf": [
               {
@@ -5575,6 +5739,15 @@
             ],
             "title": "Expires At"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "gate",
+              "spec_escalation"
+            ],
+            "title": "Kind",
+            "default": "gate"
+          },
           "project_id": {
             "type": "string",
             "title": "Project Id"
@@ -5646,6 +5819,72 @@
               }
             ],
             "title": "Agent Output"
+          },
+          "spec_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Id"
+          },
+          "spec_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Title"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          },
+          "question_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Code"
+          },
+          "question_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Title"
+          },
+          "escalated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalated By"
           }
         },
         "type": "object",
@@ -6177,6 +6416,11 @@
             "type": "array",
             "title": "Vault Refs",
             "default": []
+          },
+          "bootstrap_completed": {
+            "type": "boolean",
+            "title": "Bootstrap Completed",
+            "default": false
           }
         },
         "type": "object",
@@ -6856,6 +7100,28 @@
               }
             ]
           },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "delivery_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Note"
+          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/EvidenceOut"
@@ -7092,6 +7358,48 @@
         ],
         "title": "SpecDetailOut"
       },
+      "SpecDocumentsIn": {
+        "properties": {
+          "intent_md": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 65536
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent Md"
+          },
+          "spec_md": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 65536
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Md"
+          },
+          "plan_md": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 65536
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Md"
+          }
+        },
+        "type": "object",
+        "title": "SpecDocumentsIn"
+      },
       "SpecEscalateIn": {
         "properties": {
           "target_role": {
@@ -7100,10 +7408,30 @@
             "minLength": 1,
             "title": "Target Role",
             "default": "tech_lead"
+          },
+          "continue_grill": {
+            "type": "boolean",
+            "title": "Continue Grill",
+            "default": false
           }
         },
         "type": "object",
         "title": "SpecEscalateIn"
+      },
+      "SpecGrillIn": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "grill",
+              "challenge"
+            ],
+            "title": "Mode",
+            "default": "grill"
+          }
+        },
+        "type": "object",
+        "title": "SpecGrillIn"
       },
       "SpecLaunchIn": {
         "properties": {
@@ -7301,6 +7629,28 @@
               }
             ],
             "title": "Decided At"
+          },
+          "message_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Seq"
+          },
+          "escalated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalated By"
           }
         },
         "type": "object",
@@ -7322,6 +7672,11 @@
             "maxLength": 2000,
             "minLength": 1,
             "title": "Decision"
+          },
+          "continue_grill": {
+            "type": "boolean",
+            "title": "Continue Grill",
+            "default": false
           }
         },
         "type": "object",
@@ -8021,5 +8376,10 @@
         "title": "WorkspaceVaultRefOut"
       }
     }
-  }
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ]
 }

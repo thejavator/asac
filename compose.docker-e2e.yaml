@@ -34,6 +34,7 @@ services:
       ASAC_STATE_DIR: /state
       ASAC_PROJECT: ${ASAC_PROJECT_ID:-enterprise}
       ASAC_PORTAL_ENQUEUE: "1"
+      ASAC_DELIVER: ${ASAC_DELIVER:-}
       ASAC_VAULT_FORGE_TOKEN: ${ASAC_VAULT_FORGE_TOKEN:-}
       ASAC_VAULT_JIRA_TOKEN: ${ASAC_VAULT_JIRA_TOKEN:-}
       # Optionnel — active le grill-me IA readonly dans Spec Studio (via API ou asac-llm-proxy)
@@ -109,7 +110,6 @@ services:
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
       ANTHROPIC_AUTH_TOKEN: ${ANTHROPIC_AUTH_TOKEN:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
-      ASAC_DELIVER: ${ASAC_DELIVER:-}
     # Access to host docker.sock stays strictly inside the isolated worker (never in portal/daemon).
     # Rootful Docker uses 10001:10001 + group 0; rootless Podman on macOS maps host UID to 0:0.
     user: "${ASAC_WORKER_USER:-10001:10001}"

@@ -124,6 +124,7 @@ class Context:
     forge: Forge | None = None
     tracker: Tracker | None = None
     deliver: bool = False  # push branch, open MR/PR and wait for human merge gate when steps finish
+    delivery_error: str | None = None  # surfaced in audit if deliver=True but forge failed to load
     merge_role: str = "developer"  # role required on the human merge gate
     org_floor: OrgFloor | None = None
     project_profile: ProjectGateProfile | None = None
@@ -275,6 +276,14 @@ def execute(ctx: Context, run_id: str, only: str | None = None) -> Outcome:
     if all(ctx.store.get_step_status(run_id, s) == "completed" for s in pipe.steps):
         if ctx.deliver and ctx.forge is not None and only is None:
             return advance_delivery(ctx, run_id)
+        if ctx.deliver and ctx.forge is None and only is None:
+            _audit(
+                ctx,
+                run_id,
+                "delivery.skipped",
+                None,
+                ctx.delivery_error or "forge is not configured in asac.vars.yaml",
+            )
         ctx.store.set_run_status(run_id, "completed")
         _audit(ctx, run_id, "run.completed", None)
         return Outcome(Exit.COMPLETED, run_id, "completed")

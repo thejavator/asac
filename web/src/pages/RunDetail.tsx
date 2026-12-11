@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, ArrowRight, Check, CircleCheckBig, Eye, FileDown, GitCommitHorizontal,
-  Inbox, RotateCcw, ShieldAlert, ShieldCheck, Terminal, X,
+  ArrowLeft, ArrowRight, Check, CircleCheckBig, Eye, FileDown, GitBranch,
+  Inbox, Info, Loader2, RotateCcw, ShieldAlert, ShieldCheck, Terminal, X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, csrfHeader, unwrap } from "../api/client";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
@@ -22,12 +22,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { runState, stepLabel, stepState } from "@/lib/status";
 import { Field, FormActions } from "../components/app/Form";
-import { DeliverablePreview, type PreviewTarget } from "../components/DeliverablePreview";
+import { buildExplorerItems, DeliverableExplorer } from "../components/DeliverableExplorer";
+import { type PreviewTarget } from "../components/DeliverablePreview";
 import { Link } from "../components/Link";
 import { Markdown } from "../components/Markdown";
 import { PipelineFlow } from "../components/PipelineFlow";
 import { StatusBadge } from "../components/StatusBadge";
 import { TriggerLink } from "../components/TriggerLink";
+import { parseAgentOutput } from "../lib/agentOutput";
 
 const TABS = ["steps", "output", "deliverables", "hooks", "evidence", "audit"] as const;
 type Tab = (typeof TABS)[number];
@@ -38,11 +40,22 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
   const requestedGateId = params.get("gate");
   const inboxTarget = fromInbox === "project-inbox" ? `/p/${pid}/decisions` : "/decisions";
 
+  const [liveUntil, setLiveUntil] = useState<number>(0);
   const q = useQuery({
     queryKey: ["run", pid, runId],
     queryFn: () => unwrap(api.GET("/projects/{pid}/runs/{run_id}", { params: { path: { pid, run_id: runId } } })),
-    // a run that is working refreshes by itself; a finished or waiting one does not
-    refetchInterval: (query) => (query.state.data?.run.status === "running" ? 2000 : false),
+    // Poll live while running, during post-decision worker handoff, or when gate_waiting has 0 pending gates left.
+    refetchInterval: (query) => {
+      const d = query.state.data;
+      if (!d) return false;
+      const st = d.run.status;
+      if (st === "completed" || st === "killed") return false;
+      if (st === "running") return 1500;
+      const pendingCount = (d.gates ?? []).filter((g) => g.status === "pending").length;
+      if (st === "gate_waiting" && pendingCount === 0) return 1500;
+      if (Date.now() < liveUntil) return 1500;
+      return false;
+    },
   });
   const inboxQueue = useQuery({
     enabled: Boolean(fromInbox),
@@ -53,11 +66,19 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
   const qc = useQueryClient();
   const stop = useMutation({
     mutationFn: () => unwrap(api.POST("/projects/{pid}/runs/{run_id}/stop", { params: { path: { pid, run_id: runId } }, headers: csrfHeader() })),
-    onSuccess: () => qc.invalidateQueries(),
+    onSuccess: () => {
+      setLiveUntil(0);
+      void qc.invalidateQueries();
+    },
   });
   const resume = useMutation({
     mutationFn: () => unwrap(api.POST("/projects/{pid}/runs/{run_id}/resume", { params: { path: { pid, run_id: runId } }, headers: csrfHeader() })),
-    onSuccess: () => qc.invalidateQueries(),
+    onSuccess: () => {
+      setLiveUntil(Date.now() + 20_000);
+      void qc.invalidateQueries({ queryKey: ["run", pid, runId] });
+      void qc.invalidateQueries({ queryKey: ["runs", pid] });
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+    },
   });
   const takeover = useMutation({
     mutationFn: () => unwrap(api.POST("/projects/{pid}/runs/{run_id}/takeover", { params: { path: { pid, run_id: runId } }, headers: csrfHeader() })),
@@ -77,9 +98,21 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
       })),
     onSuccess: () => {
       setComment("");
-      void qc.invalidateQueries();
+      setSelectedGateId(null);
+      setPicked(undefined);
+      setLiveUntil(Date.now() + 20_000);
+      void qc.invalidateQueries({ queryKey: ["run", pid, runId] });
+      void qc.invalidateQueries({ queryKey: ["runs", pid] });
+      void qc.invalidateQueries({ queryKey: ["decisions"] });
+      void qc.invalidateQueries({ queryKey: ["projects"] });
     },
   });
+
+  // Clear the temporary post-decision polling window once the run settles on a new gate or finishes.
+  useEffect(() => {
+    const st = q.data?.run.status;
+    if (st === "completed" || st === "killed") setLiveUntil(0);
+  }, [q.data?.run.status]);
 
   const data = q.data;
   const outputs = useMemo(() => data?.audit.filter((a) => a.action === "runner.output") ?? [], [data]);
@@ -122,7 +155,23 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
   const verificationEvents = audit.filter((a) =>
     a.action.startsWith("integrity.") || a.action.startsWith("verify.") || a.action.startsWith("attest.") || a.action === "gate.stale",
   );
-  const live = run.status === "running" || run.status === "gate_waiting";
+  const isAdvancing =
+    run.status === "running" ||
+    (run.status === "gate_waiting" && pending === 0) ||
+    (liveUntil > Date.now() && run.status !== "completed" && run.status !== "killed" && pending === 0);
+
+  const allExplorerItems = buildExplorerItems(
+    committedFiles,
+    artifacts,
+    (name) => artifactHref(pid, run.run_id, name),
+  );
+  const stepExplorerItems = current
+    ? buildExplorerItems(
+        committedFiles.filter((f) => f.step_id === current),
+        artifacts.filter((a) => a.step_id === current),
+        (name) => artifactHref(pid, run.run_id, name),
+      )
+    : [];
   const problem = run.status === "failed" || run.status === "blocked";
 
   const label: Record<Tab, string> = { steps: "Steps", output: "Output", deliverables: "Deliverables", hooks: "Hooks", evidence: "Evidence", audit: "Audit" };
@@ -181,11 +230,27 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
           <p className="text-sm text-muted-foreground">
             {done} of {run.steps.length} steps done
             {pending > 0 && <> · <span className="font-medium text-foreground">{pending} decision{pending > 1 ? "s" : ""} waiting</span></>}
-            {run.status === "running" && <> · <span role="status">live, refreshing every 2 seconds</span></>}
+            {isAdvancing && (
+              <>
+                {" · "}
+                <span role="status" className="inline-flex items-center gap-1.5 font-medium text-primary">
+                  <Loader2 className="size-3.5 animate-spin" />
+                  live, refreshing automatically
+                </span>
+              </>
+            )}
           </p>
           <dl className="flex flex-wrap gap-2 text-sm">
             <Fact k="Run"><span className="font-mono">{run.run_id}</span></Fact>
             <Fact k="Pipeline">{run.pipeline}</Fact>
+            {data.branch && (
+              <Fact k="Branch">
+                <span className="inline-flex items-center gap-1 font-mono text-xs">
+                  <GitBranch className="size-3 text-muted-foreground" />
+                  {data.branch}
+                </span>
+              </Fact>
+            )}
             {data.trigger && <Fact k="Trigger"><TriggerLink trigger={data.trigger} /></Fact>}
             {data.request && (
               <Fact k={`Request (${data.request.source})`}>
@@ -236,7 +301,7 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
               {resume.isPending ? "Resuming…" : "Resume run"}
             </Button>
           )}
-          {live && (
+          {(run.status === "running" || run.status === "gate_waiting") && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button variant="destructive" disabled={stop.isPending}>Stop run</Button>
@@ -289,6 +354,19 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
         <Alert variant="destructive" role="alert">
           <AlertTitle>Could not stop the run</AlertTitle>
           <AlertDescription>{stop.error.message}</AlertDescription>
+        </Alert>
+      )}
+
+      {data.delivery_note && !data.change_request && (
+        <Alert className="border-border bg-muted/40">
+          <Info className="size-4 text-muted-foreground" />
+          <AlertTitle className="text-sm">Git remote delivery</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>{data.delivery_note}</span>
+            <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => go(`/p/${pid}/variables`)}>
+              Configure forge variables
+            </Button>
+          </AlertDescription>
         </Alert>
       )}
 
@@ -514,43 +592,22 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
                   : outputs.filter((o) => o.step_id === current).map((o) => <OutputBlock key={o.seq} detail={o.detail} />)}
               </StepSection>
 
-              <StepSection title="Files" icon={<FileDown className="size-4" />} empty="No file was stored by this step.">
-                {[
-                  ...committedFiles
-                    .filter((f) => f.step_id === current)
-                    .map((f) => (
-                      <div key={`${f.commit_sha}:${f.path}`} className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
-                        <Badge variant={f.change === "deleted" ? "destructive" : "secondary"} className="w-6 justify-center font-mono">
-                          {f.change === "added" ? "+" : f.change === "deleted" ? "−" : "~"}
-                        </Badge>
-                        <span className="font-mono font-medium break-all">{f.path}</span>
-                        <span className="font-mono text-xs text-muted-foreground">{f.commit_sha.slice(0, 12)}</span>
-                        {f.change !== "deleted" && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="ml-auto"
-                            onClick={() => setPreview({ kind: "file", sha: f.commit_sha, path: f.path })}
-                          >
-                            <Eye className="size-3.5" /> View
-                          </Button>
-                        )}
-                      </div>
-                    )),
-                  ...artifacts
-                    .filter((a) => a.step_id === current)
-                    .map((a) => (
-                      <ArtifactRow
-                        key={a.name}
-                        a={a}
-                        href={artifactHref(pid, run.run_id, a.name)}
-                        onView={() => setPreview({ kind: "artifact", name: a.name })}
-                      />
-                    )),
-                ]}
+              <StepSection title={`Files (${stepExplorerItems.length})`} icon={<FileDown className="size-4" />} empty="No file was stored by this step.">
+                {stepExplorerItems.length > 0
+                  ? [
+                      <DeliverableExplorer
+                        key={`step-files-${current}`}
+                        pid={pid}
+                        runId={run.run_id}
+                        items={stepExplorerItems}
+                        selectedTarget={preview}
+                        onSelectTarget={setPreview}
+                        showStepFilter={false}
+                        emptyMessage="No file was stored by this step."
+                      />,
+                    ]
+                  : []}
               </StepSection>
-              {preview && <DeliverablePreview pid={pid} runId={run.run_id} target={preview} onClose={() => setPreview(null)} />}
             </CardContent>
           </Card>
         </TabsContent>
@@ -583,94 +640,15 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
 
         {/* DELIVERABLES */}
         <TabsContent value="deliverables" className="grid gap-4">
-          {preview && (
-            <DeliverablePreview pid={pid} runId={run.run_id} target={preview} onClose={() => setPreview(null)} />
-          )}
-
-          <Card className="gap-0 overflow-hidden pb-0">
-            <CardHeader className="pb-4">
-              <CardTitle>Committed files</CardTitle>
-              <CardDescription>Files produced and committed by each step of this run.</CardDescription>
-            </CardHeader>
-            {committedFiles.length === 0 ? (
-              <CardContent className="pb-6"><Empty>No step commits recorded yet.</Empty></CardContent>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-6">File</TableHead>
-                    <TableHead>Step</TableHead>
-                    <TableHead>Change</TableHead>
-                    <TableHead className="hidden md:table-cell">Commit</TableHead>
-                    <TableHead className="pr-6 text-right">Content</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {committedFiles.map((f) => (
-                    <TableRow key={`${f.commit_sha}:${f.path}`}>
-                      <TableCell className="pl-6 font-mono text-xs font-medium break-all">{f.path}</TableCell>
-                      <TableCell>{f.step_id}</TableCell>
-                      <TableCell><Badge variant={f.change === "deleted" ? "destructive" : "secondary"}>{f.change}</Badge></TableCell>
-                      <TableCell className="hidden font-mono text-xs text-muted-foreground md:table-cell">{f.commit_sha.slice(0, 12)}</TableCell>
-                      <TableCell className="pr-6 text-right">
-                        {f.change !== "deleted" && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setPreview({ kind: "file", sha: f.commit_sha, path: f.path })}
-                          >
-                            <Eye className="size-3.5" /> View
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </Card>
-
-          <Card className="gap-0 overflow-hidden pb-0">
-            <CardHeader className="pb-4"><CardTitle>Stored artifacts</CardTitle><CardDescription>Request, logs, and files archived by this run.</CardDescription></CardHeader>
-            {artifacts.length === 0 ? <CardContent className="pb-6"><Empty>No artifacts were stored for this run.</Empty></CardContent> : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-6">File</TableHead>
-                    <TableHead>Step</TableHead>
-                    <TableHead>Size</TableHead>
-                    <TableHead className="hidden md:table-cell">SHA-256</TableHead>
-                    <TableHead className="pr-6 text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {artifacts.map((a) => (
-                    <TableRow key={a.name}>
-                      <TableCell className="pl-6 font-mono text-xs font-medium">{a.name}</TableCell>
-                      <TableCell>{a.step_id}</TableCell>
-                      <TableCell className="font-mono">{a.size.toLocaleString("en")} B</TableCell>
-                      <TableCell className="hidden font-mono text-muted-foreground md:table-cell">{a.sha256.slice(0, 16)}…</TableCell>
-                      <TableCell className="pr-6 text-right whitespace-nowrap">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="mr-2"
-                          onClick={() => setPreview({ kind: "artifact", name: a.name })}
-                        >
-                          <Eye className="size-3.5" /> View
-                        </Button>
-                        <Button asChild variant="ghost" size="sm">
-                          <a href={artifactHref(pid, run.run_id, a.name)} download>Download</a>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </Card>
+          <DeliverableExplorer
+            pid={pid}
+            runId={run.run_id}
+            items={allExplorerItems}
+            selectedTarget={preview}
+            onSelectTarget={setPreview}
+            showStepFilter
+            emptyMessage="No committed files or stored artifacts yet."
+          />
         </TabsContent>
 
         {/* HOOKS */}
@@ -851,24 +829,18 @@ function HookRow({ h, showStep }: { h: { seq: number; action: string; step_id?: 
 function OutputBlock({ detail }: { detail: string }) {
   const text = detail.split("\n").slice(1).join("\n");
   if (!text.trim()) return null;
+  const parsed = parseAgentOutput(text);
+  if (parsed.isReport) {
+    return (
+      <div className="max-h-96 overflow-auto rounded-lg border bg-card p-3">
+        <Markdown>{parsed.markdown}</Markdown>
+      </div>
+    );
+  }
   return (
     <pre tabIndex={0} className="max-h-72 overflow-auto rounded-lg border bg-muted/50 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
       {text}
     </pre>
-  );
-}
-
-function ArtifactRow({ a, href, onView }: { a: { name: string; size: number; sha256: string }; href: string; onView: () => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
-      <GitCommitHorizontal className="size-4 text-muted-foreground" />
-      <a className="font-mono font-medium underline-offset-4 hover:underline" href={href} download>{a.name}</a>
-      <span className="font-mono text-xs text-muted-foreground">{a.size.toLocaleString("en")} B</span>
-      <span className="font-mono text-xs text-muted-foreground">sha256:{a.sha256.slice(0, 12)}</span>
-      <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={onView}>
-        <Eye className="size-3.5" /> View
-      </Button>
-    </div>
   );
 }
 

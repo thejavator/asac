@@ -11,6 +11,7 @@ import binascii
 import csv
 import io
 import os
+import re
 import secrets
 import subprocess
 from collections.abc import Callable
@@ -59,7 +60,7 @@ from asac.engine.products import (
 from asac.engine.request import RequestError, RunRequestData, from_text
 from asac.engine.run_state import RunState
 from asac.engine.runtime import recorded_workspace
-from asac.engine.sdd_griller import SpecGriller
+from asac.engine.sdd_griller import GrillMode, SpecGriller
 from asac.governance.floor import (
     GateMode,
     GovernanceError,
@@ -227,6 +228,7 @@ class ProjectConfigOut(BaseModel):
     agents: list[AgentConfigOut]
     budgets: dict[str, Any] = {}
     vault_refs: list[VaultRefOut] = []
+    bootstrap_completed: bool = False
 
 
 class IntegrationSummaryOut(BaseModel):
@@ -279,6 +281,7 @@ class OnboardIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     target_dir: str = Field(default="", max_length=500)
     template: str = "feature"
+    execution_mode: Literal["auto", "delegate", "assist"] = "auto"
     team: str | None = Field(default=None, max_length=120)
     repo: str | None = Field(default=None, max_length=500)
     access: list[str] = []
@@ -335,10 +338,22 @@ class SpecMessageIn(BaseModel):
 
 class SpecResolveIn(BaseModel):
     decision: str = Field(min_length=1, max_length=2000)
+    continue_grill: bool = False
 
 
 class SpecEscalateIn(BaseModel):
     target_role: str = Field(default="tech_lead", min_length=1, max_length=60)
+    continue_grill: bool = False
+
+
+class SpecGrillIn(BaseModel):
+    mode: GrillMode = "grill"
+
+
+class SpecDocumentsIn(BaseModel):
+    intent_md: str | None = Field(default=None, max_length=65536)
+    spec_md: str | None = Field(default=None, max_length=65536)
+    plan_md: str | None = Field(default=None, max_length=65536)
 
 
 class SpecLaunchIn(BaseModel):
@@ -365,6 +380,8 @@ class SpecQuestionOut(BaseModel):
     decision: str | None = None
     decided_by: str | None = None
     decided_at: str | None = None
+    message_seq: int | None = None
+    escalated_by: str | None = None
 
 
 class SpecSessionOut(BaseModel):
@@ -571,6 +588,7 @@ class ChangedFileOut(BaseModel):
 
 
 class PendingDecision(GateOut):
+    kind: Literal["gate", "spec_escalation"] = "gate"
     project_id: str
     project_name: str
     pipeline: str = ""
@@ -581,6 +599,12 @@ class PendingDecision(GateOut):
     checks: list[CheckOut] = []
     files: list[ChangedFileOut] = []  # what the approved commit changed
     agent_output: str | None = None  # latest readable agent report/output for this step
+    spec_id: str | None = None
+    spec_title: str | None = None
+    question_id: str | None = None
+    question_code: str | None = None
+    question_title: str | None = None
+    escalated_by: str | None = None
 
 
 #: audit actions that mean something went wrong or needs a person (the Errors page)
@@ -679,6 +703,8 @@ class RunDetail(BaseModel):
     trigger: TriggerOut | None = None
     request: RequestOut | None = None
     change_request: ChangeRequestOut | None = None
+    branch: str | None = None
+    delivery_note: str | None = None
     evidence: list[EvidenceOut]
     gates: list[GateOut]
     audit: list[AuditOut]
@@ -927,6 +953,7 @@ class ApiDeps:
     sdd_memory: SqliteSddMemoryStore | None = None
     products: SqliteProductStore | None = None
     spec_griller: SpecGriller | None = None
+    enqueue_runs: bool = False
 
 
 def _problem(status: int, title: str, detail: str | None = None) -> JSONResponse:
@@ -1007,17 +1034,46 @@ def create_api(deps: ApiDeps) -> FastAPI:
     def user_roles(data: dict[str, Any]) -> set[str]:
         return set(data["user"]["roles"])
 
-    def run_out(store: StateStore, run_id: str, manifest_order: list[str] | None = None) -> RunOut:
+    def _delivery_flags(project: Project) -> tuple[bool, bool]:
+        plain_vars, _ = _project_vars(project)
+        has_forge = bool(plain_vars.get("forge_kind") and plain_vars.get("forge_repo"))
+        deliver_flag = str(plain_vars.get("deliver", "")).strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        ) or str(os.environ.get("ASAC_DELIVER", "")).strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+        return has_forge, deliver_flag
+
+    def run_out(
+        store: StateStore,
+        run_id: str,
+        manifest_order: list[str] | None = None,
+        *,
+        expect_merge: bool = False,
+    ) -> RunOut:
         rec = store.get_run(run_id)
         steps = store.list_steps(run_id)
-        order = manifest_order or list(steps)
-        ids = [s for s in order if s in steps] + [s for s in steps if s not in order]
+        order = list(manifest_order) if manifest_order else list(steps)
+        if (
+            expect_merge
+            and rec.status != "completed"
+            and "__merge" not in order
+            and "__merge" not in steps
+        ):
+            order.append("__merge")
+        ids = order + [s for s in steps if s not in order]
         return RunOut(
             run_id=rec.run_id,
             pipeline=rec.pipeline,
             status=rec.status,
             created_at=rec.created_at,
-            steps=[StepOut(id=s, status=steps[s]) for s in ids],
+            steps=[StepOut(id=s, status=steps.get(s, "pending")) for s in ids],
         )
 
     def gate_out(g: Any, roles: set[str]) -> GateOut:
@@ -1206,6 +1262,11 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 budgets = manifest.budgets.model_dump(exclude_none=True)
         except Exception:
             pass
+        bootstrap_completed = False
+        with suppress(Exception), deps.open_store(project) as store:
+            bootstrap_completed = any(
+                r.pipeline == "bootstrap" and r.status == "completed" for r in store.list_runs()
+            )
         return ProjectConfigOut(
             id=project.id,
             name=project.name,
@@ -1221,6 +1282,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
             agents=agents,
             budgets=budgets,
             vault_refs=vaults,
+            bootstrap_completed=bootstrap_completed,
         )
 
     @api.get("/costs", response_model=CostsOut, operation_id="getCosts")
@@ -1484,18 +1546,20 @@ def create_api(deps: ApiDeps) -> FastAPI:
     def decisions(
         request: Request, project: str | None = None, mine: bool = False
     ) -> list[PendingDecision]:
-        """Pending gates of every visible project (or one), oldest first.
+        """Pending run gates and escalated SDD questions of visible projects, oldest first.
 
-        ``mine`` keeps only the gates the signed-in user's roles allow them to decide.
+        ``mine`` keeps only items the signed-in user's roles allow them to decide.
         """
         _, data = deps.session(request)
         d = deps.directory()
         claims = user_roles(data)
         out: list[PendingDecision] = []
+        visible_projects: dict[str, tuple[Project, set[str]]] = {}
         for p in d.projects:
             if (project and p.id != project) or not deps.visible(p, d, claims):
                 continue
             roles = deps.roles_in(p, d, claims)
+            visible_projects[p.id] = (p, roles)
             try:
                 with deps.open_store(p) as store:
                     waiting = store.list_gates("pending")
@@ -1506,6 +1570,40 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 if mine and not base.can_decide:
                     continue
                 out.append(decision_item(p, g, base))
+        if deps.sdd_memory is not None and visible_projects:
+            for esc in deps.sdd_memory.list_escalated_questions(set(visible_projects)):
+                p, roles = visible_projects[esc.project_id]
+                q = esc.question
+                can_decide = bool((roles | claims) & {q.owner_role, "admin", "owner"})
+                if mine and not can_decide:
+                    continue
+                out.append(
+                    PendingDecision(
+                        kind="spec_escalation",
+                        gate_id=f"spec_{q.question_id}",
+                        run_id=q.spec_id,
+                        step_id=q.code,
+                        type="sdd_escalation",
+                        role=q.owner_role,
+                        status="pending",
+                        requested_at=esc.updated_at,
+                        timeout_at=None,
+                        decided_by=None,
+                        decided_at=None,
+                        comment=q.body,
+                        can_decide=can_decide,
+                        project_id=p.id,
+                        project_name=p.name,
+                        pipeline="sdd",
+                        urgency="none",
+                        spec_id=q.spec_id,
+                        spec_title=esc.spec_title,
+                        question_id=q.question_id,
+                        question_code=q.code,
+                        question_title=q.title,
+                        escalated_by=q.escalated_by,
+                    )
+                )
         return sorted(out, key=lambda x: x.requested_at)
 
     @api.get("/projects/{pid}/runs", response_model=RunPage, operation_id="listRuns")
@@ -1531,10 +1629,19 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 and (not needle or needle in r.run_id.lower() or needle in r.pipeline.lower())
             ]  # fmt: skip
             window = shown[offset : offset + limit]
+            has_forge, deliver_flag = _delivery_flags(project)
+            expect_merge = has_forge and deliver_flag
             items = []
             for r in window:
                 pipe = manifest.pipelines.get(r.pipeline)
-                items.append(run_out(store, r.run_id, topo_order(pipe.steps) if pipe else None))
+                items.append(
+                    run_out(
+                        store,
+                        r.run_id,
+                        topo_order(pipe.steps) if pipe else None,
+                        expect_merge=expect_merge,
+                    )
+                )
         more = offset + limit < len(shown)
         return RunPage(items=items, next_cursor=encode_cursor(offset + limit) if more else None)
 
@@ -1726,13 +1833,41 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 out_txt = agent_output_for_step(audit_rows, sid, sroot)
                 if out_txt:
                     step_outputs[sid] = out_txt
+            has_forge, deliver_flag = _delivery_flags(project)
+            run_out_obj = run_out(
+                store,
+                run_id,
+                topo_order(pipe.steps) if pipe else None,
+                expect_merge=has_forge and deliver_flag,
+            )
+            delivery_note: str | None = None
+            skipped = next(
+                (a.detail for a in reversed(audit_rows) if a.action == "delivery.skipped"),
+                None,
+            )
+            if skipped:
+                delivery_note = f"Delivery skipped: {skipped}"
+            elif run_out_obj.status == "completed" and rec_cr is None:
+                if not has_forge:
+                    delivery_note = (
+                        "Run kept on local git branch only. Set forge_kind, forge_repo, "
+                        "forge_token (${vault.forge_token}) and deliver=true in Project "
+                        "Variables to auto-push and open a PR/MR."
+                    )
+                elif not deliver_flag:
+                    delivery_note = (
+                        "Run kept on local git branch because deliver is disabled. "
+                        "Set deliver=true in Project Variables (or ASAC_DELIVER=1) to push."
+                    )
             return RunDetail(
                 artifacts=artifacts_of(project, run_id),
                 files=run_files_of(project, store, run_id, audit_rows, run_gates),
                 step_outputs=step_outputs,
                 spend=spend_of(audit_rows),
-                run=run_out(store, run_id, topo_order(pipe.steps) if pipe else None),
+                run=run_out_obj,
                 trigger=trigger_out(project, audit_rows),
+                branch=run_state.branch,
+                delivery_note=delivery_note,
                 request=(
                     RequestOut(
                         source=rec_req.source,
@@ -2390,6 +2525,93 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 f"Leave target_dir empty or use a writable shared path such as '{hint}'.",
             )
 
+        effective_exec_mode = (
+            ("delegate" if deps.enqueue_runs else "assist")
+            if body.execution_mode == "auto"
+            else body.execution_mode
+        )
+
+        def _apply_delegate_mode(manifest_text: str) -> str:
+            if effective_exec_mode != "delegate":
+                return manifest_text
+            raw = yaml.safe_load(manifest_text)
+            if not isinstance(raw, dict):
+                return manifest_text
+            pipes = raw.get("pipelines")
+            if isinstance(pipes, dict):
+                for pipe in pipes.values():
+                    steps = pipe.get("steps") if isinstance(pipe, dict) else None
+                    if not isinstance(steps, dict):
+                        continue
+                    for step in steps.values():
+                        if isinstance(step, dict) and step.get("mode", "assist") == "assist":
+                            step["mode"] = "delegate"
+                            step.setdefault("execution", {"runner": "docker", "fallback": "assist"})
+            return str(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
+
+        def _parse_forge_from_repo(raw_repo: str | None) -> dict[str, str] | None:
+            cleaned = (raw_repo or "").strip()
+            if not cleaned:
+                return None
+            # Handle SSH syntax: git@github.com:owner/repo.git
+            ssh_m = re.match(r"^git@([^:/]+):(.+?)(?:\.git)?/?$", cleaned)
+            if ssh_m:
+                host, path = ssh_m.group(1).lower(), ssh_m.group(2).strip("/")
+                remote_url = f"https://{host}/{path}.git"
+            else:
+                url = cleaned if "://" in cleaned else f"https://{cleaned}"
+                from urllib.parse import urlparse
+
+                parsed = urlparse(url)
+                host = (parsed.hostname or "").lower()
+                path = parsed.path.strip("/")
+                if path.endswith(".git"):
+                    path = path[:-4]
+                remote_url = f"https://{host}/{path}.git" if host and path else cleaned
+            if not host or "/" not in path:
+                return None
+            if "github" in host:
+                out: dict[str, str] = {
+                    "forge_kind": "github",
+                    "forge_repo": path,
+                    "remote_url": remote_url,
+                }
+                if host != "github.com":
+                    out["forge_api"] = f"https://{host}/api/v3"
+                return out
+            if "gitlab" in host:
+                out = {
+                    "forge_kind": "gitlab",
+                    "forge_repo": path,
+                    "remote_url": remote_url,
+                }
+                if host != "gitlab.com":
+                    out["forge_api"] = f"https://{host}/api/v4"
+                return out
+            return None
+
+        forge_cfg = _parse_forge_from_repo(body.repo)
+
+        def _ensure_vars_file(vars_file: Path) -> None:
+            existing: dict[str, Any] = {}
+            if vars_file.is_file():
+                with suppress(Exception):
+                    loaded = yaml.safe_load(vars_file.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        existing = dict(loaded)
+            existing.setdefault("tool", "claude-code")
+            if forge_cfg is not None:
+                existing.setdefault("deliver", True)
+                existing.setdefault("forge_kind", forge_cfg["forge_kind"])
+                existing.setdefault("forge_repo", forge_cfg["forge_repo"])
+                existing.setdefault("forge_token", "${vault.forge_token}")
+                if "forge_api" in forge_cfg:
+                    existing.setdefault("forge_api", forge_cfg["forge_api"])
+            vars_file.write_text(
+                yaml.safe_dump(existing, sort_keys=False, allow_unicode=True),
+                encoding="utf-8",
+            )
+
         if body.mode == "create":
             if manifest_file.exists():
                 raise HTTPException(409, f"asac.yaml already exists in {target}")
@@ -2397,12 +2619,19 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 target.mkdir(parents=True, exist_ok=True)
                 rendered = render_template(body.template, body.name)
                 for rel, content in rendered.items():
+                    if rel == "asac.yaml":
+                        content = _apply_delegate_mode(content)
                     dest = target / rel
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_text(content, encoding="utf-8")
                     if rel.endswith(".sh"):
                         dest.chmod(dest.stat().st_mode | 0o111)
                     files_created.append(rel)
+                gitignore = target / ".gitignore"
+                if not gitignore.exists():
+                    gitignore.write_text(".asac-state/\nasac.vars.yaml\n", encoding="utf-8")
+                    files_created.append(".gitignore")
+                _ensure_vars_file(target / "asac.vars.yaml")
             except OSError as exc:
                 raise _write_error(exc) from None
             if not (target / ".git").exists():
@@ -2421,6 +2650,14 @@ def create_api(deps: ApiDeps) -> FastAPI:
                         capture_output=True,
                         env=git_env,
                     )
+                    if forge_cfg is not None:
+                        subprocess.run(  # noqa: S603, S607
+                            ["git", "remote", "add", "origin", forge_cfg["remote_url"]],
+                            cwd=target,
+                            check=False,
+                            capture_output=True,
+                            env=git_env,
+                        )
                     subprocess.run(  # noqa: S603, S607
                         ["git", "add", "-A"],
                         cwd=target,
@@ -2442,6 +2679,8 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 try:
                     rendered = render_template(body.template, body.name)
                     for rel, content in rendered.items():
+                        if rel == "asac.yaml":
+                            content = _apply_delegate_mode(content)
                         dest = target / rel
                         if not dest.exists():
                             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -2451,6 +2690,9 @@ def create_api(deps: ApiDeps) -> FastAPI:
                             files_created.append(rel)
                 except OSError as exc:
                     raise _write_error(exc) from None
+            if forge_cfg is not None:
+                with suppress(OSError):
+                    _ensure_vars_file(target / "asac.vars.yaml")
 
         try:
             load_manifest(manifest_file)
@@ -2536,6 +2778,8 @@ def create_api(deps: ApiDeps) -> FastAPI:
                     decision=q.decision,
                     decided_by=q.decided_by,
                     decided_at=q.decided_at,
+                    message_seq=q.message_seq,
+                    escalated_by=q.escalated_by,
                 )
                 for q in qs
             ],
@@ -2665,6 +2909,8 @@ def create_api(deps: ApiDeps) -> FastAPI:
         *,
         who: str,
         is_initial: bool,
+        grill_mode: GrillMode = "grill",
+        resolver_roles: frozenset[str] = frozenset(),
     ) -> None:
         if deps.spec_griller is None:
             return
@@ -2691,6 +2937,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
             approved_memory=approved_memory,
             user_message=user_message,
             is_initial=is_initial,
+            grill_mode=grill_mode,
         )
         author = f"SDD Analyst (readonly · {turn.provider})"
         _sdd_store().apply_grill_turn(
@@ -2705,13 +2952,16 @@ def create_api(deps: ApiDeps) -> FastAPI:
             spec_md=turn.spec_md,
             plan_md=turn.plan_md,
             cost_usd=turn.cost_usd,
+            resolved_questions=tuple((r.code, r.decision) for r in turn.resolved_questions),
+            resolved_by=who if not is_initial else None,
+            resolver_roles=resolver_roles,
         )
         deps.admin.append_event(
             who,
             "spec.grilled",
             deps.now(),
-            f"{project.id}: {spec_id} mode={turn.mode} provider={turn.provider} "
-            f"tokens={turn.tokens} cost_usd={turn.cost_usd:.6f}",
+            f"{project.id}: {spec_id} mode={turn.mode} grill_mode={grill_mode} "
+            f"provider={turn.provider} tokens={turn.tokens} cost_usd={turn.cost_usd:.6f}",
         )
 
     @api.post(
@@ -2796,7 +3046,14 @@ def create_api(deps: ApiDeps) -> FastAPI:
             and body.intent_md is None
             and body.plan_md is None
         ):
-            _run_grill_turn(project, spec_id, body.content, who=who, is_initial=False)
+            _run_grill_turn(
+                project,
+                spec_id,
+                body.content,
+                who=who,
+                is_initial=False,
+                resolver_roles=frozenset(roles | user_roles(data)),
+            )
         refreshed = _sdd_store().get_spec(spec_id)
         assert refreshed is not None
         return _spec_detail_out(*refreshed)
@@ -2810,9 +3067,10 @@ def create_api(deps: ApiDeps) -> FastAPI:
         request: Request,
         pid: str,
         spec_id: str,
+        body: SpecGrillIn | None = None,
         x_csrf_token: str = Header(""),
     ) -> SpecDetailOut:
-        """Run an on-demand readonly AI grill-me round against the repo and approved memory."""
+        """Run an on-demand readonly AI grill-me or Red-team challenge round (D5)."""
         data, project, _, roles = deps.scope(request, pid)
         _require_csrf(data, x_csrf_token)
         if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
@@ -2820,14 +3078,62 @@ def create_api(deps: ApiDeps) -> FastAPI:
         detail = _sdd_store().get_spec(spec_id)
         if detail is None or detail[0].project_id != project.id:
             raise HTTPException(404, "unknown spec session")
+        mode: GrillMode = body.mode if body is not None else "grill"
+        prompt_msg = (
+            "Challenge this specification as devil's advocate: hunt for hidden edge cases, "
+            "validation/security gaps, or conflicts with existing repository code."
+            if mode == "challenge"
+            else "Review all resolved decisions, open questions, approved memory, and repo code; "
+            "surface any remaining ambiguity or update INTENT.md, SPEC.md, and PLAN.md."
+        )
         _run_grill_turn(
             project,
             spec_id,
-            "Review all resolved decisions, open questions, approved memory, and repo code; "
-            "surface any remaining ambiguity or update INTENT.md, SPEC.md, and PLAN.md.",
+            prompt_msg,
             who=who_of(request),
             is_initial=False,
+            grill_mode=mode,
+            resolver_roles=frozenset(roles | user_roles(data)),
         )
+        refreshed = _sdd_store().get_spec(spec_id)
+        assert refreshed is not None
+        return _spec_detail_out(*refreshed)
+
+    @api.put(
+        "/projects/{pid}/specs/{spec_id}/documents",
+        response_model=SpecDetailOut,
+        operation_id="updateSpecDocuments",
+    )
+    def update_spec_documents(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        body: SpecDocumentsIn,
+        x_csrf_token: str = Header(""),
+    ) -> SpecDetailOut:
+        """Directly edit INTENT.md / SPEC.md / PLAN.md and recompute spec_sha256 if ready (D5)."""
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot edit SDD documents")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        who = who_of(request)
+        try:
+            updated = _sdd_store().update_documents(
+                spec_id,
+                by=who,
+                at=deps.now(),
+                intent_md=body.intent_md,
+                spec_md=body.spec_md,
+                plan_md=body.plan_md,
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        if updated is None:
+            raise HTTPException(404, "unknown spec session")
+        deps.admin.append_event(who, "spec.document_edited", deps.now(), f"{project.id}: {spec_id}")
         refreshed = _sdd_store().get_spec(spec_id)
         assert refreshed is not None
         return _spec_detail_out(*refreshed)
@@ -2847,17 +3153,71 @@ def create_api(deps: ApiDeps) -> FastAPI:
     ) -> SpecDetailOut:
         data, project, _, roles = deps.scope(request, pid)
         _require_csrf(data, x_csrf_token)
-        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+        eff_roles = roles | user_roles(data)
+        if not (eff_roles & SPEC_CONTRIBUTORS):
             raise HTTPException(403, "read-only role cannot resolve SDD questions")
         detail = _sdd_store().get_spec(spec_id)
         if detail is None or detail[0].project_id != project.id:
             raise HTTPException(404, "unknown spec session")
+        existing_q = _sdd_store().get_question(spec_id, qid)
+        if existing_q is None:
+            raise HTTPException(404, "unknown question")
+        if existing_q.status == "escalated" and not (
+            eff_roles & {existing_q.owner_role, "admin", "owner"}
+        ):
+            raise HTTPException(
+                403, f"question {existing_q.code} is escalated to {existing_q.owner_role}"
+            )
         who = who_of(request)
         updated = _sdd_store().resolve_question(spec_id, qid, body.decision, who, deps.now())
         if updated is None:
             raise HTTPException(404, "unknown question")
         deps.admin.append_event(
             who, "spec.question_resolved", deps.now(), f"{project.id}: {spec_id}/{qid}"
+        )
+        if body.continue_grill and deps.spec_griller is not None:
+            _run_grill_turn(
+                project,
+                spec_id,
+                f"Decision recorded for {existing_q.code}: {body.decision}. "
+                "Ask the next single unresolved question if any remains, or confirm completion.",
+                who=who,
+                is_initial=False,
+                resolver_roles=frozenset(eff_roles),
+            )
+        refreshed = _sdd_store().get_spec(spec_id)
+        assert refreshed is not None
+        return _spec_detail_out(*refreshed)
+
+    @api.post(
+        "/projects/{pid}/specs/{spec_id}/questions/{qid}/reopen",
+        response_model=SpecDetailOut,
+        operation_id="reopenSpecQuestion",
+    )
+    def reopen_spec_question(
+        request: Request,
+        pid: str,
+        spec_id: str,
+        qid: str,
+        x_csrf_token: str = Header(""),
+    ) -> SpecDetailOut:
+        """Reopen a resolved question for challenge and invalidate spec_sha256 (D5)."""
+        data, project, _, roles = deps.scope(request, pid)
+        _require_csrf(data, x_csrf_token)
+        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+            raise HTTPException(403, "read-only role cannot reopen SDD questions")
+        detail = _sdd_store().get_spec(spec_id)
+        if detail is None or detail[0].project_id != project.id:
+            raise HTTPException(404, "unknown spec session")
+        who = who_of(request)
+        try:
+            updated = _sdd_store().reopen_question(spec_id, qid, who, deps.now())
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        if updated is None:
+            raise HTTPException(404, "unknown question")
+        deps.admin.append_event(
+            who, "spec.question_reopened", deps.now(), f"{project.id}: {spec_id}/{qid}"
         )
         refreshed = _sdd_store().get_spec(spec_id)
         assert refreshed is not None
@@ -2878,11 +3238,15 @@ def create_api(deps: ApiDeps) -> FastAPI:
     ) -> SpecDetailOut:
         data, project, _, roles = deps.scope(request, pid)
         _require_csrf(data, x_csrf_token)
-        if not ((roles | user_roles(data)) & SPEC_CONTRIBUTORS):
+        eff_roles = roles | user_roles(data)
+        if not (eff_roles & SPEC_CONTRIBUTORS):
             raise HTTPException(403, "read-only role cannot escalate SDD questions")
         detail = _sdd_store().get_spec(spec_id)
         if detail is None or detail[0].project_id != project.id:
             raise HTTPException(404, "unknown spec session")
+        existing_q = _sdd_store().get_question(spec_id, qid)
+        if existing_q is None:
+            raise HTTPException(404, "unknown question")
         who = who_of(request)
         updated = _sdd_store().escalate_question(spec_id, qid, body.target_role, who, deps.now())
         if updated is None:
@@ -2893,6 +3257,16 @@ def create_api(deps: ApiDeps) -> FastAPI:
             deps.now(),
             f"{project.id}: {spec_id}/{qid} -> {body.target_role}",
         )
+        if body.continue_grill and deps.spec_griller is not None:
+            _run_grill_turn(
+                project,
+                spec_id,
+                f"{existing_q.code} has been escalated asynchronously to {body.target_role}. "
+                "Skip that branch for now and ask the next single independent question if any.",
+                who=who,
+                is_initial=False,
+                resolver_roles=frozenset(eff_roles),
+            )
         refreshed = _sdd_store().get_spec(spec_id)
         assert refreshed is not None
         return _spec_detail_out(*refreshed)
