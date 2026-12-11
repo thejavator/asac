@@ -1034,17 +1034,46 @@ def create_api(deps: ApiDeps) -> FastAPI:
     def user_roles(data: dict[str, Any]) -> set[str]:
         return set(data["user"]["roles"])
 
-    def run_out(store: StateStore, run_id: str, manifest_order: list[str] | None = None) -> RunOut:
+    def _delivery_flags(project: Project) -> tuple[bool, bool]:
+        plain_vars, _ = _project_vars(project)
+        has_forge = bool(plain_vars.get("forge_kind") and plain_vars.get("forge_repo"))
+        deliver_flag = str(plain_vars.get("deliver", "")).strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        ) or str(os.environ.get("ASAC_DELIVER", "")).strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+        return has_forge, deliver_flag
+
+    def run_out(
+        store: StateStore,
+        run_id: str,
+        manifest_order: list[str] | None = None,
+        *,
+        expect_merge: bool = False,
+    ) -> RunOut:
         rec = store.get_run(run_id)
         steps = store.list_steps(run_id)
-        order = manifest_order or list(steps)
-        ids = [s for s in order if s in steps] + [s for s in steps if s not in order]
+        order = list(manifest_order) if manifest_order else list(steps)
+        if (
+            expect_merge
+            and rec.status != "completed"
+            and "__merge" not in order
+            and "__merge" not in steps
+        ):
+            order.append("__merge")
+        ids = order + [s for s in steps if s not in order]
         return RunOut(
             run_id=rec.run_id,
             pipeline=rec.pipeline,
             status=rec.status,
             created_at=rec.created_at,
-            steps=[StepOut(id=s, status=steps[s]) for s in ids],
+            steps=[StepOut(id=s, status=steps.get(s, "pending")) for s in ids],
         )
 
     def gate_out(g: Any, roles: set[str]) -> GateOut:
@@ -1600,10 +1629,19 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 and (not needle or needle in r.run_id.lower() or needle in r.pipeline.lower())
             ]  # fmt: skip
             window = shown[offset : offset + limit]
+            has_forge, deliver_flag = _delivery_flags(project)
+            expect_merge = has_forge and deliver_flag
             items = []
             for r in window:
                 pipe = manifest.pipelines.get(r.pipeline)
-                items.append(run_out(store, r.run_id, topo_order(pipe.steps) if pipe else None))
+                items.append(
+                    run_out(
+                        store,
+                        r.run_id,
+                        topo_order(pipe.steps) if pipe else None,
+                        expect_merge=expect_merge,
+                    )
+                )
         more = offset + limit < len(shown)
         return RunPage(items=items, next_cursor=encode_cursor(offset + limit) if more else None)
 
@@ -1795,7 +1833,13 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 out_txt = agent_output_for_step(audit_rows, sid, sroot)
                 if out_txt:
                     step_outputs[sid] = out_txt
-            run_out_obj = run_out(store, run_id, topo_order(pipe.steps) if pipe else None)
+            has_forge, deliver_flag = _delivery_flags(project)
+            run_out_obj = run_out(
+                store,
+                run_id,
+                topo_order(pipe.steps) if pipe else None,
+                expect_merge=has_forge and deliver_flag,
+            )
             delivery_note: str | None = None
             skipped = next(
                 (a.detail for a in reversed(audit_rows) if a.action == "delivery.skipped"),
@@ -1804,19 +1848,6 @@ def create_api(deps: ApiDeps) -> FastAPI:
             if skipped:
                 delivery_note = f"Delivery skipped: {skipped}"
             elif run_out_obj.status == "completed" and rec_cr is None:
-                plain_vars, _ = _project_vars(project)
-                has_forge = bool(plain_vars.get("forge_kind") and plain_vars.get("forge_repo"))
-                deliver_flag = str(plain_vars.get("deliver", "")).strip().lower() in (
-                    "1",
-                    "true",
-                    "yes",
-                    "on",
-                ) or str(os.environ.get("ASAC_DELIVER", "")).strip().lower() in (
-                    "1",
-                    "true",
-                    "yes",
-                    "on",
-                )
                 if not has_forge:
                     delivery_note = (
                         "Run kept on local git branch only. Set forge_kind, forge_repo, "

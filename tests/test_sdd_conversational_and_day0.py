@@ -454,6 +454,12 @@ def test_delivery_initializes_empty_remote_base_branch_and_run_detail_surfaces_d
     detail = client.get("/api/v1/projects/default/runs/run_local_done").json()
     assert detail["branch"] == "asac/run_local_done"
     assert detail["delivery_note"] and "forge_kind" in detail["delivery_note"]
+    # All declared pipeline steps appear upfront (including unstarted steps as pending)
+    step_ids = [s["id"] for s in detail["run"]["steps"]]
+    assert step_ids == list(manifest.pipelines["feature"].steps.keys()) or set(step_ids) == set(
+        manifest.pipelines["feature"].steps.keys()
+    )
+    assert all(s["status"] == "pending" for s in detail["run"]["steps"])
 
 
 def test_build_grill_prompt_switches_between_socratic_and_redteam_challenge(
