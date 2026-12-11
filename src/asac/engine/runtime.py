@@ -55,11 +55,27 @@ def resolve_harness_name(value: str, values: dict[str, Any]) -> str:
     return value
 
 
+def _as_bool(raw: Any, default: bool = False) -> bool:
+    """Parse YAML booleans AND string values written by the Portal Variables store."""
+    if raw is None or raw == "":
+        return default
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        low = raw.strip().lower()
+        if low in ("1", "true", "yes", "on"):
+            return True
+        if low in ("0", "false", "no", "off"):
+            return False
+        return default
+    return bool(raw)
+
+
 def _flag(env: str | None, default: bool) -> bool:
     """The environment variable, when set, overrides the vars file (1/true/yes or 0/false/no)."""
     if env is None or env == "":
         return default
-    return env.lower() in ("1", "true", "yes")
+    return _as_bool(env, default)
 
 
 def _retries(values: dict[str, Any]) -> int:
@@ -108,7 +124,7 @@ def make_context(
     deliver_on = (
         deliver
         if deliver is not None
-        else _flag(os.environ.get("ASAC_DELIVER"), bool(values.get("deliver", False)))
+        else _flag(os.environ.get("ASAC_DELIVER"), _as_bool(values.get("deliver"), False))
     )
     vars_store = FileVarsStore(root / "asac.vars.yaml")
     resolved_forge = forge
@@ -138,11 +154,11 @@ def make_context(
         root=root,
         manifest=manifest,
         state_dir=sdir,
-        autorun=_flag(os.environ.get("ASAC_AUTORUN"), bool(values.get("autorun", False))),
+        autorun=_flag(os.environ.get("ASAC_AUTORUN"), _as_bool(values.get("autorun"), False)),
         autorun_timeout=int(
             os.environ.get("ASAC_AUTORUN_TIMEOUT", values.get("autorun_timeout", 900))
         ),
-        sandbox=_flag(os.environ.get("ASAC_SANDBOX"), bool(values.get("sandbox", False))),
+        sandbox=_flag(os.environ.get("ASAC_SANDBOX"), _as_bool(values.get("sandbox"), False)),
         sandbox_domains=_domains(os.environ.get("ASAC_SANDBOX_DOMAINS"), values),
     )
     # One harness per (run, harness): mounted skills accumulate within a run, and a
@@ -208,7 +224,16 @@ def recorded_workspace(store: StateStore, run_id: str) -> Path | None:
 
 def _domains(env: str | None, values: dict[str, Any]) -> tuple[str, ...]:
     """Domains the sandboxed tool may reach: the model gateway, plus what the team lists."""
-    raw = env if env else ",".join(str(d) for d in values.get("sandbox_domains", []) or [])
+    if env:
+        raw = env
+    else:
+        val = values.get("sandbox_domains")
+        if isinstance(val, str):
+            raw = val
+        elif isinstance(val, (list, tuple)):
+            raw = ",".join(str(d) for d in val)
+        else:
+            raw = ""
     return tuple(d.strip() for d in raw.split(",") if d.strip())
 
 
@@ -216,9 +241,9 @@ def _isolation(harness_name: str | None, values: dict[str, Any]) -> bool:
     """Isolation is on for the real tools. ``ASAC_ISOLATE=0|1`` or ``isolate:`` overrides."""
     env = os.environ.get("ASAC_ISOLATE")
     if env is not None and env != "":
-        return env.lower() in ("1", "true", "yes")
+        return _as_bool(env, True)
     if "isolate" in values:
-        return bool(values["isolate"])
+        return _as_bool(values["isolate"], harness_name != "fake")
     return harness_name != "fake"
 
 
