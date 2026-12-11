@@ -484,28 +484,54 @@ class LiveSpecGriller:
         existing_codes: set[str],
     ) -> GrillTurnResult:
         ant_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        ant_auth = (
+            os.environ.get("ANTHROPIC_AUTH_TOKEN", "").strip()
+            or os.environ.get("ASAC_LLM_AUTH_TOKEN", "").strip()
+        )
         oai_key = os.environ.get("OPENAI_API_KEY", "").strip()
         llm_key = os.environ.get("ASAC_LLM_API_KEY", "").strip()
+        style = os.environ.get("ASAC_LLM_STYLE", "").strip().lower()
+        env_model = (
+            os.environ.get("ASAC_LLM_MODEL", "").strip()
+            or os.environ.get("ANTHROPIC_MODEL", "").strip()
+        )
+        effective_model = (target.model if target else "") or env_model
 
-        use_anthropic = bool(ant_key) and (
-            target is None or target.provider.lower() in ("anthropic", "claude")
+        target_is_non_anthropic = target is not None and target.provider.lower() not in (
+            "anthropic",
+            "claude",
+        )
+        use_anthropic = style == "anthropic" or (
+            style != "openai"
+            and not target_is_non_anthropic
+            and (
+                bool(ant_key or ant_auth)
+                or (target is not None and target.provider.lower() in ("anthropic", "claude"))
+                or effective_model.lower().startswith("claude")
+            )
+            and bool(ant_key or ant_auth or llm_key)
         )
         client = self._http_client or httpx.Client(timeout=self._timeout)
         try:
             if use_anthropic:
                 base = (
                     (target.base_url if target and target.base_url else "")
+                    or os.environ.get("ASAC_LLM_BASE_URL", "")
                     or os.environ.get("ANTHROPIC_BASE_URL", "")
                     or "https://api.anthropic.com"
                 ).rstrip("/")
-                model = target.model if target else "claude-sonnet-4-6"
+                model = effective_model or "claude-sonnet-4-6"
+                headers: dict[str, str] = {
+                    "anthropic-version": "2023-06-01",
+                    "content-type": "application/json",
+                }
+                if ant_auth:
+                    headers["authorization"] = f"Bearer {ant_auth}"
+                else:
+                    headers["x-api-key"] = ant_key or llm_key
                 resp = client.post(
                     f"{base}/v1/messages",
-                    headers={
-                        "x-api-key": ant_key,
-                        "anthropic-version": "2023-06-01",
-                        "content-type": "application/json",
-                    },
+                    headers=headers,
                     json={
                         "model": model,
                         "max_tokens": 2048,
@@ -545,7 +571,7 @@ class LiveSpecGriller:
                 or os.environ.get("OPENAI_BASE_URL", "")
                 or "https://api.openai.com"
             ).rstrip("/")
-            model = target.model if target else "gpt-4o"
+            model = effective_model or "gpt-4o"
             resp = client.post(
                 f"{base}/v1/chat/completions",
                 headers={
@@ -609,8 +635,10 @@ class LiveSpecGriller:
 
         has_api_key = bool(
             os.environ.get("ANTHROPIC_API_KEY", "").strip()
+            or os.environ.get("ANTHROPIC_AUTH_TOKEN", "").strip()
             or os.environ.get("OPENAI_API_KEY", "").strip()
             or os.environ.get("ASAC_LLM_API_KEY", "").strip()
+            or os.environ.get("ASAC_LLM_AUTH_TOKEN", "").strip()
         )
         can_claude = (
             mode_pref in ("auto", "harness")

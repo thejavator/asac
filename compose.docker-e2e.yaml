@@ -12,7 +12,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U asac"]
+      test: [ "CMD-SHELL", "pg_isready -U asac" ]
       interval: 3s
       retries: 15
 
@@ -38,8 +38,11 @@ services:
       ASAC_VAULT_JIRA_TOKEN: ${ASAC_VAULT_JIRA_TOKEN:-}
       # Optionnel — active le grill-me IA readonly dans Spec Studio (via API ou asac-llm-proxy)
       ASAC_SPEC_GRILLER_MODE: ${ASAC_SPEC_GRILLER_MODE:-auto}
-      ASAC_LLM_BASE_URL: ${ASAC_LLM_BASE_URL:-}
+      ASAC_LLM_BASE_URL: ${ASAC_LLM_BASE_URL:-${ANTHROPIC_BASE_URL:-}}
       ASAC_LLM_API_KEY: ${ASAC_LLM_API_KEY:-}
+      ASAC_LLM_AUTH_TOKEN: ${ASAC_LLM_AUTH_TOKEN:-${ANTHROPIC_AUTH_TOKEN:-}}
+      ASAC_LLM_MODEL: ${ASAC_LLM_MODEL:-${ANTHROPIC_MODEL:-}}
+      ASAC_LLM_STYLE: ${ASAC_LLM_STYLE:-}
     volumes:
       - ${ASAC_PROJECT_DIR:?set ASAC_PROJECT_DIR to your git repo}:/project:ro
       - ${ASAC_HOST_STATE_DIR:?set ASAC_HOST_STATE_DIR to a writable host folder}:/state
@@ -49,9 +52,9 @@ services:
       postgres:
         condition: service_healthy
     read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    tmpfs: [ /tmp ]
+    cap_drop: [ ALL ]
+    security_opt: [ "no-new-privileges:true" ]
 
   daemon:
     build:
@@ -77,9 +80,9 @@ services:
       postgres:
         condition: service_healthy
     read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    tmpfs: [ /tmp ]
+    cap_drop: [ ALL ]
+    security_opt: [ "no-new-privileges:true" ]
 
   worker:
     build:
@@ -119,15 +122,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    cap_drop: [ALL]
+    cap_drop: [ ALL ]
     security_opt:
       - "no-new-privileges:true"
-      - "label=disable"  # required on SELinux / Podman Machine VM so worker can dial docker.sock
+      - "label=disable" # required on SELinux / Podman Machine VM so worker can dial docker.sock
 
   # Optionnel (Phase 5) : sidecar gouverné asac-llm-proxy (tokens éphémères, DLP, budget HTTP 429)
   # Démarrer avec : docker compose -f compose.docker-e2e.yaml --profile proxy up --build -d
   proxy:
-    profiles: ["proxy"]
+    profiles: [ "proxy" ]
     build:
       context: .
       target: runtime
@@ -141,9 +144,9 @@ services:
     ports:
       - "127.0.0.1:${ASAC_PROXY_PORT:-8095}:8095"
     read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    tmpfs: [ /tmp ]
+    cap_drop: [ ALL ]
+    security_opt: [ "no-new-privileges:true" ]
 
 volumes:
   pgdata: {}

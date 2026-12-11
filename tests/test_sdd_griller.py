@@ -125,9 +125,22 @@ def test_live_griller_anthropic_api_and_openai_gateway(
             },
         )
 
+    for var in (
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_MODEL",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "ASAC_LLM_API_KEY",
+        "ASAC_LLM_AUTH_TOKEN",
+        "ASAC_LLM_BASE_URL",
+        "ASAC_LLM_MODEL",
+        "ASAC_LLM_STYLE",
+    ):
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("ASAC_SPEC_GRILLER_MODE", "api")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-ant-key")
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     ant_client = httpx.Client(transport=httpx.MockTransport(ant_handler))
     griller = LiveSpecGriller(http_client=ant_client)
     res = griller.run_turn(
@@ -192,6 +205,42 @@ def test_live_griller_anthropic_api_and_openai_gateway(
     assert res_oai.mode == "live_api"
     assert res_oai.provider == "mistral"
     assert res_oai.reply == "DSI gateway ok"
+
+    # 3. Enterprise Anthropic-compatible gateway via ASAC_LLM_BASE_URL + ASAC_LLM_AUTH_TOKEN
+    def bearer_ant_handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "https://enterprise-ai.internal/v1/messages"
+        assert request.headers["authorization"] == "Bearer gw-bearer-tok"
+        body = json.loads(request.content.decode("utf-8"))
+        assert body["model"] == "claude-advantage-assist"
+        return httpx.Response(
+            200,
+            json={
+                "content": [{"type": "text", "text": json.dumps({"reply": "Enterprise GW ok"})}],
+                "usage": {"input_tokens": 200, "output_tokens": 50},
+            },
+        )
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("ASAC_SPEC_GRILLER_MODE", "auto")
+    monkeypatch.setenv("ASAC_LLM_BASE_URL", "https://enterprise-ai.internal")
+    monkeypatch.setenv("ASAC_LLM_AUTH_TOKEN", "gw-bearer-tok")
+    monkeypatch.setenv("ASAC_LLM_MODEL", "claude-advantage-assist")
+    monkeypatch.setattr("shutil.which", lambda _: None)
+    gw_client = httpx.Client(transport=httpx.MockTransport(bearer_ant_handler))
+    res_gw = LiveSpecGriller(http_client=gw_client).run_turn(
+        project_root=sandbox_project,
+        manifest=manifest,
+        vars_values={},
+        session=_dummy_session(),
+        messages=[],
+        questions=[],
+        approved_memory=[],
+        user_message="Check enterprise gateway",
+    )
+    gw_client.close()
+    assert res_gw.mode == "live_api"
+    assert res_gw.reply == "Enterprise GW ok"
 
 
 def test_live_griller_claude_cli_uses_readonly_plan_mode(
