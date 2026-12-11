@@ -9,6 +9,7 @@ import { MemoryPage } from "./Memory";
 import { ProductsPage } from "./Products";
 import { RunDetailPage } from "./RunDetail";
 import { SpecStudioPage } from "./SpecStudio";
+import { buildExplorerItems, DeliverableExplorer } from "../components/DeliverableExplorer";
 
 function wrap(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -345,5 +346,47 @@ describe("Portal UI journeys (P0, P2 bis, P3)", () => {
     wrap(<RunDetailPage pid="demo-day0" runId="run_bootstrap_spec_1" go={vi.fn()} />);
     expect((await screen.findAllByText("run_bootstrap_spec_1")).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("heading", { name: "bootstrap" })).toBeTruthy();
+  });
+
+  it("DeliverableExplorer groups files by folder, auto-selects, and renders review-output.txt as Markdown", async () => {
+    vi.spyOn(api, "GET").mockImplementation((path: string) => {
+      if (path === "/projects/{pid}/runs/{run_id}/files/content") {
+        return Promise.resolve({
+          data: { name: "app/main.py", size: 28, binary: false, truncated: false, content: "def main():\n    return 42\n" },
+          response: new Response(),
+        }) as never;
+      }
+      return Promise.resolve({
+        data: {
+          name: "review-output.txt",
+          size: 180,
+          binary: false,
+          truncated: false,
+          content: JSON.stringify({
+            type: "result",
+            is_error: false,
+            total_cost_usd: 0.05,
+            duration_ms: 4200,
+            num_turns: 2,
+            result: "# Review verdict\n\nAll tests are green.",
+          }),
+        },
+        response: new Response(),
+      }) as never;
+    });
+
+    const items = buildExplorerItems(
+      [{ path: "app/main.py", step_id: "scaffolding", change: "added", commit_sha: "a".repeat(40) }],
+      [{ name: "review-output.txt", step_id: "review", size: 180 }],
+      (n) => `/dl/${n}`,
+    );
+    wrap(<DeliverableExplorer pid="demo-day0" runId="r1" items={items} />);
+
+    // Auto-selects first file without needing to click a "View" button
+    expect(await screen.findByText("def main():")).toBeTruthy();
+    // Clicking review-output.txt renders the extracted Markdown report instead of raw JSON
+    fireEvent.click(screen.getByRole("option", { name: /review-output\.txt/i }));
+    expect(await screen.findByRole("heading", { name: "Review verdict" })).toBeTruthy();
+    expect(screen.getByText("All tests are green.")).toBeTruthy();
   });
 });

@@ -336,6 +336,125 @@ def test_day0_bootstrap_template_includes_day_n_pipelines_and_docker_delegate_mo
     assert set(cfg["pipelines"]) == {"bootstrap", "feature", "bugfix-tdd"}
     assert cfg["bootstrap_completed"] is False
 
+    # 3. Onboarding with a GitHub repo URL auto-configures deliver=true + forge vars + git remote
+    ob_gh = client.post(
+        "/api/v1/projects/onboard",
+        json={
+            "mode": "create",
+            "id": "demo-gh",
+            "name": "Demo GitHub",
+            "target_dir": "",
+            "repo": "https://github.com/acme/demo-gh",
+            "template": "bootstrap",
+            "execution_mode": "auto",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert ob_gh.status_code == 201, ob_gh.text
+    vars_txt = (state_dir / "projects" / "demo-gh" / "asac.vars.yaml").read_text(encoding="utf-8")
+    assert "deliver: true" in vars_txt
+    assert "forge_kind: github" in vars_txt
+    assert "forge_repo: acme/demo-gh" in vars_txt
+    assert "forge_token: ${vault.forge_token}" in vars_txt
+
+
+def test_delivery_initializes_empty_remote_base_branch_and_run_detail_surfaces_delivery_note(
+    sandbox_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from asac.engine.apply import Context, Exit, create_run
+    from asac.engine.delivery import advance_delivery
+    from asac.engine.runtime import open_store
+    from asac.ports.forge import Author, Capabilities, ChangeRequest
+    from asac.ports.forge import NotFound as ForgeNotFound
+
+    pushed: list[str] = []
+
+    class EmptyRemoteForge:
+        repo = "acme/day0-empty"
+
+        def capabilities(self) -> Capabilities:
+            return Capabilities(change_requests=True, members=False, webhooks=False)
+
+        def default_branch(self) -> str:
+            return "main"
+
+        def head(self, branch: str) -> str:
+            if branch == "main" and "main" not in pushed:
+                raise ForgeNotFound("empty remote repo")
+            return "a" * 40
+
+        def push_branch(self, repo_dir: Path, branch: str) -> str:
+            pushed.append(branch)
+            return "a" * 40 if branch == "main" else "b" * 40
+
+        def open_change_request(
+            self, source: str, target: str, title: str, body: str
+        ) -> ChangeRequest:
+            assert "main" in pushed, "empty remote base branch must be pushed before opening PR"
+            return ChangeRequest(
+                "1",
+                "https://github.com/acme/day0-empty/pull/1",
+                source,
+                target,
+                "open",
+                Author("asac", "ASAC"),
+            )
+
+    manifest = load_manifest(sandbox_project / "asac.yaml")
+    with open_store(sandbox_project) as store:
+        ctx = Context(
+            manifest=manifest,
+            pipeline_name="feature",
+            store=store,
+            harness_for=lambda _a, _r="": None,  # type: ignore[arg-type, return-value]
+            root=sandbox_project,
+            forge=EmptyRemoteForge(),  # type: ignore[arg-type]
+            deliver=True,
+        )
+        create_run(ctx, "run_day0_empty")
+        store.append_audit(
+            "run_day0_empty",
+            "cli",
+            "workspace.created",
+            "2026-12-11T12:00:00Z",
+            detail=f"branch=asac/run_day0_empty base={'a' * 40} path={sandbox_project}",
+        )
+        out = advance_delivery(ctx, "run_day0_empty")
+        assert out.code == Exit.WAITING
+        assert pushed == ["asac/run_day0_empty", "main"]
+
+    # Portal RunDetail exposes branch + delivery_note when completed without remote PR
+    monkeypatch.setenv("ASAC_ENV", "dev")
+    settings = PortalSettings(
+        data_dir=seed_single(tmp_path / "portal-note", sandbox_project / "asac.yaml"),
+        dev_personas=PERSONAS,
+        harness="fake",
+        secure_cookie=False,
+        enqueue_runs=True,
+    )
+    client = TestClient(create_app(settings), follow_redirects=False)
+    assert client.get("/login?persona=tl").status_code == 303
+    with open_store(sandbox_project, "default") as store:
+        ctx2 = Context(
+            manifest=manifest,
+            pipeline_name="feature",
+            store=store,
+            harness_for=lambda _a, _r="": None,  # type: ignore[arg-type, return-value]
+            root=sandbox_project,
+        )
+        create_run(ctx2, "run_local_done")
+        store.append_audit(
+            "run_local_done",
+            "cli",
+            "workspace.created",
+            "2026-12-11T12:00:00Z",
+            detail=f"branch=asac/run_local_done base={'a' * 40} path={sandbox_project}",
+        )
+        store.set_run_status("run_local_done", "completed")
+    detail = client.get("/api/v1/projects/default/runs/run_local_done").json()
+    assert detail["branch"] == "asac/run_local_done"
+    assert detail["delivery_note"] and "forge_kind" in detail["delivery_note"]
+
 
 def test_build_grill_prompt_switches_between_socratic_and_redteam_challenge(
     tmp_path: Path,

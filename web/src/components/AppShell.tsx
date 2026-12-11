@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  BookOpen, ChartColumn, ChevronsUpDown, DollarSign, FolderOpen, GitBranch, Inbox, Layers, LogOut,
+  ArrowLeft, BookOpen, ChartColumn, ChevronsUpDown, DollarSign, FolderOpen, GitBranch, Inbox, Layers, LogOut,
   MessageSquare, Moon, Play, Plus, ScrollText, Search, Settings, ShieldCheck, SlidersHorizontal,
   Sun, TriangleAlert,
 } from "lucide-react";
@@ -76,15 +76,17 @@ function NavGroup({ label, aside, items, go }: { label?: string; aside?: string;
 }
 
 export function AppShell({
-  me, project, projects, first, here, mine, allMine, go, children,
+  me, project, inProjectScope = Boolean(project), projects, first, here, mine, allMine, onClearProject, go, children,
 }: {
   me: Schema["Me"];
   project?: Schema["ProjectOut"];
+  inProjectScope?: boolean;
   projects: Schema["ProjectOut"][];
   first?: string;
   here: string;
   mine: number;
   allMine: number;
+  onClearProject?: () => void;
   go: (to: string) => void;
   children: React.ReactNode;
 }) {
@@ -115,38 +117,47 @@ export function AppShell({
 
   const projectItems: Item[] = project
     ? [
-        { to: `/p/${project.id}/specs`, label: "Specs & Chat", icon: MessageSquare, current: here === "specs" },
-        { to: `/p/${project.id}/runs`, label: "Runs", icon: Play, current: here === "runs", badge: project.active_runs || undefined },
-        { to: `/p/${project.id}/decisions`, label: "Inbox", icon: Inbox, current: here === "decisions", badge: mine, tone: "info" },
-        { to: `/p/${project.id}/errors`, label: "Errors", icon: TriangleAlert, current: here === "errors", badge: project.problem_runs, tone: "bad" },
-        { to: `/p/${project.id}/memory`, label: "Memory", icon: BookOpen, current: here === "memory" },
-        { to: `/p/${project.id}/pipeline`, label: "Pipeline", icon: GitBranch, current: here === "pipeline" },
+        { to: `/p/${project.id}/specs`, label: "Specs & Chat", icon: MessageSquare, current: inProjectScope && here === "specs" },
+        { to: `/p/${project.id}/runs`, label: "Runs", icon: Play, current: inProjectScope && here === "runs", badge: project.active_runs || undefined },
+        { to: `/p/${project.id}/decisions`, label: "Inbox", icon: Inbox, current: inProjectScope && here === "decisions", badge: mine, tone: "info" },
+        { to: `/p/${project.id}/errors`, label: "Errors", icon: TriangleAlert, current: inProjectScope && here === "errors", badge: project.problem_runs, tone: "bad" },
+        { to: `/p/${project.id}/memory`, label: "Memory", icon: BookOpen, current: inProjectScope && here === "memory" },
+        { to: `/p/${project.id}/pipeline`, label: "Pipeline", icon: GitBranch, current: inProjectScope && here === "pipeline" },
         {
           to: `/p/${project.id}/settings`,
           label: "Settings",
           icon: SlidersHorizontal,
-          current: here === "settings" || here === "variables" || here === "access",
+          current: inProjectScope && (here === "settings" || here === "variables" || here === "access"),
         },
-        { to: `/p/${project.id}/audit`, label: "Audit trail", icon: ScrollText, current: here === "audit" },
+        { to: `/p/${project.id}/audit`, label: "Audit trail", icon: ScrollText, current: inProjectScope && here === "audit" },
       ]
     : [];
 
   const orgSpendBadge = costs.data && costs.data.total_cost_usd > 0 ? `$${costs.data.total_cost_usd.toFixed(0)}` : undefined;
   const orgItems: Item[] = [
-    { to: "/decisions", label: "Inbox", icon: Inbox, current: first === "decisions", badge: allMine, tone: "info" },
+    { to: "/decisions", label: "Inbox", icon: Inbox, current: !inProjectScope && first === "decisions", badge: allMine, tone: "info" },
     {
       to: "/",
       label: "Projects",
       icon: FolderOpen,
-      current: !project && first !== "decisions" && first !== "products" && first !== "costs" && first !== "memory" && first !== "admin" && first !== "overview",
+      current: !inProjectScope && first !== "decisions" && first !== "products" && first !== "costs" && first !== "memory" && first !== "admin" && first !== "overview",
       badge: projects.length || undefined,
     },
-    { to: "/products", label: "Products (L5)", icon: Layers, current: first === "products" },
-    { to: "/costs", label: "Costs & Budgets", icon: DollarSign, current: first === "costs", badge: orgSpendBadge },
-    { to: "/memory", label: "Memory (org)", icon: BookOpen, current: first === "memory" },
-    { to: "/overview", label: "Overview", icon: ChartColumn, current: first === "overview" },
-    { to: "/admin", label: "Administration", icon: Settings, current: first === "admin" },
+    { to: "/products", label: "Products (L5)", icon: Layers, current: !inProjectScope && first === "products" },
+    { to: "/costs", label: "Costs & Budgets", icon: DollarSign, current: !inProjectScope && first === "costs", badge: orgSpendBadge },
+    { to: "/memory", label: "Memory (org)", icon: BookOpen, current: !inProjectScope && first === "memory" },
+    { to: "/overview", label: "Overview", icon: ChartColumn, current: !inProjectScope && first === "overview" },
+    { to: "/admin", label: "Administration", icon: Settings, current: !inProjectScope && first === "admin" },
   ];
+
+  const orgSectionTitle: Record<string, string> = {
+    decisions: "Inbox",
+    products: "Products (L5)",
+    costs: "Costs & Budgets",
+    memory: "Memory (org)",
+    overview: "Overview",
+    admin: "Administration",
+  };
 
   const startRunTarget = project ? `/p/${project.id}/runs` : projects[0] ? `/p/${projects[0].id}/runs` : "/";
 
@@ -167,7 +178,14 @@ export function AppShell({
             <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
               <Select
                 value={project?.id ?? "__all__"}
-                onValueChange={(v) => go(v === "__all__" ? "/" : `/p/${v}/runs`)}
+                onValueChange={(v) => {
+                  if (v === "__all__") {
+                    onClearProject?.();
+                    go("/");
+                  } else {
+                    go(`/p/${v}/runs`);
+                  }
+                }}
               >
                 <SelectTrigger className="h-6 border-0 bg-transparent px-0 py-0 text-sm font-medium shadow-none focus-visible:ring-0">
                   <SelectValue placeholder="All projects" />
@@ -274,11 +292,34 @@ export function AppShell({
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="data-[orientation=vertical]:h-4" />
           <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-            <span className="truncate font-medium text-foreground">{project?.name ?? me.organization}</span>
-            {project?.forge_repo && (
-              <span className="hidden truncate font-mono text-xs text-muted-foreground md:inline">
-                · {project.forge_repo}
-              </span>
+            {inProjectScope && project ? (
+              <>
+                <span className="truncate font-medium text-foreground">{project.name}</span>
+                {project.forge_repo && (
+                  <span className="hidden truncate font-mono text-xs text-muted-foreground md:inline">
+                    · {project.forge_repo}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="truncate font-medium text-foreground">
+                  {me.organization}
+                  {first && orgSectionTitle[first] ? ` · ${orgSectionTitle[first]}` : ""}
+                </span>
+                {project && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="ml-1 h-7 gap-1.5 rounded-full px-2.5 text-xs font-medium text-foreground"
+                    onClick={() => go(`/p/${project.id}/runs`)}
+                  >
+                    <ArrowLeft className="size-3" />
+                    <span className="max-w-36 truncate">{project.name}</span>
+                  </Button>
+                )}
+              </>
             )}
           </div>
           <div className="ml-auto flex items-center gap-2.5">

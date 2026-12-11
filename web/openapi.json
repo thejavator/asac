@@ -7100,6 +7100,28 @@
               }
             ]
           },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "delivery_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Note"
+          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/EvidenceOut"
@@ -8354,5 +8376,10 @@
         "title": "WorkspaceVaultRefOut"
       }
     }
-  }
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ]
 }

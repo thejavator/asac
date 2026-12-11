@@ -144,9 +144,9 @@ export interface paths {
         };
         /**
          * Decisions
-         * @description Pending gates of every visible project (or one), oldest first.
+         * @description Pending run gates and escalated SDD questions of visible projects, oldest first.
          *
-         *     ``mine`` keeps only the gates the signed-in user's roles allow them to decide.
+         *     ``mine`` keeps only items the signed-in user's roles allow them to decide.
          */
         get: operations["listDecisions"];
         put?: never;
@@ -734,6 +734,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/specs/{spec_id}/grill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regrill Spec
+         * @description Run an on-demand readonly AI grill-me or Red-team challenge round (D5).
+         */
+        post: operations["regrillSpec"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/specs/{spec_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Spec Documents
+         * @description Directly edit INTENT.md / SPEC.md / PLAN.md and recompute spec_sha256 if ready (D5).
+         */
+        put: operations["updateSpecDocuments"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{pid}/specs/{spec_id}/questions/{qid}/resolve": {
         parameters: {
             query?: never;
@@ -745,6 +785,26 @@ export interface paths {
         put?: never;
         /** Resolve Spec Question */
         post: operations["resolveSpecQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/specs/{spec_id}/questions/{qid}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen Spec Question
+         * @description Reopen a resolved question for challenge and invalidate spec_sha256 (D5).
+         */
+        post: operations["reopenSpecQuestion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1637,13 +1697,22 @@ export interface components {
             id: string;
             /** Name */
             name: string;
-            /** Target Dir */
+            /**
+             * Target Dir
+             * @default
+             */
             target_dir: string;
             /**
              * Template
              * @default feature
              */
             template: string;
+            /**
+             * Execution Mode
+             * @default auto
+             * @enum {string}
+             */
+            execution_mode: "auto" | "delegate" | "assist";
             /** Team */
             team?: string | null;
             /** Repo */
@@ -1760,6 +1829,12 @@ export interface components {
             action_digest?: string | null;
             /** Expires At */
             expires_at?: string | null;
+            /**
+             * Kind
+             * @default gate
+             * @enum {string}
+             */
+            kind: "gate" | "spec_escalation";
             /** Project Id */
             project_id: string;
             /** Project Name */
@@ -1795,6 +1870,18 @@ export interface components {
             files: components["schemas"]["ChangedFileOut"][];
             /** Agent Output */
             agent_output?: string | null;
+            /** Spec Id */
+            spec_id?: string | null;
+            /** Spec Title */
+            spec_title?: string | null;
+            /** Question Id */
+            question_id?: string | null;
+            /** Question Code */
+            question_code?: string | null;
+            /** Question Title */
+            question_title?: string | null;
+            /** Escalated By */
+            escalated_by?: string | null;
         };
         /** Persona */
         Persona: {
@@ -1987,6 +2074,11 @@ export interface components {
              * @default []
              */
             vault_refs: components["schemas"]["VaultRefOut"][];
+            /**
+             * Bootstrap Completed
+             * @default false
+             */
+            bootstrap_completed: boolean;
         };
         /** ProjectCostOut */
         ProjectCostOut: {
@@ -2228,6 +2320,10 @@ export interface components {
             trigger?: components["schemas"]["TriggerOut"] | null;
             request?: components["schemas"]["RequestOut"] | null;
             change_request?: components["schemas"]["ChangeRequestOut"] | null;
+            /** Branch */
+            branch?: string | null;
+            /** Delivery Note */
+            delivery_note?: string | null;
             /** Evidence */
             evidence: components["schemas"]["EvidenceOut"][];
             /** Gates */
@@ -2313,6 +2409,15 @@ export interface components {
             /** Questions */
             questions: components["schemas"]["SpecQuestionOut"][];
         };
+        /** SpecDocumentsIn */
+        SpecDocumentsIn: {
+            /** Intent Md */
+            intent_md?: string | null;
+            /** Spec Md */
+            spec_md?: string | null;
+            /** Plan Md */
+            plan_md?: string | null;
+        };
         /** SpecEscalateIn */
         SpecEscalateIn: {
             /**
@@ -2320,6 +2425,20 @@ export interface components {
              * @default tech_lead
              */
             target_role: string;
+            /**
+             * Continue Grill
+             * @default false
+             */
+            continue_grill: boolean;
+        };
+        /** SpecGrillIn */
+        SpecGrillIn: {
+            /**
+             * Mode
+             * @default grill
+             * @enum {string}
+             */
+            mode: "grill" | "challenge";
         };
         /** SpecLaunchIn */
         SpecLaunchIn: {
@@ -2385,11 +2504,20 @@ export interface components {
             decided_by?: string | null;
             /** Decided At */
             decided_at?: string | null;
+            /** Message Seq */
+            message_seq?: number | null;
+            /** Escalated By */
+            escalated_by?: string | null;
         };
         /** SpecResolveIn */
         SpecResolveIn: {
             /** Decision */
             decision: string;
+            /**
+             * Continue Grill
+             * @default false
+             */
+            continue_grill: boolean;
         };
         /** SpecSessionOut */
         SpecSessionOut: {
@@ -4126,6 +4254,82 @@ export interface operations {
             };
         };
     };
+    regrillSpec: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                spec_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SpecGrillIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    updateSpecDocuments: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                spec_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecDocumentsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     resolveSpecQuestion: {
         parameters: {
             query?: never;
@@ -4144,6 +4348,41 @@ export interface operations {
                 "application/json": components["schemas"]["SpecResolveIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopenSpecQuestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string;
+            };
+            path: {
+                pid: string;
+                spec_id: string;
+                qid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

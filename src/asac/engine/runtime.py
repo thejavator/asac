@@ -128,11 +128,17 @@ def make_context(
     )
     vars_store = FileVarsStore(root / "asac.vars.yaml")
     resolved_forge = forge
+    delivery_error: str | None = None
     if resolved_forge is None and deliver_on:
         try:
             resolved_forge = forge_from_vars(vars_store, sdir / "forge-cache")
-        except ForgeError:
+            if resolved_forge is None:
+                delivery_error = (
+                    "deliver is enabled but forge_kind / forge_repo are not set in asac.vars.yaml"
+                )
+        except ForgeError as exc:
             resolved_forge = None
+            delivery_error = str(exc)
     resolved_tracker = tracker
     if resolved_tracker is None and (deliver_on or values.get("tracker_kind")):
         try:
@@ -194,6 +200,7 @@ def make_context(
         forge=resolved_forge,
         tracker=resolved_tracker,
         deliver=deliver_on,
+        delivery_error=delivery_error,
         merge_role=merge_role,
         org_floor=org_floor,
         project_profile=project_profile,

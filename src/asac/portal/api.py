@@ -11,6 +11,7 @@ import binascii
 import csv
 import io
 import os
+import re
 import secrets
 import subprocess
 from collections.abc import Callable
@@ -702,6 +703,8 @@ class RunDetail(BaseModel):
     trigger: TriggerOut | None = None
     request: RequestOut | None = None
     change_request: ChangeRequestOut | None = None
+    branch: str | None = None
+    delivery_note: str | None = None
     evidence: list[EvidenceOut]
     gates: list[GateOut]
     audit: list[AuditOut]
@@ -1792,13 +1795,48 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 out_txt = agent_output_for_step(audit_rows, sid, sroot)
                 if out_txt:
                     step_outputs[sid] = out_txt
+            run_out_obj = run_out(store, run_id, topo_order(pipe.steps) if pipe else None)
+            delivery_note: str | None = None
+            skipped = next(
+                (a.detail for a in reversed(audit_rows) if a.action == "delivery.skipped"),
+                None,
+            )
+            if skipped:
+                delivery_note = f"Delivery skipped: {skipped}"
+            elif run_out_obj.status == "completed" and rec_cr is None:
+                plain_vars, _ = _project_vars(project)
+                has_forge = bool(plain_vars.get("forge_kind") and plain_vars.get("forge_repo"))
+                deliver_flag = str(plain_vars.get("deliver", "")).strip().lower() in (
+                    "1",
+                    "true",
+                    "yes",
+                    "on",
+                ) or str(os.environ.get("ASAC_DELIVER", "")).strip().lower() in (
+                    "1",
+                    "true",
+                    "yes",
+                    "on",
+                )
+                if not has_forge:
+                    delivery_note = (
+                        "Run kept on local git branch only. Set forge_kind, forge_repo, "
+                        "forge_token (${vault.forge_token}) and deliver=true in Project "
+                        "Variables to auto-push and open a PR/MR."
+                    )
+                elif not deliver_flag:
+                    delivery_note = (
+                        "Run kept on local git branch because deliver is disabled. "
+                        "Set deliver=true in Project Variables (or ASAC_DELIVER=1) to push."
+                    )
             return RunDetail(
                 artifacts=artifacts_of(project, run_id),
                 files=run_files_of(project, store, run_id, audit_rows, run_gates),
                 step_outputs=step_outputs,
                 spend=spend_of(audit_rows),
-                run=run_out(store, run_id, topo_order(pipe.steps) if pipe else None),
+                run=run_out_obj,
                 trigger=trigger_out(project, audit_rows),
+                branch=run_state.branch,
+                delivery_note=delivery_note,
                 request=(
                     RequestOut(
                         source=rec_req.source,
@@ -2480,6 +2518,69 @@ def create_api(deps: ApiDeps) -> FastAPI:
                             step.setdefault("execution", {"runner": "docker", "fallback": "assist"})
             return str(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
 
+        def _parse_forge_from_repo(raw_repo: str | None) -> dict[str, str] | None:
+            cleaned = (raw_repo or "").strip()
+            if not cleaned:
+                return None
+            # Handle SSH syntax: git@github.com:owner/repo.git
+            ssh_m = re.match(r"^git@([^:/]+):(.+?)(?:\.git)?/?$", cleaned)
+            if ssh_m:
+                host, path = ssh_m.group(1).lower(), ssh_m.group(2).strip("/")
+                remote_url = f"https://{host}/{path}.git"
+            else:
+                url = cleaned if "://" in cleaned else f"https://{cleaned}"
+                from urllib.parse import urlparse
+
+                parsed = urlparse(url)
+                host = (parsed.hostname or "").lower()
+                path = parsed.path.strip("/")
+                if path.endswith(".git"):
+                    path = path[:-4]
+                remote_url = f"https://{host}/{path}.git" if host and path else cleaned
+            if not host or "/" not in path:
+                return None
+            if "github" in host:
+                out: dict[str, str] = {
+                    "forge_kind": "github",
+                    "forge_repo": path,
+                    "remote_url": remote_url,
+                }
+                if host != "github.com":
+                    out["forge_api"] = f"https://{host}/api/v3"
+                return out
+            if "gitlab" in host:
+                out = {
+                    "forge_kind": "gitlab",
+                    "forge_repo": path,
+                    "remote_url": remote_url,
+                }
+                if host != "gitlab.com":
+                    out["forge_api"] = f"https://{host}/api/v4"
+                return out
+            return None
+
+        forge_cfg = _parse_forge_from_repo(body.repo)
+
+        def _ensure_vars_file(vars_file: Path) -> None:
+            existing: dict[str, Any] = {}
+            if vars_file.is_file():
+                with suppress(Exception):
+                    loaded = yaml.safe_load(vars_file.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        existing = dict(loaded)
+            existing.setdefault("tool", "claude-code")
+            if forge_cfg is not None:
+                existing.setdefault("deliver", True)
+                existing.setdefault("forge_kind", forge_cfg["forge_kind"])
+                existing.setdefault("forge_repo", forge_cfg["forge_repo"])
+                existing.setdefault("forge_token", "${vault.forge_token}")
+                if "forge_api" in forge_cfg:
+                    existing.setdefault("forge_api", forge_cfg["forge_api"])
+            vars_file.write_text(
+                yaml.safe_dump(existing, sort_keys=False, allow_unicode=True),
+                encoding="utf-8",
+            )
+
         if body.mode == "create":
             if manifest_file.exists():
                 raise HTTPException(409, f"asac.yaml already exists in {target}")
@@ -2499,9 +2600,7 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 if not gitignore.exists():
                     gitignore.write_text(".asac-state/\nasac.vars.yaml\n", encoding="utf-8")
                     files_created.append(".gitignore")
-                vars_file = target / "asac.vars.yaml"
-                if not vars_file.exists():
-                    vars_file.write_text("tool: claude-code\n", encoding="utf-8")
+                _ensure_vars_file(target / "asac.vars.yaml")
             except OSError as exc:
                 raise _write_error(exc) from None
             if not (target / ".git").exists():
@@ -2520,6 +2619,14 @@ def create_api(deps: ApiDeps) -> FastAPI:
                         capture_output=True,
                         env=git_env,
                     )
+                    if forge_cfg is not None:
+                        subprocess.run(  # noqa: S603, S607
+                            ["git", "remote", "add", "origin", forge_cfg["remote_url"]],
+                            cwd=target,
+                            check=False,
+                            capture_output=True,
+                            env=git_env,
+                        )
                     subprocess.run(  # noqa: S603, S607
                         ["git", "add", "-A"],
                         cwd=target,
@@ -2541,6 +2648,8 @@ def create_api(deps: ApiDeps) -> FastAPI:
                 try:
                     rendered = render_template(body.template, body.name)
                     for rel, content in rendered.items():
+                        if rel == "asac.yaml":
+                            content = _apply_delegate_mode(content)
                         dest = target / rel
                         if not dest.exists():
                             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -2550,6 +2659,9 @@ def create_api(deps: ApiDeps) -> FastAPI:
                             files_created.append(rel)
                 except OSError as exc:
                     raise _write_error(exc) from None
+            if forge_cfg is not None:
+                with suppress(OSError):
+                    _ensure_vars_file(target / "asac.vars.yaml")
 
         try:
             load_manifest(manifest_file)

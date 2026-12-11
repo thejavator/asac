@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { api, setCsrf, unwrap, Unauthenticated } from "./api/client";
 import { AppShell } from "./components/AppShell";
 import { PageErrorBoundary } from "./components/app/ErrorBoundary";
@@ -27,11 +27,30 @@ import { useRoute } from "./route";
 
 export function App() {
   const [parts, go] = useRoute();
+  const [lastProjectId, setLastProjectId] = useState<string | null>(() => {
+    try {
+      return window.sessionStorage.getItem("asac:active-project");
+    } catch {
+      return null;
+    }
+  });
   const me = useQuery({ queryKey: ["me"], queryFn: () => unwrap(api.GET("/me")) });
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => unwrap(api.GET("/projects")), refetchInterval: 30_000 });
   useEffect(() => {
     if (me.data) setCsrf(me.data.csrf);
   }, [me.data]);
+
+  const [first, pid, section, id, draftId] = parts;
+  useEffect(() => {
+    if (first === "p" && pid) {
+      setLastProjectId(pid);
+      try {
+        window.sessionStorage.setItem("asac:active-project", pid);
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+  }, [first, pid]);
 
   const waiting = (projects.data ?? []).reduce((n, p) => n + p.my_pending_gates, 0);
   useEffect(() => {
@@ -42,8 +61,11 @@ export function App() {
   if (me.isError) return <ErrorAlert title="Could not load your session">{me.error.message}</ErrorAlert>;
   if (!me.data) return <Skeleton className="m-6 h-40" />;
 
-  const [first, pid, section, id, draftId] = parts;
-  const project = first === "p" ? projects.data?.find((p) => p.id === pid) : undefined;
+  const routeProject = first === "p" ? projects.data?.find((p) => p.id === pid) : undefined;
+  const inProjectScope = Boolean(routeProject);
+  const project =
+    routeProject ??
+    (lastProjectId ? projects.data?.find((p) => p.id === lastProjectId) : undefined);
   const mine = project?.my_pending_gates ?? 0;
   const allMine = (projects.data ?? []).reduce((n, p) => n + p.my_pending_gates, 0);
   const here = section ?? "runs";
@@ -74,11 +96,20 @@ export function App() {
     <AppShell
       me={me.data}
       project={project}
+      inProjectScope={inProjectScope}
       projects={projects.data ?? []}
       first={first}
       here={here}
       mine={mine}
       allMine={allMine}
+      onClearProject={() => {
+        setLastProjectId(null);
+        try {
+          window.sessionStorage.removeItem("asac:active-project");
+        } catch {
+          // ignore
+        }
+      }}
       go={go}
     >
       <PageErrorBoundary resetKey={parts.join("/")}>{page}</PageErrorBoundary>
