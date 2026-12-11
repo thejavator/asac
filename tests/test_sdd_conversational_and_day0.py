@@ -461,6 +461,25 @@ def test_delivery_initializes_empty_remote_base_branch_and_run_detail_surfaces_d
     )
     assert all(s["status"] == "pending" for s in detail["run"]["steps"])
 
+    # When forge + deliver (via vars or ASAC_DELIVER=1) are configured, __merge appears upfront too
+    (sandbox_project / "asac.vars.yaml").write_text(
+        "tool: claude-code\nforge_kind: github\nforge_repo: acme/payments\ndeliver: true\n",
+        encoding="utf-8",
+    )
+    with open_store(sandbox_project, "default") as store:
+        ctx3 = Context(
+            manifest=manifest,
+            pipeline_name="feature",
+            store=store,
+            harness_for=lambda _a, _r="": None,  # type: ignore[arg-type, return-value]
+            root=sandbox_project,
+        )
+        create_run(ctx3, "run_with_merge_upfront")
+    running_detail = client.get("/api/v1/projects/default/runs/run_with_merge_upfront").json()
+    upfront_ids = [s["id"] for s in running_detail["run"]["steps"]]
+    assert upfront_ids[-1] == "__merge"
+    assert running_detail["run"]["steps"][-1]["status"] == "pending"
+
 
 def test_build_grill_prompt_switches_between_socratic_and_redteam_challenge(
     tmp_path: Path,
