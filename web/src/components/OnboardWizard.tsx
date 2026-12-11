@@ -119,14 +119,19 @@ export function OnboardWizard({ go }: { go: (to: string) => void }) {
             </Field>
             <Field
               id="ob-dir"
-              label={mode === "create" ? "Target directory on server" : "Existing repository path on server"}
+              label={mode === "create" ? "Target directory on server (optional)" : "Existing repository path on server"}
+              hint={
+                mode === "create"
+                  ? "Leave empty to scaffold inside the shared writable state folder (e.g. /state/projects/<id> in Docker)."
+                  : "Absolute path to a mounted repository."
+              }
               className="sm:col-span-2"
             >
               <Input
                 id="ob-dir"
-                required
+                required={mode === "import"}
                 className="font-mono"
-                placeholder="/projects/billing-api"
+                placeholder={mode === "create" ? `/state/projects/${id || "billing-api"} (auto if empty)` : "/project"}
                 value={targetDir}
                 onChange={(e) => setTargetDir(e.target.value)}
               />

@@ -10,7 +10,9 @@ import base64
 import binascii
 import csv
 import io
+import os
 import secrets
+import subprocess
 from collections.abc import Callable
 from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass
@@ -275,7 +277,7 @@ class OnboardIn(BaseModel):
     mode: Literal["create", "import"] = "create"
     id: str = Field(pattern=PROJECT_ID.pattern)
     name: str = Field(min_length=1, max_length=120)
-    target_dir: str = Field(min_length=1, max_length=500)
+    target_dir: str = Field(default="", max_length=500)
     template: str = "feature"
     team: str | None = Field(default=None, max_length=120)
     repo: str | None = Field(default=None, max_length=500)
@@ -2366,37 +2368,89 @@ def create_api(deps: ApiDeps) -> FastAPI:
             raise HTTPException(
                 422, f"unknown template '{body.template}' (available: {', '.join(TEMPLATES)})"
             )
-        target = Path(body.target_dir).expanduser()
-        if not target.is_absolute():
-            raise HTTPException(422, "target_dir must be an absolute path")
+        state_root = os.environ.get("ASAC_STATE_DIR", "").strip()
+        managed_root = (Path(state_root) / "projects") if state_root else (Path.cwd() / "projects")
+        raw_target = body.target_dir.strip()
+        if not raw_target:
+            if body.mode == "import":
+                raise HTTPException(422, "target_dir is required when importing an existing repo")
+            target = (managed_root / body.id).resolve()
+        else:
+            target = Path(raw_target).expanduser()
+            if not target.is_absolute():
+                raise HTTPException(422, "target_dir must be an absolute path")
         manifest_file = target / "asac.yaml"
         files_created: list[str] = []
+
+        def _write_error(exc: OSError) -> HTTPException:
+            hint = f"{managed_root}/{body.id}"
+            return HTTPException(
+                422,
+                f"cannot write to '{target}': {exc.strerror or exc}. "
+                f"Leave target_dir empty or use a writable shared path such as '{hint}'.",
+            )
 
         if body.mode == "create":
             if manifest_file.exists():
                 raise HTTPException(409, f"asac.yaml already exists in {target}")
-            target.mkdir(parents=True, exist_ok=True)
-            rendered = render_template(body.template, body.name)
-            for rel, content in rendered.items():
-                dest = target / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_text(content, encoding="utf-8")
-                if rel.endswith(".sh"):
-                    dest.chmod(dest.stat().st_mode | 0o111)
-                files_created.append(rel)
+            try:
+                target.mkdir(parents=True, exist_ok=True)
+                rendered = render_template(body.template, body.name)
+                for rel, content in rendered.items():
+                    dest = target / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(content, encoding="utf-8")
+                    if rel.endswith(".sh"):
+                        dest.chmod(dest.stat().st_mode | 0o111)
+                    files_created.append(rel)
+            except OSError as exc:
+                raise _write_error(exc) from None
+            if not (target / ".git").exists():
+                git_env = {
+                    **os.environ,
+                    "GIT_AUTHOR_NAME": "ASAC Portal",
+                    "GIT_AUTHOR_EMAIL": "asac@local",
+                    "GIT_COMMITTER_NAME": "ASAC Portal",
+                    "GIT_COMMITTER_EMAIL": "asac@local",
+                }
+                with suppress(OSError, subprocess.SubprocessError):
+                    subprocess.run(  # noqa: S603, S607 - fixed git argv, no shell
+                        ["git", "init", "-b", "main"],
+                        cwd=target,
+                        check=True,
+                        capture_output=True,
+                        env=git_env,
+                    )
+                    subprocess.run(  # noqa: S603, S607
+                        ["git", "add", "-A"],
+                        cwd=target,
+                        check=True,
+                        capture_output=True,
+                        env=git_env,
+                    )
+                    subprocess.run(  # noqa: S603, S607
+                        ["git", "commit", "-m", f"chore: bootstrap {body.id} ({body.template})"],
+                        cwd=target,
+                        check=True,
+                        capture_output=True,
+                        env=git_env,
+                    )
         else:
             if not target.is_dir():
                 raise HTTPException(422, f"target_dir does not exist: {target}")
             if not manifest_file.is_file():
-                rendered = render_template(body.template, body.name)
-                for rel, content in rendered.items():
-                    dest = target / rel
-                    if not dest.exists():
-                        dest.parent.mkdir(parents=True, exist_ok=True)
-                        dest.write_text(content, encoding="utf-8")
-                        if rel.endswith(".sh"):
-                            dest.chmod(dest.stat().st_mode | 0o111)
-                        files_created.append(rel)
+                try:
+                    rendered = render_template(body.template, body.name)
+                    for rel, content in rendered.items():
+                        dest = target / rel
+                        if not dest.exists():
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            dest.write_text(content, encoding="utf-8")
+                            if rel.endswith(".sh"):
+                                dest.chmod(dest.stat().st_mode | 0o111)
+                            files_created.append(rel)
+                except OSError as exc:
+                    raise _write_error(exc) from None
 
         try:
             load_manifest(manifest_file)

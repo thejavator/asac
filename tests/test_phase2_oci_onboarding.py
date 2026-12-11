@@ -293,3 +293,42 @@ def test_portal_templates_and_day0_onboard_create_and_import(
     # All 3 projects now visible in /api/v1/projects
     all_ids = {p["id"] for p in client.get("/api/v1/projects").json()}
     assert {"default", "billing-new", "legacy-app"} <= all_ids
+
+    # Empty target_dir defaults to ASAC_STATE_DIR/projects/<id> (writable in Docker) + git init
+    state_dir = tmp_path / "shared-state"
+    monkeypatch.setenv("ASAC_STATE_DIR", str(state_dir))
+    auto_res = client.post(
+        "/api/v1/projects/onboard",
+        json={
+            "mode": "create",
+            "id": "demo-day0",
+            "name": "Demo Day0",
+            "target_dir": "",
+            "template": "bootstrap",
+        },
+        headers={"X-CSRF-Token": adm_csrf},
+    )
+    assert auto_res.status_code == 201, auto_res.text
+    assert (state_dir / "projects" / "demo-day0" / "asac.yaml").is_file()
+    assert (state_dir / "projects" / "demo-day0" / ".git").is_dir()
+
+    # Read-only target directory returns clean 422 (never 500) with actionable hint
+    ro_parent = tmp_path / "readonly-mount"
+    ro_parent.mkdir()
+    ro_parent.chmod(0o555)
+    try:
+        ro_res = client.post(
+            "/api/v1/projects/onboard",
+            json={
+                "mode": "create",
+                "id": "ro-fail",
+                "name": "RO Fail",
+                "target_dir": str(ro_parent / "ro-fail"),
+                "template": "bootstrap",
+            },
+            headers={"X-CSRF-Token": adm_csrf},
+        )
+        assert ro_res.status_code == 422, ro_res.text
+        assert "cannot write to" in ro_res.text
+    finally:
+        ro_parent.chmod(0o755)

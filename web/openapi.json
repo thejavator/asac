@@ -5252,8 +5252,8 @@
           "target_dir": {
             "type": "string",
             "maxLength": 500,
-            "minLength": 1,
-            "title": "Target Dir"
+            "title": "Target Dir",
+            "default": ""
           },
           "template": {
             "type": "string",
@@ -5296,8 +5296,7 @@
         "type": "object",
         "required": [
           "id",
-          "name",
-          "target_dir"
+          "name"
         ],
         "title": "OnboardIn"
       },
