@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import { CostsPage } from "./Costs";
 import { MemoryPage } from "./Memory";
 import { ProductsPage } from "./Products";
+import { RunDetailPage } from "./RunDetail";
 import { SpecStudioPage } from "./SpecStudio";
 
 function wrap(ui: React.ReactElement) {
@@ -237,5 +238,55 @@ describe("Portal UI journeys (P0, P2 bis, P3)", () => {
         expect.objectContaining({ params: { path: { pid: "billing-api", spec_id: "spec_1" } } }),
       );
     });
+  });
+
+  it("RunDetailPage transitions from skeleton to loaded data without hook-order crash (#310)", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: {
+        run: {
+          run_id: "run_bootstrap_spec_1",
+          pipeline: "bootstrap",
+          status: "gate_waiting",
+          created_at: "2026-12-11T12:00:00Z",
+          steps: [
+            { id: "architecture", status: "gate_waiting" },
+            { id: "scaffolding", status: "pending" },
+          ],
+        },
+        evidence: [],
+        gates: [
+          {
+            gate_id: "gate_run_bootstrap_spec_1_architecture",
+            run_id: "run_bootstrap_spec_1",
+            step_id: "architecture",
+            type: "human",
+            role: "tech_lead",
+            status: "pending",
+            requested_at: "2026-12-11T12:01:00Z",
+            timeout_at: null,
+            decided_by: null,
+            decided_at: null,
+            comment: null,
+            can_decide: true,
+            subject: "ARCHITECTURE.md",
+            action_digest: null,
+            expires_at: null,
+          },
+        ],
+        audit: [],
+        artifacts: [],
+        files: [],
+        step_outputs: {},
+        spend: { tokens: 0, cost_usd: 0 },
+        trigger: null,
+        request: null,
+        change_request: null,
+      },
+      response: new Response(),
+    } as never);
+
+    wrap(<RunDetailPage pid="demo-day0" runId="run_bootstrap_spec_1" go={vi.fn()} />);
+    expect((await screen.findAllByText("run_bootstrap_spec_1")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("heading", { name: "bootstrap" })).toBeTruthy();
   });
 });

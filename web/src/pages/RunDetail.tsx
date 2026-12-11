@@ -84,6 +84,18 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
   const data = q.data;
   const outputs = useMemo(() => data?.audit.filter((a) => a.action === "runner.output") ?? [], [data]);
   const hooks = useMemo(() => data?.audit.filter((a) => a.action === "hook.passed" || a.action === "hook.failed") ?? [], [data]);
+  const pendingGates = useMemo(() => (data?.gates ?? []).filter((g) => g.status === "pending"), [data]);
+  const activeGate = useMemo(
+    () => pendingGates.find((g) => g.gate_id === (selectedGateId ?? requestedGateId)) ?? pendingGates[0] ?? null,
+    [pendingGates, selectedGateId, requestedGateId],
+  );
+  const nextInboxDecision = useMemo(() => {
+    const list = inboxQueue.data ?? [];
+    if (list.length === 0) return null;
+    const idx = activeGate ? list.findIndex((g) => g.gate_id === activeGate.gate_id) : -1;
+    if (idx >= 0) return list[idx + 1] ?? list.find((g) => g.gate_id !== activeGate?.gate_id) ?? null;
+    return list.find((g) => g.run_id !== runId || g.project_id !== pid) ?? list[0] ?? null;
+  }, [inboxQueue.data, activeGate, runId, pid]);
 
   if (q.isError) {
     return (
@@ -103,16 +115,7 @@ export function RunDetailPage({ pid, runId, me, go }: { pid: string; runId: stri
   const [runTone, runText] = runState(run.status);
   const done = run.steps.filter((s) => s.status === "completed").length;
   const approved = gates.filter((g) => g.status === "approved").length;
-  const pendingGates = gates.filter((g) => g.status === "pending");
   const pending = pendingGates.length;
-  const activeGate = pendingGates.find((g) => g.gate_id === (selectedGateId ?? requestedGateId)) ?? pendingGates[0] ?? null;
-  const nextInboxDecision = useMemo(() => {
-    const list = inboxQueue.data ?? [];
-    if (list.length === 0) return null;
-    const idx = activeGate ? list.findIndex((g) => g.gate_id === activeGate.gate_id) : -1;
-    if (idx >= 0) return list[idx + 1] ?? list.find((g) => g.gate_id !== activeGate?.gate_id) ?? null;
-    return list.find((g) => g.run_id !== runId || g.project_id !== pid) ?? list[0] ?? null;
-  }, [inboxQueue.data, activeGate, runId, pid]);
   const current = picked ?? activeGate?.step_id ?? run.steps.find((s) => s.status !== "completed" && s.status !== "pending")?.id ?? run.steps[0]?.id;
   const currentStep = run.steps.find((s) => s.id === current);
   const failedHooks = hooks.filter((h) => h.action === "hook.failed");

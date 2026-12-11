@@ -35,7 +35,7 @@ export function PipelineFlow({
     const el = box?.querySelector<HTMLElement>('[aria-current="step"]');
     if (!box || !el) return;
     const target = el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2;
-    box.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
+    box.scrollTo?.({ left: Math.max(0, target), behavior: "smooth" });
   }, [current]);
   const names = steps.map((s) => `${stepLabel(s.id, changeRequestId)} ${stepState(s.status)[1]}`).join(", ");
   return (

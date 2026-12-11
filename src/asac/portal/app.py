@@ -45,7 +45,7 @@ AUDIT_PAGE = 50
 RUNS_PAGE = 25
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
-    "font-src 'self'; connect-src 'self'; form-action 'self'; "
+    "font-src 'self' data:; connect-src 'self'; form-action 'self'; "
     "frame-ancestors 'none'; base-uri 'none'"
 )
 SPA_DIR = HERE / "spa"  # built by `npm run build` in web/; optional
